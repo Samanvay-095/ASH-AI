@@ -1,0 +1,12 @@
+﻿__pycache__/
+*.pyc
+*.db
+*.jsonl
+*.wav
+*.jpg
+*.png
+.env
+config.toml
+whatsapp_contacts.json
+connectors/
+.venv/

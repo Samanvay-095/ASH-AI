@@ -1,0 +1,19 @@
+﻿[llm]
+default_model = "qwen3.5:4b"
+extraction_model = "qwen3.5:4b"
+
+[agent]
+default_agent = "orchestrator"
+tools = ["code_interpreter", "web_search", "file_read", "file_write", "shell_exec", "get_weather", "memory_manage", "user_profile_manage"]
+
+[speech]
+tts_backend = "kokoro"
+voice_id = "af_bella"
+
+[digest]
+schedule = "0 8 * * *"
+timezone = "Asia/Kolkata"
+honorific = "Master"
+tts_backend = "kokoro"
+voice_id = "af_bella"
+sources = ["gmail", "gcalendar", "hackernews"]

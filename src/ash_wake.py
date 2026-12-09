@@ -1,0 +1,1109 @@
+﻿"""Hands-free 'Hey Ash' wake-word listener with follow-up mode, apps, weather, and Spotify playback."""
+
+from __future__ import annotations
+
+import base64
+import collections
+import datetime
+import io
+import json
+import os
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+import re
+import sys
+import time
+import wave
+import winsound
+import threading
+import subprocess
+import xml.etree.ElementTree as ET
+import tempfile
+import sqlite3
+import shutil
+from pathlib import Path
+from urllib.parse import quote
+
+import httpx
+import sounddevice as sd
+import soundfile as sf
+import msvcrt
+from faster_whisper import WhisperModel
+
+from openjarvis.speech.kokoro_tts import KokoroTTSBackend
+from openjarvis.speech.voice_io import _rms, play_wav, record_until_silence
+
+SAMPLE_RATE = 16000
+CHUNK = 1024
+SPEECH_THRESHOLD = 400
+SILENCE_SECONDS = 0.8
+MAX_SECONDS = 15
+FOLLOWUP_SECONDS = 12.0
+SERVER_URL = "http://127.0.0.1:8000/v1/chat/completions"
+MODEL = "qwen3.5:4b"
+VOICE_ID = "af_bella"
+SPOTIFY_CREDS = Path.home() / ".openjarvis" / "connectors\spotify.json"
+WHATSAPP_CONTACTS = Path.home() / ".openjarvis" / "whatsapp_contacts.json"
+
+WAKE_RE = re.compile(
+    r"\b(?:(?:hey|he|here|ok|okay|yo|hi|hello|listen|wake\s+up)\s+)?(?:ash(?:\s+ai)?|ashe|hash|esh|ish|asked|jarvis|assistant|wake\s+up)\b[\s,.:!?-]*(.*)$",
+    re.IGNORECASE,
+)
+OPEN_RE = re.compile(r"\b(?:open|launch|start)\s+([a-zA-Z0-9\s]+)$", re.IGNORECASE)
+WEATHER_RE = re.compile(
+    r"\b(?:weather|temperature)\b(?:.*?\b(?:in|at|for)\s+([a-zA-Z\s,]+))?",
+    re.IGNORECASE,
+)
+PLAY_RE = re.compile(r"\bplay\s+(.+?)(?:\s+(?:on|in)\s+spotify)?$", re.IGNORECASE)
+DISMISS_PHRASES = ("that's all", "thats all", "never mind", "nevermind", "thank you ash", "thanks ash", "stand by")
+EXIT_PHRASES = ("stop listening", "go to sleep", "exit wake")
+
+APP_TARGETS = {
+    "spotify": ("Spotify", "spotify:"),
+    "whatsapp": ("WhatsApp", "whatsapp:"),
+    "youtube": ("YouTube", "https://www.youtube.com"),
+    "google": ("Google", "https://www.google.com"),
+    "gmail": ("Gmail", "https://mail.google.com"),
+    "chrome": ("Chrome", "chrome"),
+    "notepad": ("Notepad", "notepad"),
+    "calculator": ("Calculator", "calc"),
+    "vs code": ("VS Code", "code"),
+    "vscode": ("VS Code", "code"),
+    "explorer": ("File Explorer", "explorer"),
+    "files": ("File Explorer", "explorer"),
+}
+
+
+
+WA_SEND_RE = re.compile(
+    r"\b(?:send\s+(?:a\s+)?whatsapp(?:\s+message)?\s+to|whatsapp|message)\s+([a-zA-Z0-9\s]+?)\s+(?:on\s+whatsapp\s+)?(?:saying|that|:)\s+(.+)$",
+    re.IGNORECASE,
+)
+
+
+
+_LAST_WA_SENDER: str = ""
+_LAST_WA_MSG: str = ""
+
+WA_REPLY_RE = re.compile(
+    r"\b(?:reply|respond)(?:\s+to\s+(?:him|her|them|[a-zA-Z0-9]+))?(?:\s+(?:on|in)\s+whatsapp)?\s+(?:saying|with|that)?\s*(.+)$",
+    re.IGNORECASE,
+)
+WA_DRAFT_RE = re.compile(
+    r"\b(?:draft|write|compose)\b.*?(?:\bsend\b.*?\b(?:to|for)\s+([a-zA-Z0-9\s]+?)|\b(?:to|for)\s+([a-zA-Z0-9\s]+?)\s+(?:on|in)\s+whatsapp\b.*?\bsend\b)",
+    re.IGNORECASE,
+)
+
+WA_NOTIF_RE = re.compile(
+    r"(?:\bwhatsapp\b.*?\b(?:notification|notifications|message|messages|chat|chats)\b|\b(?:notification|notifications|messages)\b.*?\bwhatsapp\b)",
+    re.IGNORECASE,
+)
+
+
+def _read_whatsapp_notifications() -> str:
+    db = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Notifications" / "wpndatabase.db"
+    if not db.exists():
+        return "Sorry Master, I could not find the Windows notification database."
+    tmpdir = Path(tempfile.mkdtemp(prefix="ash_wpn_"))
+    try:
+        for suffix in ("", "-wal", "-shm"):
+            src = Path(str(db) + suffix)
+            if src.exists():
+                shutil.copy2(src, tmpdir / src.name)
+        con = sqlite3.connect(tmpdir / db.name)
+        rows = con.execute(
+            "SELECT n.Payload FROM Notification n "
+            "JOIN NotificationHandler h ON h.RecordId = n.HandlerId "
+            "WHERE h.PrimaryId LIKE '%5319275A%' AND n.Payload IS NOT NULL "
+            "ORDER BY n.ArrivalTime DESC LIMIT 5"
+        ).fetchall()
+        con.close()
+    except Exception:
+        return "Sorry Master, I could not read your WhatsApp notifications right now."
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    items: list[str] = []
+    for (payload,) in rows:
+        raw = payload.decode("utf-8", errors="ignore") if isinstance(payload, (bytes, bytearray)) else str(payload)
+        try:
+            root = ET.fromstring(raw)
+            texts = [el.text.strip() for el in root.iter("text") if el.text and el.text.strip()]
+            if len(texts) >= 2:
+                global _LAST_WA_SENDER, _LAST_WA_MSG
+                if not items:
+                    _LAST_WA_SENDER, _LAST_WA_MSG = texts[0], texts[1]
+                items.append(f"From {texts[0]}: {texts[1]}")
+            elif texts:
+                items.append(texts[0])
+        except Exception:
+            continue
+
+    if not items:
+        return "You have no recent WhatsApp notifications, Master."
+    summary = ". ".join(items[:3])
+    return f"Master, you have {len(items)} recent WhatsApp notification{'s' if len(items) != 1 else ''}. {summary}."
+
+
+def _lookup_wa_contact(name: str) -> tuple[str, str] | None:
+    if not WHATSAPP_CONTACTS.exists():
+        return None
+    try:
+        data = json.loads(WHATSAPP_CONTACTS.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return None
+    target = name.strip().lower()
+    for k, v in data.items():
+        if k.strip().lower() == target:
+            digits = re.sub(r"\D", "", str(v))
+            if len(digits) == 10:
+                digits = "91" + digits
+            if digits:
+                return k, digits
+    return None
+
+
+def _pcm_to_wav(frames: list[bytes]) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(b"".join(frames))
+    return buf.getvalue()
+
+
+def _wait_for_utterance(timeout_seconds: float | None = None) -> bytes | None:
+    pre_buf: collections.deque[bytes] = collections.deque(maxlen=12)
+    silence_chunks = int(SILENCE_SECONDS * SAMPLE_RATE / CHUNK)
+    max_chunks = int(MAX_SECONDS * SAMPLE_RATE / CHUNK)
+    deadline = (time.monotonic() + timeout_seconds) if timeout_seconds else None
+
+    with sd.RawInputStream(
+        samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=CHUNK
+    ) as stream:
+        while True:
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
+            if msvcrt.kbhit():
+                ch = msvcrt.getch()
+                if ch in (b"\r", b"\n", b"t", b"T"):
+                    return b"__TYPE__"
+            data, _ = stream.read(CHUNK)
+            raw = bytes(data)
+            pre_buf.append(raw)
+            if _rms(raw) >= SPEECH_THRESHOLD:
+                frames = list(pre_buf)
+                silent = 0
+                for _ in range(max_chunks):
+                    if msvcrt.kbhit():
+                        ch2 = msvcrt.getch()
+                        if ch2 in (b"\r", b"\n", b"t", b"T"):
+                            return b"__TYPE__"
+                    d2, _ = stream.read(CHUNK)
+                    r2 = bytes(d2)
+                    frames.append(r2)
+                    if _rms(r2) < SPEECH_THRESHOLD:
+                        silent += 1
+                        if silent >= silence_chunks:
+                            break
+                    else:
+                        silent = 0
+                return _pcm_to_wav(frames)
+
+
+def _transcribe(stt: WhisperModel, wav_bytes: bytes, wake_mode: bool = False) -> str:
+    segments, _ = stt.transcribe(io.BytesIO(wav_bytes), language="en", vad_filter=True)
+    text = " ".join(seg.text.strip() for seg in segments).strip()
+    return text if any(ch.isalnum() for ch in text) else ""
+
+
+
+def _speak_interruptible(wav_bytes: bytes, sample_rate: int = 24000) -> bool:
+    """Play WAV audio; press Space or Esc in PowerShell to stop immediately."""
+    data, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
+    while msvcrt.kbhit():
+        msvcrt.getch()
+    sd.play(data, sr)
+    try:
+        while True:
+            stream = sd.get_stream()
+            if stream is None or not stream.active:
+                return False
+            if msvcrt.kbhit():
+                ch = msvcrt.getch()
+                if ch in (b" ", b"\x1b", b"\r"):
+                    sd.stop()
+                    print("[Interrupted ? listening...]")
+                    return True
+            time.sleep(0.05)
+    finally:
+        sd.stop()
+
+
+def _clean_for_speech(text: str) -> str:
+    text = re.sub(r"[`*_#]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _spotify_refresh(creds: dict) -> str | None:
+    rt = creds.get("refresh_token")
+    cid = creds.get("client_id")
+    csec = creds.get("client_secret")
+    if not (rt and cid and csec):
+        return None
+    auth = base64.b64encode(f"{cid}:{csec}".encode()).decode()
+    r = httpx.post(
+        "https://accounts.spotify.com/api/token",
+        headers={"Authorization": f"Basic {auth}"},
+        data={"grant_type": "refresh_token", "refresh_token": rt},
+        timeout=10.0,
+    )
+    if r.status_code != 200:
+        return None
+    data = r.json()
+    creds["access_token"] = data["access_token"]
+    if data.get("refresh_token"):
+        creds["refresh_token"] = data["refresh_token"]
+    SPOTIFY_CREDS.write_text(json.dumps(creds, indent=2), encoding="utf-8")
+    return creds["access_token"]
+
+
+def _spotify_call(method: str, path: str, **kwargs) -> httpx.Response | None:
+    if not SPOTIFY_CREDS.exists():
+        return None
+    creds = json.loads(SPOTIFY_CREDS.read_text(encoding="utf-8"))
+    token = creds.get("access_token", "")
+    url = f"https://api.spotify.com/v1/{path.lstrip('/')}"
+    r = httpx.request(method, url, headers={"Authorization": f"Bearer {token}"}, timeout=10.0, **kwargs)
+    if r.status_code == 401:
+        new_tok = _spotify_refresh(creds)
+        if not new_tok:
+            return r
+        r = httpx.request(method, url, headers={"Authorization": f"Bearer {new_tok}"}, timeout=10.0, **kwargs)
+    return r
+
+
+def _spotify_play_query(query: str) -> str:
+    sr = _spotify_call("GET", "search", params={"q": query, "type": "track", "limit": 1})
+    if sr is None or sr.status_code != 200:
+        return "Sorry Master, I could not reach Spotify right now."
+    items = sr.json().get("tracks", {}).get("items") or []
+    if not items:
+        return f"Sorry Master, I could not find {query} on Spotify."
+    track = items[0]
+    uri = track["uri"]
+    name = track["name"]
+    artist = ", ".join(a["name"] for a in track.get("artists", []))
+
+    album_uri = (track.get("album") or {}).get("uri")
+    body = {"context_uri": album_uri, "offset": {"uri": uri}} if album_uri else {"uris": [uri]}
+    pr = _spotify_call("PUT", "me/player/play", json=body)
+    if pr is not None and pr.status_code == 404:
+        # No active device yet: open Spotify desktop and retry on discovered device
+        os.startfile("spotify:")  # type: ignore[attr-defined]
+        for _ in range(4):
+            time.sleep(1.5)
+            dr = _spotify_call("GET", "me/player/devices")
+            devices = (dr.json().get("devices") or []) if (dr and dr.status_code == 200) else []
+            if devices:
+                dev_id = devices[0]["id"]
+                pr = _spotify_call("PUT", f"me/player/play?device_id={dev_id}", json=body)
+                break
+
+    if pr is not None and pr.status_code in (200, 202, 204):
+        return f"Playing {name} by {artist}, Master."
+    return "Please open Spotify on your laptop once so it registers as an active device, Master."
+
+
+
+_TTS_REF = None
+_TTS_LOCK = threading.Lock()
+
+SCREEN_RE = re.compile(
+    r"\b(?:look at|see|check|read|what(?:'?s| is) on|explain|debug)\b.*?\b(?:my\s+)?screen\b",
+    re.IGNORECASE,
+)
+CLIPBOARD_RE = re.compile(
+    r"\b(?:explain|summarize|read|check|fix|debug|what(?:'?s| is) (?:on|in))\b.*?\b(?:my\s+)?clipboard\b",
+    re.IGNORECASE,
+)
+TIMER_RE = re.compile(
+    r"\b(?:set\s+(?:a\s+)?timer\s+(?:for\s+)?|timer\s+(?:for\s+)?|remind\s+me\s+in\s+)(\d+)\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs)\b(?:\s+(?:to|for|about)\s+(.+))?",
+    re.IGNORECASE,
+)
+
+
+
+SCREEN_OCR_RE = re.compile(
+    r"\b(?:copy|paste|transcribe|extract|grab)\b.*?\b(?:on|from)\s+(?:my\s+)?screen\b",
+    re.IGNORECASE,
+)
+
+
+def _ocr_screen_to_clipboard(command: str) -> str:
+    tmp = Path(tempfile.gettempdir()) / f"ash_ocr_{int(time.time())}.jpg"
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+        "$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+        "$bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); "
+        "$g = [System.Drawing.Graphics]::FromImage($bmp); "
+        "$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
+        "$small = New-Object System.Drawing.Bitmap(1280, 720); "
+        "$g2 = [System.Drawing.Graphics]::FromImage($small); "
+        "$g2.DrawImage($bmp, 0, 0, 1280, 720); "
+        "$small.Save('" + str(tmp).replace("'", "''") + "', [System.Drawing.Imaging.ImageFormat]::Jpeg); "
+        "$g2.Dispose(); $small.Dispose(); $g.Dispose(); $bmp.Dispose()"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, timeout=10)
+        img_b64 = base64.b64encode(tmp.read_bytes()).decode("ascii")
+    except Exception:
+        return "Sorry Master, I could not capture your screen right now."
+    finally:
+        tmp.unlink(missing_ok=True)
+
+    r = httpx.post(
+        "http://127.0.0.1:11434/api/chat",
+        json={
+            "model": MODEL,
+            "stream": False,
+            "think": False,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are an OCR transcriber. Output ONLY the exact readable text or code requested from the attached screenshot. No preamble, no explanations.",
+                },
+                {
+                    "role": "user",
+                    "content": f"Transcribe the requested text/code from this screenshot: {command}",
+                    "images": [img_b64],
+                },
+            ],
+            "options": {"num_predict": 350, "temperature": 0.1},
+        },
+        timeout=60.0,
+    )
+    r.raise_for_status()
+    extracted = r.json()["message"]["content"].strip()
+    if not extracted:
+        return "Sorry Master, I could not read clear text from your screen."
+    print("\n--- Extracted from screen ---\n" + extracted + "\n-----------------------------")
+    subprocess.run(["powershell", "-NoProfile", "-Command", "Set-Clipboard"], input=extracted, text=True, timeout=5)
+    return "I printed the readable text from your screen and copied it to your clipboard, Master."
+
+
+def _describe_screen(command: str) -> str:
+    tmp = Path(tempfile.gettempdir()) / f"ash_screen_{int(time.time())}.jpg"
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+        "$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+        "$bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); "
+        "$g = [System.Drawing.Graphics]::FromImage($bmp); "
+        "$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
+        "$small = New-Object System.Drawing.Bitmap(960, 540); "
+        "$g2 = [System.Drawing.Graphics]::FromImage($small); "
+        "$g2.DrawImage($bmp, 0, 0, 960, 540); "
+        "$small.Save('" + str(tmp).replace("'", "''") + "', [System.Drawing.Imaging.ImageFormat]::Jpeg); "
+        "$g2.Dispose(); $small.Dispose(); $g.Dispose(); $bmp.Dispose()"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, timeout=10)
+        img_b64 = base64.b64encode(tmp.read_bytes()).decode("ascii")
+    except Exception:
+        return "Sorry Master, I could not capture your screen right now."
+    finally:
+        tmp.unlink(missing_ok=True)
+
+    r = httpx.post(
+        "http://127.0.0.1:11434/api/chat",
+        json={
+            "model": MODEL,
+            "stream": False,
+            "think": False,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are Ash speaking aloud to Master and looking at the attached screenshot of Master's PC. Briefly describe what you see in 1-2 short spoken sentences without guessing unreadable text. "
+                        "(under 55 words) with no markdown or bullet lists."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"Master asked: {command}. Describe or help with what is visible on the screen.",
+                    "images": [img_b64],
+                },
+            ],
+            "options": {"num_predict": 100, "temperature": 0.2},
+        },
+        timeout=60.0,
+    )
+    r.raise_for_status()
+    return r.json()["message"]["content"].strip()
+
+
+def _handle_clipboard(command: str) -> str:
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        clip = (res.stdout or "").strip()
+    except Exception:
+        clip = ""
+    if not clip:
+        return "Master, your clipboard is currently empty."
+    clip = clip[:3000]
+    r = httpx.post(
+        "http://127.0.0.1:11434/api/chat",
+        json={
+            "model": MODEL,
+            "stream": False,
+            "think": False,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are Ash speaking aloud to Master. Reply in 1-3 short spoken sentences "
+                        "(under 55 words) with no markdown or bullet lists."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"Master asked: {command}\n\nClipboard text:\n{clip}",
+                },
+            ],
+            "options": {"num_predict": 140},
+        },
+        timeout=45.0,
+    )
+    r.raise_for_status()
+    return r.json()["message"]["content"].strip()
+
+
+def _schedule_timer(amount: int, unit: str, label: str) -> str:
+    u = unit.lower()
+    if u.startswith("sec"):
+        seconds = amount
+        unit_name = "second" if amount == 1 else "seconds"
+    elif u.startswith("min"):
+        seconds = amount * 60
+        unit_name = "minute" if amount == 1 else "minutes"
+    else:
+        seconds = amount * 3600
+        unit_name = "hour" if amount == 1 else "hours"
+
+    clean_label = (label or "").strip(" .?!")
+
+    def _fire() -> None:
+        msg = f"Master, your timer is up: {clean_label}." if clean_label else f"Master, your {amount} {unit_name} timer is up."
+        print(f"\n[Timer] {msg}")
+        try:
+            winsound.Beep(880, 220)
+            winsound.Beep(1100, 260)
+        except Exception:
+            pass
+        if _TTS_REF is not None:
+            with _TTS_LOCK:
+                spoken = _TTS_REF.synthesize(msg, voice_id=VOICE_ID)
+                play_wav(spoken.audio, sample_rate=spoken.sample_rate)
+
+    timer = threading.Timer(seconds, _fire)
+    timer.daemon = True
+    timer.start()
+    if clean_label:
+        return f"Timer set for {amount} {unit_name} to {clean_label}, Master."
+    return f"Timer set for {amount} {unit_name}, Master."
+
+
+
+OPEN_MAIL_RE = re.compile(
+    r"\bopen\b.*?(?:email|mail|gmail).*?(?:about|related to|regarding|on|from|for)\s+(.+)$|\bopen\s+(?:the\s+|that\s+)?(.+?)\s+(?:email|mail)\b"
+)
+_LAST_EMAILS: list[dict[str, str]] = []
+
+DRAFT_MAIL_RE = re.compile(
+    r"^(?!.*\bcan\s+you\s+draft\b).*\b(?:draft|write|compose)\b.*?\b(?:an?\s+)?(?:email|mail|gmail)\b"
+)
+GMAIL_RE = re.compile(
+    r"\b(?:check|read|any|show|summarize|latest|recent|new)\b.*?\b(?:email|emails|mail|mails|gmail|inbox)\b|\bmy\s+(?:emails|mails|inbox|gmail)\b|(?<!@)\b(?:inbox|gmail)\b(?!\.)"
+)
+GCAL_RE = re.compile(
+    r"\b(?:check|read|what(?:'?s| is) on|show|any)\b.*?\b(?:calendar|schedule|events|meetings)\b|\b(?:my\s+)?calendar\b",
+    re.IGNORECASE,
+)
+SYS_STATS_RE = re.compile(
+    r"\b(?:battery|gpu\s+temp|gpu\s+temperature|disk\s+space|storage|system\s+stats|laptop\s+stats)\b",
+    re.IGNORECASE,
+)
+
+
+def _tap_vk(vk_code: int, times: int = 1) -> None:
+    import ctypes
+    for _ in range(times):
+        ctypes.windll.user32.keybd_event(vk_code, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(vk_code, 0, 2, 0)
+
+
+def _get_system_stats() -> str:
+    parts = []
+    # Battery
+    try:
+        bat = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Battery | Select-Object -First 1).EstimatedChargeRemaining"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+        if bat.isdigit():
+            parts.append(f"Battery is at {bat} percent")
+    except Exception:
+        pass
+    # C: free space (exact via shutil)
+    try:
+        usage = shutil.disk_usage("C:\\")
+        free_gb = usage.free / (1024 ** 3)
+        total_gb = usage.total / (1024 ** 3)
+        parts.append(f"drive C has {free_gb:.1f} gigabytes free out of {total_gb:.0f}")
+    except Exception:
+        pass
+    # RTX 4060 GPU temp via nvidia-smi
+    try:
+        gpu = subprocess.run(
+            ["nvidia-smi", "--query-gpu=temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+        if gpu and "," in gpu:
+            temp, used, total = [x.strip() for x in gpu.split(",")[:3]]
+            parts.append(f"RTX 4060 is at {temp} degrees Celsius using {used} of {total} megabytes VRAM")
+    except Exception:
+        pass
+    if not parts:
+        return "Sorry Master, I could not read your system stats right now."
+    return "Master, " + ", ".join(parts) + "."
+
+
+def _check_gmail() -> str:
+    try:
+        import openjarvis.connectors  # noqa: F401
+        from openjarvis.core.registry import ConnectorRegistry
+        c = ConnectorRegistry.get("gmail")()
+        import itertools
+        docs = list(itertools.islice(c.sync(query_extra="in:inbox"), 5))
+    except Exception:
+        return "Sorry Master, I could not reach Gmail right now."
+    if not docs:
+        return "You have no recent emails, Master."
+    _LAST_EMAILS.clear()
+    lines = []
+    for d in docs:
+        meta = getattr(d, "metadata", {}) or {}
+        subj = getattr(d, "title", "") or meta.get("subject", "No subject")
+        sender = getattr(d, "author", "") or meta.get("from", meta.get("sender", ""))
+        url = getattr(d, "url", "") or ""
+        _LAST_EMAILS.append({"sender": sender, "subject": subj, "url": url})
+        lines.append(f"- From {sender}: {subj}" if sender else f"- {subj}")
+    r = httpx.post(
+        "http://127.0.0.1:11434/api/chat",
+        json={
+            "model": MODEL,
+            "stream": False,
+            "think": False,
+            "messages": [
+                {"role": "system", "content": "You are Ash speaking aloud to Master. Summarize these recent emails in 2 short natural sentences (under 45 words), no markdown."},
+                {"role": "user", "content": "\n".join(lines)},
+            ],
+            "options": {"num_predict": 100, "temperature": 0.3},
+        },
+        timeout=30.0,
+    )
+    r.raise_for_status()
+    return r.json()["message"]["content"].strip()
+
+
+def _draft_email(raw_text: str) -> str:
+    m_addr = re.search(r"([\w.+-]+@[\w.-]+\.[a-zA-Z]{2,})", raw_text)
+    to_addr = m_addr.group(1) if m_addr else ""
+    m_to = re.search(r"\bto\s+([a-zA-Z0-9 ._-]+?)(?:\s+(?:about|regarding|for|saying|that|with)\b|$)", raw_text, re.I)
+    if not to_addr and m_to:
+        name = m_to.group(1).strip().lower()
+        for item in _LAST_EMAILS:
+            if name in item["sender"].lower():
+                m_e = re.search(r"([\w.+-]+@[\w.-]+\.[a-zA-Z]{2,})", item["sender"])
+                if m_e:
+                    to_addr = m_e.group(1)
+                    break
+    r = httpx.post(
+        "http://127.0.0.1:11434/api/chat",
+        json={
+            "model": MODEL,
+            "stream": False,
+            "think": False,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "Draft a concise, natural email from Samanvay Singh Thakur. Return ONLY JSON with keys "
+                        "'subject' and 'body' (plain text, no markdown, no placeholders like [Name] unless unknown)."
+                    ),
+                },
+                {"role": "user", "content": raw_text},
+            ],
+            "options": {"num_predict": 220, "temperature": 0.4},
+        },
+        timeout=30.0,
+    )
+    r.raise_for_status()
+    raw = r.json()["message"]["content"].strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw).strip()
+    try:
+        data = json.loads(raw)
+        subj = str(data.get("subject", "Hello")).strip()
+        body = str(data.get("body", "")).strip()
+    except Exception:
+        subj = "Quick note"
+        body = raw
+    url = f"https://mail.google.com/mail/?view=cm&fs=1&to={quote(to_addr)}&su={quote(subj)}&body={quote(body)}"
+    os.startfile(url)
+    return f"Opened a draft email in Gmail with subject {subj}, Master."
+
+
+def _open_email(query: str) -> str:
+    q = re.sub(r"\b(?:the|that|email|mail|gmail|related|to|about|from|regarding)\b", " ", query.lower())
+    terms = [t for t in re.split(r"\s+", q.strip()) if len(t) > 1]
+    if not terms:
+        return "Which email should I open, Master?"
+    for item in _LAST_EMAILS:
+        hay = f"{item['sender']} {item['subject']}".lower()
+        if all(t in hay for t in terms) and item["url"]:
+            os.startfile(item["url"])
+            return f"Opening the email {item['subject']}, Master."
+    try:
+        import itertools
+        import openjarvis.connectors  # noqa: F401
+        from openjarvis.core.registry import ConnectorRegistry
+        c = ConnectorRegistry.get("gmail")()
+        docs = list(itertools.islice(c.sync(query_extra=" ".join(terms)), 1))
+        if docs and getattr(docs[0], "url", ""):
+            os.startfile(docs[0].url)
+            subj = getattr(docs[0], "title", "") or "that email"
+            return f"Opening the email {subj}, Master."
+    except Exception:
+        return "Sorry Master, I could not search Gmail right now."
+    return f"I could not find an email matching {' '.join(terms)}, Master."
+
+
+def _check_calendar() -> str:
+    try:
+        import openjarvis.connectors  # noqa: F401
+        from openjarvis.core.registry import ConnectorRegistry
+        c = ConnectorRegistry.get("gcalendar")()
+        import itertools
+        docs = list(itertools.islice(c.sync(), 6))
+    except Exception:
+        return "Sorry Master, I could not reach Google Calendar right now."
+    if not docs:
+        return "Your calendar has no upcoming events, Master."
+    lines = []
+    for d in docs:
+        title = getattr(d, "title", "") or "Untitled event"
+        content = (getattr(d, "content", "") or "").splitlines()[0][:120]
+        lines.append(f"- {title}: {content}")
+    r = httpx.post(
+        "http://127.0.0.1:11434/api/chat",
+        json={
+            "model": MODEL,
+            "stream": False,
+            "think": False,
+            "messages": [
+                {"role": "system", "content": "You are Ash speaking aloud to Master. Summarize these upcoming calendar events in 1-2 short natural sentences (under 40 words), no markdown."},
+                {"role": "user", "content": "\n".join(lines)},
+            ],
+            "options": {"num_predict": 90, "temperature": 0.3},
+        },
+        timeout=30.0,
+    )
+    r.raise_for_status()
+    return r.json()["message"]["content"].strip()
+
+
+def _fetch_weather(place: str) -> str:
+    query = place.strip(" ,.?!") or "Hamirpur"
+    city = query.split(",")[0].strip().split()[0]
+    if city.lower() in ("hamilpur", "hamirpur", "hamir", "himachal"):
+        city = "Hamirpur"
+    geo = httpx.get(
+        "https://geocoding-api.open-meteo.com/v1/search",
+        params={"name": city, "count": 1, "language": "en"},
+        timeout=8.0,
+    ).json()
+    results = geo.get("results") or []
+    if not results:
+        return f"Sorry Master, I could not find weather data for {query}."
+    loc = results[0]
+    w = httpx.get(
+        "https://api.open-meteo.com/v1/forecast",
+        params={"latitude": loc["latitude"], "longitude": loc["longitude"], "current_weather": "true"},
+        timeout=8.0,
+    ).json()
+    cw = w.get("current_weather", {})
+    temp = cw.get("temperature")
+    wind = cw.get("windspeed")
+    return f"Master, it is currently {temp} degrees Celsius in {loc['name']} with wind at {wind} kilometers per hour."
+
+
+
+TOOL_HINT_RE = re.compile(
+    r"\b(?:read\s+file|write\s+file|create\s+file|search\s+the\s+web|google\s+search|run\s+(?:python|code|command|shell)|execute)\b",
+    re.IGNORECASE,
+)
+
+
+def _load_compact_memory() -> str:
+    mf = Path.home() / ".openjarvis" / "memory_facts.jsonl"
+    if not mf.exists():
+        return ""
+    facts = []
+    for line in mf.read_text(encoding="utf-8", errors="ignore").splitlines()[-12:]:
+        try:
+            txt = json.loads(line).get("text", "").strip()
+            if txt:
+                facts.append(txt)
+        except Exception:
+            pass
+    return (" Known facts about Master: " + "; ".join(facts) + ".") if facts else ""
+
+
+def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
+    if TOOL_HINT_RE.search(command):
+        voice_sys = {
+            "role": "system",
+            "content": "You are Ash speaking aloud to Master. Reply in 1-2 short spoken sentences (under 35 words). No markdown.",
+        }
+        resp = httpx.post(
+            SERVER_URL,
+            json={"model": MODEL, "messages": [voice_sys] + history, "max_tokens": 100},
+            timeout=60.0,
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"].strip()
+
+    sys_msg = {
+        "role": "system",
+        "content": (
+            "You are Ash (ASH AI), Master's concise JARVIS-like assistant on Windows 11. "
+            "Always address the user as Master. Reply in 1-2 short natural spoken sentences "
+            "(under 30 words), no markdown or bullets." + _load_compact_memory()
+        ),
+    }
+    resp = httpx.post(
+        "http://127.0.0.1:11434/api/chat",
+        json={
+            "model": MODEL,
+            "stream": False,
+            "think": False,
+            "keep_alive": "30m",
+            "messages": [sys_msg] + history[-6:],
+            "options": {"num_predict": 70, "temperature": 0.6},
+        },
+        timeout=30.0,
+    )
+    resp.raise_for_status()
+    return resp.json()["message"]["content"].strip()
+
+
+def _try_fast_action(command: str) -> str | None:
+    low = command.lower().strip(" .?!")
+
+    # 0. WhatsApp notifications
+    if WA_NOTIF_RE.search(low):
+        return _read_whatsapp_notifications()
+
+    # 0b. Screen vision, clipboard, and voice timers
+    if SCREEN_OCR_RE.search(command):
+        return _ocr_screen_to_clipboard(command)
+    if SCREEN_RE.search(command):
+        return _describe_screen(command)
+    if CLIPBOARD_RE.search(command):
+        return _handle_clipboard(command)
+    tm = TIMER_RE.search(command)
+    if tm:
+        return _schedule_timer(int(tm.group(1)), tm.group(2), tm.group(3) or "")
+
+    # 0c. Windows system controls + on-demand Gmail & Calendar
+    if re.search(r"\b(?:volume\s+up|increase\s+volume|louder|turn\s+(?:the\s+)?volume\s+up)\b", low):
+        _tap_vk(0xAF, 5)
+        return "Turned the volume up, Master."
+    if re.search(r"\b(?:volume\s+down|decrease\s+volume|lower\s+volume|quieter|turn\s+(?:the\s+)?volume\s+down)\b", low):
+        _tap_vk(0xAE, 5)
+        return "Turned the volume down, Master."
+    if re.search(r"\b(?:mute|unmute)(?:\s+(?:volume|sound|audio|laptop|pc))?\b", low):
+        _tap_vk(0xAD, 1)
+        return "Toggled mute, Master."
+    if re.search(r"\block\s+(?:my\s+)?(?:laptop|pc|computer|screen|windows)\b", low):
+        import ctypes
+        ctypes.windll.user32.LockWorkStation()
+        return "Locking your laptop, Master."
+    if SYS_STATS_RE.search(low):
+        return _get_system_stats()
+    if DRAFT_MAIL_RE.search(low):
+        return _draft_email(command)
+    m_open_mail = OPEN_MAIL_RE.search(low)
+    if m_open_mail:
+        q = (m_open_mail.group(1) or m_open_mail.group(2) or "").strip(" .?!")
+        return _open_email(q)
+    if GMAIL_RE.search(low):
+        return _check_gmail()
+    if GCAL_RE.search(low):
+        return _check_calendar()
+
+    # 1. Instant time / date
+    if re.search(r"\bwhat(?:'?s| is) the time\b", low):
+        now = datetime.datetime.now().strftime("%I:%M %p").lstrip("0")
+        return f"It is {now}, Master."
+    if re.search(r"\bwhat(?:'?s| is) (?:today'?s |the )?date\b", low):
+        today = datetime.datetime.now().strftime("%A, %B %d, %Y")
+        return f"Today is {today}, Master."
+
+    # 2. Spotify playback controls
+    if low in ("pause", "pause it") or re.search(r"\b(?:pause|stop)\b.*?\b(?:music|song|track|spotify|playback|playing)\b", low):
+        r = _spotify_call("PUT", "me/player/pause")
+        return "Paused Spotify, Master." if (r and r.status_code in (200, 202, 204)) else "No active Spotify playback found, Master."
+    if low in ("resume", "unpause", "continue") or re.search(r"\b(?:resume|unpause)\b.*?\b(?:music|song|track|spotify|playback|playing)\b", low):
+        r = _spotify_call("PUT", "me/player/play")
+        return "Resuming Spotify, Master." if (r and r.status_code in (200, 202, 204)) else "No active Spotify device found, Master."
+    if low in ("next", "skip") or re.search(r"\b(?:next|skip)\b.*?\b(?:song|track|music|one)\b", low):
+        r = _spotify_call("POST", "me/player/next")
+        return "Skipping to the next track, Master." if (r and r.status_code in (200, 202, 204)) else "No active Spotify playback found, Master."
+    if low in ("previous", "go back") or re.search(r"\b(?:previous|last)\b.*?\b(?:song|track|one)\b", low):
+        r = _spotify_call("POST", "me/player/previous")
+        return "Going back to the previous track, Master." if (r and r.status_code in (200, 202, 204)) else "No active Spotify playback found, Master."
+
+    pm = PLAY_RE.search(low)
+    if pm:
+        q = pm.group(1).strip()
+        if q and not q.startswith(("a game", "chess", "with ")):
+            if q in ("music", "a song", "something", "spotify"):
+                r = _spotify_call("PUT", "me/player/play")
+                return "Resuming Spotify, Master." if (r and r.status_code in (200, 202, 204)) else _spotify_play_query("Vaaroon")
+            return _spotify_play_query(q)
+
+    # 3. Instant app / website launch
+    om = OPEN_RE.search(low)
+    if om:
+        target_text = om.group(1).strip()
+        for key, (label, uri) in APP_TARGETS.items():
+            if key in target_text:
+                os.startfile(uri)  # type: ignore[attr-defined]
+                return f"Opening {label}, Master."
+
+    # 4. Free keyless weather via Open-Meteo
+    wm = WEATHER_RE.search(command)
+    if wm:
+        place = (wm.group(1) or "Hamirpur").strip()
+        return _fetch_weather(place)
+
+    return None
+
+
+def main() -> None:
+    t0 = time.monotonic()
+    print("Loading Ash (offline cache + parallel startup)...")
+    loaded = {}
+
+    def _load_stt():
+        loaded["stt"] = WhisperModel("small.en", device="cpu", compute_type="int8", local_files_only=True)
+
+    def _load_tts():
+        tts_inst = KokoroTTSBackend()
+        loaded["tts"] = tts_inst
+        loaded["ack"] = tts_inst.synthesize("Yes, Master?", voice_id=VOICE_ID)
+
+    def _warm_llm():
+        try:
+            httpx.post(
+                "http://127.0.0.1:11434/api/chat",
+                json={"model": MODEL, "messages": [], "keep_alive": "30m"},
+                timeout=30.0,
+            )
+        except Exception:
+            pass
+
+    t_stt = threading.Thread(target=_load_stt)
+    t_tts = threading.Thread(target=_load_tts)
+    t_llm = threading.Thread(target=_warm_llm, daemon=True)
+    t_stt.start(); t_tts.start(); t_llm.start()
+    t_stt.join(); t_tts.join()
+
+    stt = loaded["stt"]
+    global _TTS_REF
+    tts = loaded["tts"]
+    _TTS_REF = tts
+    ack = loaded["ack"]
+    print(f"Loaded in {time.monotonic() - t0:.1f}s.")
+
+    history: list[dict[str, str]] = []
+    awake_until = 0.0
+    pending_wa: dict[str, str] | None = None
+    print('Ready! Say "Hey Ash" / "Jarvis" / "Wake up", or press Enter to type (Space/Esc interrupts; Ctrl+C exits).')
+
+    while True:
+        try:
+            in_followup = time.monotonic() < awake_until
+            remaining = (awake_until - time.monotonic()) if in_followup else None
+            wav = _wait_for_utterance(timeout_seconds=remaining)
+            if wav is None:
+                awake_until = 0.0
+                print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
+                continue
+
+            if wav == b"__TYPE__":
+                while msvcrt.kbhit():
+                    msvcrt.getch()
+                command = input("\nYou (type)> ").strip()
+                if not command:
+                    continue
+                if command.lower() in ("/quit", "/exit", "quit", "exit"):
+                    print("Stopped.")
+                    break
+            else:
+                heard = _transcribe(stt, wav, wake_mode=not in_followup)
+                if not heard:
+                    continue
+
+                if in_followup:
+                    m = WAKE_RE.search(heard)
+                    command = m.group(1).strip() if (m and m.group(1).strip()) else heard
+                    if any(p in command.lower() for p in DISMISS_PHRASES):
+                        awake_until = 0.0
+                        print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
+                        continue
+                else:
+                    print(f"[Heard] {heard}")
+                    m = WAKE_RE.search(heard)
+                    if not m:
+                        continue
+                    command = m.group(1).strip()
+                    print(f"\n[Wake] Heard: {heard}")
+                    if not command:
+                        play_wav(ack.audio, sample_rate=ack.sample_rate)
+                        print("Listening for command...")
+                        cmd_wav = record_until_silence(
+                            silence_threshold=SPEECH_THRESHOLD,
+                            silence_seconds=0.8,
+                            startup_silence_seconds=6.0,
+                        )
+                        command = _transcribe(stt, cmd_wav, wake_mode=False)
+                        if not command:
+                            continue
+
+            print(f"Master: {command}")
+            if any(p in command.lower() for p in EXIT_PHRASES):
+                bye = tts.synthesize("Standing by, Master.", voice_id=VOICE_ID)
+                play_wav(bye.audio, sample_rate=bye.sample_rate)
+                break
+
+            reply = None
+            low_cmd = command.lower().strip(" .?!")
+            if pending_wa is not None:
+                if any(w in low_cmd for w in ("yes", "yeah", "yep", "confirm", "send it", "send this", "do it", "go ahead")):
+                    uri = f"whatsapp://send?phone={pending_wa['phone']}&text={quote(pending_wa['text'])}"
+                    os.startfile(uri)  # type: ignore[attr-defined]
+                    time.sleep(2.5)
+                    import ctypes
+                    ctypes.windll.user32.keybd_event(0x0D, 0, 0, 0)
+                    ctypes.windll.user32.keybd_event(0x0D, 0, 2, 0)
+                    reply = f"Sent your WhatsApp message to {pending_wa['name']}, Master."
+                    pending_wa = None
+                elif low_cmd in ("no", "nope", "cancel", "stop", "never mind", "nevermind"):
+                    pending_wa = None
+                    reply = "Cancelled the WhatsApp message, Master."
+                else:
+                    pending_wa = None
+
+            if reply is None:
+                clean_cmd = command.strip(" .?!")
+                dm = WA_DRAFT_RE.search(clean_cmd)
+                if dm:
+                    raw_who = (dm.group(1) or dm.group(2) or "").strip()
+                    who = re.sub(r"^(?:to\s+|for\s+)?(?:contact\s+)?", "", raw_who, flags=re.IGNORECASE)
+                    who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
+                    if who.lower() in ("him", "her", "them") and _LAST_WA_SENDER:
+                        who = _LAST_WA_SENDER
+                    found = _lookup_wa_contact(who)
+                    if not found:
+                        reply = f"Master, I do not have {who} saved in your WhatsApp contacts file yet."
+                    else:
+                        label, phone = found
+                        ctx = f" Their last message was: {_LAST_WA_MSG}" if _LAST_WA_MSG else ""
+                        draft_resp = httpx.post(
+                            "http://127.0.0.1:11434/api/chat",
+                            json={
+                                "model": MODEL,
+                                "stream": False,
+                                "think": False,
+                                "messages": [
+                                    {"role": "system", "content": "Output ONLY the raw WhatsApp message text (1-2 casual sentences). No intro, no labels, no quotes, no explanations."},
+                                    {"role": "user", "content": f"Write a short friendly WhatsApp message to {label}. Request: {command}.{ctx}"},
+                                ],
+                                "options": {"num_predict": 80, "temperature": 0.7},
+                            },
+                            timeout=30.0,
+                        )
+                        draft_text = draft_resp.json()["message"]["content"].strip().strip('"')
+                        pending_wa = {"name": label, "phone": phone, "text": draft_text}
+                        reply = f"I drafted: {draft_text} Should I send it to {label} on WhatsApp? Say yes to confirm."
+
+            if reply is None and _LAST_WA_SENDER:
+                rm = WA_REPLY_RE.search(command)
+                if rm:
+                    msg_text = rm.group(1).strip()
+                    found = _lookup_wa_contact(_LAST_WA_SENDER)
+                    if not found:
+                        reply = f"Master, I do not have {_LAST_WA_SENDER} saved in your WhatsApp contacts file yet."
+                    else:
+                        label, phone = found
+                        pending_wa = {"name": label, "phone": phone, "text": msg_text}
+                        reply = f"Should I send {msg_text} to {label} on WhatsApp? Say yes to confirm."
+
+            if reply is None:
+                wam = WA_SEND_RE.search(command)
+                if wam:
+                    who, msg_text = wam.group(1).strip(), wam.group(2).strip()
+                    who = re.sub(r"^(?:to\s+)?(?:contact\s+)?", "", who, flags=re.IGNORECASE)
+                    who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
+                    found = _lookup_wa_contact(who)
+                    if not found:
+                        reply = f"Master, I do not have {who} saved in your WhatsApp contacts file yet."
+                    else:
+                        label, phone = found
+                        pending_wa = {"name": label, "phone": phone, "text": msg_text}
+                        reply = f"Should I open WhatsApp to send {msg_text} to {label}? Say yes to confirm."
+
+            if reply is None:
+                reply = _try_fast_action(command)
+            if reply is None:
+                history.append({"role": "user", "content": command})
+                history = history[-10:]
+                t_rep = time.monotonic()
+                reply = _ask_llm_fast(history, command)
+                print(f"[LLM {time.monotonic() - t_rep:.2f}s]")
+                history.append({"role": "assistant", "content": reply})
+
+            print(f"Ash: {reply}")
+            spoken = tts.synthesize(_clean_for_speech(reply), voice_id=VOICE_ID)
+            _speak_interruptible(spoken.audio, sample_rate=spoken.sample_rate)
+            awake_until = time.monotonic() + FOLLOWUP_SECONDS
+            print("[Listening for follow-up...]")
+
+        except KeyboardInterrupt:
+            print("\nStopped.")
+            break
+        except Exception as exc:
+            print(f"[Error] {exc}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
+
