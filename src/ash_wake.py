@@ -1,6 +1,11 @@
 ﻿"""Hands-free 'Hey Ash' wake-word listener with follow-up mode, apps, weather, and Spotify playback."""
 
 from __future__ import annotations
+import time as _boot_time
+import warnings
+warnings.filterwarnings("ignore", category=UserWarning, module="torch")
+warnings.filterwarnings("ignore", category=FutureWarning, module="torch")
+_BOOT_T0 = _boot_time.monotonic()
 
 import base64
 import collections
@@ -110,10 +115,62 @@ import httpx
 import sounddevice as sd
 import soundfile as sf
 import msvcrt
-from faster_whisper import WhisperModel
 
-from openjarvis.speech.kokoro_tts import KokoroTTSBackend
-from openjarvis.speech.voice_io import _rms, play_wav, record_until_silence
+import array
+import math
+
+
+def _rms(pcm: bytes) -> float:
+    if not pcm:
+        return 0.0
+    samples = array.array("h")
+    samples.frombytes(pcm[: len(pcm) - (len(pcm) % 2)])
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
+
+
+def play_wav(wav_bytes: bytes, sample_rate: int = 24000) -> None:
+    if isinstance(wav_bytes, (bytes, bytearray)) and wav_bytes[:4] == b"RIFF":
+        data, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
+        sd.play(data, sr)
+        sd.wait()
+    else:
+        sd.play(wav_bytes, sample_rate)
+        sd.wait()
+
+
+def record_until_silence(
+    silence_threshold: int = 400,
+    silence_seconds: float = 0.8,
+    startup_silence_seconds: float = 6.0,
+) -> bytes:
+    pre_buf: collections.deque[bytes] = collections.deque(maxlen=8)
+    silence_chunks = int(silence_seconds * SAMPLE_RATE / CHUNK)
+    max_chunks = int(MAX_SECONDS * SAMPLE_RATE / CHUNK)
+    deadline = time.monotonic() + startup_silence_seconds
+    with sd.RawInputStream(
+        samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=CHUNK
+    ) as stream:
+        while time.monotonic() < deadline:
+            data, _ = stream.read(CHUNK)
+            raw = bytes(data)
+            pre_buf.append(raw)
+            if _rms(raw) >= silence_threshold:
+                frames = list(pre_buf)
+                silent = 0
+                for _ in range(max_chunks):
+                    d2, _ = stream.read(CHUNK)
+                    r2 = bytes(d2)
+                    frames.append(r2)
+                    if _rms(r2) < silence_threshold:
+                        silent += 1
+                        if silent >= silence_chunks:
+                            break
+                    else:
+                        silent = 0
+                return _pcm_to_wav(frames)
+    return b""
 
 SAMPLE_RATE = 16000
 CHUNK = 1024
@@ -298,6 +355,8 @@ def _wait_for_utterance(timeout_seconds: float | None = None) -> bytes | None:
 
 
 def _transcribe(stt: WhisperModel, wav_bytes: bytes, wake_mode: bool = False) -> str:
+    if not wav_bytes:
+        return ""
     segments, _ = stt.transcribe(io.BytesIO(wav_bytes), language="en", vad_filter=True)
     text = " ".join(seg.text.strip() for seg in segments).strip()
     return text if any(ch.isalnum() for ch in text) else ""
@@ -1121,15 +1180,43 @@ def main() -> None:
     _ensure_hud_running()
     atexit.register(set_hud_state, "quit")
     print("Loading Ash (offline cache + parallel startup)...")
+    import_sec = t0 - _BOOT_T0
     loaded = {}
+    ack_cache = Path.home() / ".openjarvis" / f"ack_{VOICE_ID}.wav"
+    if ack_cache.exists():
+        import types
+        raw_ack = ack_cache.read_bytes()
+        try:
+            with wave.open(io.BytesIO(raw_ack), "rb") as wf:
+                ack_sr = wf.getframerate()
+        except Exception:
+            ack_sr = 24000
+        loaded["ack"] = types.SimpleNamespace(audio=raw_ack, sample_rate=ack_sr)
 
     def _load_stt():
+        t_s = time.monotonic()
+        from faster_whisper import WhisperModel
         loaded["stt"] = WhisperModel("small.en", device="cpu", compute_type="int8", local_files_only=True)
+        loaded["stt_sec"] = time.monotonic() - t_s
 
     def _load_tts():
+        global _TTS_REF
+        t_t = time.monotonic()
+        from openjarvis.speech.kokoro_tts import KokoroTTSBackend
         tts_inst = KokoroTTSBackend()
+        if not ack_cache.exists():
+            a = tts_inst.synthesize("Yes, Master?", voice_id=VOICE_ID)
+            loaded["ack"] = a
+            if isinstance(a.audio, (bytes, bytearray)):
+                try:
+                    ack_cache.write_bytes(a.audio)
+                except OSError:
+                    pass
+        else:
+            tts_inst.synthesize("ok", voice_id=VOICE_ID)
         loaded["tts"] = tts_inst
-        loaded["ack"] = tts_inst.synthesize("Yes, Master?", voice_id=VOICE_ID)
+        _TTS_REF = tts_inst
+        print(f"[Boot] TTS ready in {time.monotonic() - t_t:.2f}s (background)")
 
     def _warm_llm():
         try:
@@ -1141,19 +1228,25 @@ def main() -> None:
         except Exception:
             pass
 
+    def _get_tts():
+        if "tts" not in loaded:
+            t_tts.join()
+        return loaded["tts"]
+
+    def _get_ack():
+        if "ack" not in loaded:
+            t_tts.join()
+        return loaded["ack"]
+
     t_stt = threading.Thread(target=_load_stt)
-    t_tts = threading.Thread(target=_load_tts)
+    t_tts = threading.Thread(target=_load_tts, daemon=True)
     t_llm = threading.Thread(target=_warm_llm, daemon=True)
     t_stt.start(); t_tts.start(); t_llm.start()
-    t_stt.join(); t_tts.join()
+    t_stt.join()
 
     stt = loaded["stt"]
-    global _TTS_REF
-    tts = loaded["tts"]
-    _TTS_REF = tts
-    ack = loaded["ack"]
     set_hud_state("idle")
-    print(f"Loaded in {time.monotonic() - t0:.1f}s.")
+    print(f"[Boot] imports={import_sec:.2f}s | STT={loaded.get('stt_sec', 0.0):.2f}s | ready in {time.monotonic() - _BOOT_T0:.2f}s")
 
     history: list[dict[str, str]] = []
     awake_until = 0.0
@@ -1189,7 +1282,7 @@ def main() -> None:
                 if in_followup:
                     m = WAKE_RE.search(heard)
                     command = m.group(1).strip() if (m and m.group(1).strip()) else heard
-                    if any(p in command.lower() for p in DISMISS_PHRASES):
+                    if any(p in command.lower() for p in DISMISS_PHRASES) or command.lower().strip(" .!?") in ("ok", "okay", "alright", "all right", "got it", "cool", "thanks", "thank you"):
                         awake_until = 0.0
                         print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
                         continue
@@ -1202,7 +1295,7 @@ def main() -> None:
                     print(f"\n[Wake] Heard: {heard}")
                     if not command:
                         set_hud_state("speaking")
-                        play_wav(ack.audio, sample_rate=ack.sample_rate)
+                        _a = _get_ack(); play_wav(_a.audio, sample_rate=_a.sample_rate)
                         set_hud_state("listening")
                         print("Listening for command...")
                         cmd_wav = record_until_silence(
@@ -1217,7 +1310,7 @@ def main() -> None:
             print(f"Master: {command}")
             if any(p in command.lower() for p in EXIT_PHRASES):
                 set_hud_state("speaking")
-                bye = tts.synthesize("Standing by, Master.", voice_id=VOICE_ID)
+                bye = _get_tts().synthesize("Standing by, Master.", voice_id=VOICE_ID)
                 play_wav(bye.audio, sample_rate=bye.sample_rate)
                 break
 
@@ -1309,9 +1402,14 @@ def main() -> None:
                 print(f"[LLM {time.monotonic() - t_rep:.2f}s]")
                 history.append({"role": "assistant", "content": reply})
 
+            if not (reply and _clean_for_speech(reply)):
+                awake_until = 0.0
+                set_hud_state("idle")
+                print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
+                continue
             print(f"Ash: {reply}")
             send_hud_payload({"cmd": "transcript", "user": command, "ash": reply})
-            spoken = tts.synthesize(_clean_for_speech(reply), voice_id=VOICE_ID)
+            spoken = _get_tts().synthesize(_clean_for_speech(reply), voice_id=VOICE_ID)
             set_hud_state("speaking")
             _speak_interruptible(spoken.audio, sample_rate=spoken.sample_rate)
             awake_until = time.monotonic() + FOLLOWUP_SECONDS
