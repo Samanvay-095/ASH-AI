@@ -36,6 +36,55 @@ def set_hud_state(state: str) -> None:
         pass
 
 
+def send_hud_payload(payload: dict) -> None:
+    try:
+        raw = json.dumps(payload, ensure_ascii=True).encode("utf-8")
+        if len(raw) < 60000:
+            _hud_sock.sendto(raw, ("127.0.0.1", _HUD_PORT))
+    except OSError:
+        pass
+
+
+HOLODESK_ON_RE = re.compile(
+    r"\b(?:activate|open|show|launch|enable|turn\s+on)\b.*?\b(?:holodesk|holo\s+desk|dashboard|hud\s+panel)\b",
+    re.IGNORECASE,
+)
+HOLODESK_OFF_RE = re.compile(
+    r"\b(?:deactivate|close|hide|dismiss|disable|turn\s+off)\b.*?\b(?:holodesk|holo\s+desk|dashboard|hud\s+panel)\b",
+    re.IGNORECASE,
+)
+
+
+def _push_holodesk_feeds() -> None:
+    def _worker() -> None:
+        emails: list[str] | None = None
+        events: list[str] | None = None
+        try:
+            import itertools
+            import openjarvis.connectors  # noqa: F401
+            from openjarvis.core.registry import ConnectorRegistry
+            gc = ConnectorRegistry.get("gmail")()
+            docs = list(itertools.islice(gc.sync(query_extra="in:inbox"), 3))
+            emails = [
+                (getattr(d, "title", "") or (getattr(d, "metadata", {}) or {}).get("subject", "No subject")).strip()
+                for d in docs
+            ]
+        except Exception:
+            emails = ["Gmail unavailable"]
+        try:
+            import itertools
+            import openjarvis.connectors  # noqa: F401
+            from openjarvis.core.registry import ConnectorRegistry
+            cal = ConnectorRegistry.get("gcalendar")()
+            cdocs = list(itertools.islice(cal.sync(), 3))
+            events = [(getattr(d, "title", "") or "Untitled event").strip() for d in cdocs]
+        except Exception:
+            events = ["Calendar unavailable"]
+        send_hud_payload({"cmd": "feeds", "emails": emails, "events": events})
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def _ensure_hud_running() -> None:
     """Start ash_hud.py silently using the active Python environment."""
     test = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -224,6 +273,9 @@ def _wait_for_utterance(timeout_seconds: float | None = None) -> bytes | None:
                     return b"__TYPE__"
             data, _ = stream.read(CHUNK)
             raw = bytes(data)
+            if _SPEAKING_EVENT.is_set() or time.monotonic() < _IGNORE_MIC_UNTIL:
+                pre_buf.clear()
+                continue
             pre_buf.append(raw)
             if _rms(raw) >= SPEECH_THRESHOLD:
                 frames = list(pre_buf)
@@ -352,6 +404,8 @@ def _spotify_play_query(query: str) -> str:
 
 _TTS_REF = None
 _TTS_LOCK = threading.Lock()
+_SPEAKING_EVENT = threading.Event()
+_IGNORE_MIC_UNTIL = 0.0
 
 SCREEN_RE = re.compile(
     r"\b(?:look at|see|check|read|what(?:'?s| is) on|explain|debug)\b.*?\b(?:my\s+)?screen\b",
@@ -633,25 +687,31 @@ def _schedule_timer(amount: int, unit: str, label: str) -> str:
     clean_label = (label or "").strip(" .?!")
 
     def _fire() -> None:
+        global _IGNORE_MIC_UNTIL
         msg = f"Master, your timer is up: {clean_label}." if clean_label else f"Master, your {amount} {unit_name} timer is up."
         print(f"\n[Timer] {msg}")
+        _SPEAKING_EVENT.set()
         try:
-            winsound.Beep(880, 220)
-            winsound.Beep(1100, 260)
-        except Exception:
-            pass
-        if _TTS_REF is not None:
-            with _TTS_LOCK:
-                spoken = _TTS_REF.synthesize(msg, voice_id=VOICE_ID)
-                set_hud_state("speaking")
-                try:
-                    play_wav(spoken.audio, sample_rate=spoken.sample_rate)
-                finally:
-                    set_hud_state("idle")
-
+            try:
+                winsound.Beep(880, 220)
+                winsound.Beep(1100, 260)
+            except Exception:
+                pass
+            if _TTS_REF is not None:
+                with _TTS_LOCK:
+                    spoken = _TTS_REF.synthesize(msg, voice_id=VOICE_ID)
+                    set_hud_state("speaking")
+                    try:
+                        play_wav(spoken.audio, sample_rate=spoken.sample_rate)
+                    finally:
+                        set_hud_state("idle")
+        finally:
+            _IGNORE_MIC_UNTIL = time.monotonic() + 0.6
+            _SPEAKING_EVENT.clear()
     timer = threading.Timer(seconds, _fire)
     timer.daemon = True
     timer.start()
+    send_hud_payload({"cmd": "timer", "label": clean_label or f"{amount} {unit_name} timer", "end_ts": time.time() + seconds})
     if clean_label:
         return f"Timer set for {amount} {unit_name} to {clean_label}, Master."
     return f"Timer set for {amount} {unit_name}, Master."
@@ -953,6 +1013,13 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
 
 def _try_fast_action(command: str) -> str | None:
     low = command.lower().strip(" .?!")
+    if HOLODESK_ON_RE.search(command):
+        set_hud_state("holodesk_on")
+        _push_holodesk_feeds()
+        return "Holodesk activated, Master. Syncing telemetry, calendar, and inbox."
+    if HOLODESK_OFF_RE.search(command):
+        set_hud_state("holodesk_off")
+        return "Holodesk minimized, Master."
 
     # 0. WhatsApp notifications
     if WA_NOTIF_RE.search(low):
@@ -1243,6 +1310,7 @@ def main() -> None:
                 history.append({"role": "assistant", "content": reply})
 
             print(f"Ash: {reply}")
+            send_hud_payload({"cmd": "transcript", "user": command, "ash": reply})
             spoken = tts.synthesize(_clean_for_speech(reply), voice_id=VOICE_ID)
             set_hud_state("speaking")
             _speak_interruptible(spoken.audio, sample_rate=spoken.sample_rate)
