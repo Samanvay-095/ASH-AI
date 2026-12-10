@@ -20,7 +20,40 @@ import subprocess
 import xml.etree.ElementTree as ET
 import tempfile
 import sqlite3
+import atexit
 import shutil
+import socket
+
+_HUD_PORT = 50555
+_hud_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+
+def set_hud_state(state: str) -> None:
+    """state: 'idle' | 'listening' | 'thinking' | 'speaking' | 'quit'"""
+    try:
+        _hud_sock.sendto(state.encode("utf-8"), ("127.0.0.1", _HUD_PORT))
+    except OSError:
+        pass
+
+
+def _ensure_hud_running() -> None:
+    """Start ash_hud.py silently using the active Python environment."""
+    test = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        test.bind(("127.0.0.1", _HUD_PORT))
+    except OSError:
+        return
+    finally:
+        test.close()
+
+    hud_script = Path(__file__).resolve().parent / "ash_hud.py"
+    pyw = Path(sys.executable).with_name("pythonw.exe")
+    exe = str(pyw) if pyw.exists() else sys.executable
+    if hud_script.exists():
+        subprocess.Popen(
+            [exe, str(hud_script)],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
 from pathlib import Path
 from urllib.parse import quote
 
@@ -42,7 +75,7 @@ FOLLOWUP_SECONDS = 12.0
 SERVER_URL = "http://127.0.0.1:8000/v1/chat/completions"
 MODEL = "qwen3.5:4b"
 VOICE_ID = "af_bella"
-SPOTIFY_CREDS = Path.home() / ".openjarvis" / "connectors\spotify.json"
+SPOTIFY_CREDS = Path.home() / ".openjarvis" / "connectors" / "spotify.json"
 WHATSAPP_CONTACTS = Path.home() / ".openjarvis" / "whatsapp_contacts.json"
 
 WAKE_RE = re.compile(
@@ -393,6 +426,107 @@ def _ocr_screen_to_clipboard(command: str) -> str:
     return "I printed the readable text from your screen and copied it to your clipboard, Master."
 
 
+WATCH_START_RE = re.compile(
+    r"\b(?:start|enable|turn\s+on|keep)\s+(?:watching|scanning|monitoring)\s+(?:my\s+)?screen\b|\bwatch\s+my\s+screen\b|\b(?:start|enable)\s+watch\s+mode\b",
+    re.I,
+)
+WATCH_STOP_RE = re.compile(
+    r"\b(?:stop|disable|turn\s+off|end)\s+(?:watching|scanning|monitoring)(?:\s+(?:my\s+)?screen)?\b|\b(?:stop|disable|turn\s+off)\s+watch\s+mode\b",
+    re.I,
+)
+_WATCH_STOP = threading.Event()
+_WATCH_THREAD: threading.Thread | None = None
+_WATCH_CONTEXT: list[str] = []
+
+
+def _capture_screen_jpg(w: int = 960, h: int = 540) -> bytes | None:
+    tmp = Path(tempfile.gettempdir()) / f"ash_watch_{int(time.time() * 1000)}.jpg"
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+        "$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+        "$bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); "
+        "$g = [System.Drawing.Graphics]::FromImage($bmp); "
+        "$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
+        f"$small = New-Object System.Drawing.Bitmap({w}, {h}); "
+        "$g2 = [System.Drawing.Graphics]::FromImage($small); "
+        f"$g2.DrawImage($bmp, 0, 0, {w}, {h}); "
+        "$small.Save('" + str(tmp).replace("'", "''") + "', [System.Drawing.Imaging.ImageFormat]::Jpeg); "
+        "$g2.Dispose(); $small.Dispose(); $g.Dispose(); $bmp.Dispose()"
+    )
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            check=True,
+            timeout=10,
+            creationflags=0x08000000,
+        )
+        return tmp.read_bytes()
+    except Exception:
+        return None
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _watch_loop() -> None:
+    last_len = -1
+    while not _WATCH_STOP.is_set():
+        data = _capture_screen_jpg(960, 540)
+        if data and (last_len < 0 or abs(len(data) - last_len) > 1800):
+            last_len = len(data)
+            try:
+                img_b64 = base64.b64encode(data).decode("ascii")
+                r = httpx.post(
+                    "http://127.0.0.1:11434/api/chat",
+                    json={
+                        "model": MODEL,
+                        "stream": False,
+                        "think": False,
+                        "keep_alive": "30m",
+                        "messages": [
+                            {
+                                "role": "system",
+                                "content": "Briefly note in 1 short sentence what app, file, code, error, or task is currently visible on the user's screen.",
+                            },
+                            {"role": "user", "content": "Summarize current screen activity.", "images": [img_b64]},
+                        ],
+                        "options": {"num_predict": 70, "temperature": 0.2},
+                    },
+                    timeout=25.0,
+                )
+                r.raise_for_status()
+                note = r.json()["message"]["content"].strip()
+                if note:
+                    ts = time.strftime("%H:%M")
+                    _WATCH_CONTEXT.append(f"[{ts}] {note}")
+                    del _WATCH_CONTEXT[:-3]
+                    print(f"\n[Watch {ts}] {note}", flush=True)
+            except Exception:
+                pass
+        _WATCH_STOP.wait(12.0)
+
+
+def _start_watch_mode() -> str:
+    global _WATCH_THREAD
+    if _WATCH_THREAD and _WATCH_THREAD.is_alive():
+        return "I'm already watching your screen, Master."
+    _WATCH_STOP.clear()
+    _WATCH_THREAD = threading.Thread(target=_watch_loop, daemon=True)
+    _WATCH_THREAD.start()
+    return "Watch mode started, Master. I'll keep track of your screen while you work."
+
+
+def _stop_watch_mode() -> str:
+    _WATCH_STOP.set()
+    _WATCH_CONTEXT.clear()
+    return "Watch mode stopped, Master."
+
+
+def _watch_context_prompt() -> str:
+    if not _WATCH_CONTEXT:
+        return ""
+    return " Live screen watch context: " + " | ".join(_WATCH_CONTEXT[-3:]) + "."
+
+
 def _describe_screen(command: str) -> str:
     tmp = Path(tempfile.gettempdir()) / f"ash_screen_{int(time.time())}.jpg"
     ps = (
@@ -509,7 +643,11 @@ def _schedule_timer(amount: int, unit: str, label: str) -> str:
         if _TTS_REF is not None:
             with _TTS_LOCK:
                 spoken = _TTS_REF.synthesize(msg, voice_id=VOICE_ID)
-                play_wav(spoken.audio, sample_rate=spoken.sample_rate)
+                set_hud_state("speaking")
+                try:
+                    play_wav(spoken.audio, sample_rate=spoken.sample_rate)
+                finally:
+                    set_hud_state("idle")
 
     timer = threading.Timer(seconds, _fire)
     timer.daemon = True
@@ -761,7 +899,7 @@ TOOL_HINT_RE = re.compile(
 
 
 def _load_compact_memory() -> str:
-    mf = Path.home() / ".openjarvis" / "memory_facts.jsonl"
+    mf = Path(r"C:\Users\krish\.openjarvis\memory_facts.jsonl")
     if not mf.exists():
         return ""
     facts = []
@@ -794,7 +932,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         "content": (
             "You are Ash (ASH AI), Master's concise JARVIS-like assistant on Windows 11. "
             "Always address the user as Master. Reply in 1-2 short natural spoken sentences "
-            "(under 30 words), no markdown or bullets." + _load_compact_memory()
+            "(under 30 words), no markdown or bullets." + _load_compact_memory() + _watch_context_prompt()
         ),
     }
     resp = httpx.post(
@@ -821,6 +959,10 @@ def _try_fast_action(command: str) -> str | None:
         return _read_whatsapp_notifications()
 
     # 0b. Screen vision, clipboard, and voice timers
+    if WATCH_STOP_RE.search(low):
+        return _stop_watch_mode()
+    if WATCH_START_RE.search(low):
+        return _start_watch_mode()
     if SCREEN_OCR_RE.search(command):
         return _ocr_screen_to_clipboard(command)
     if SCREEN_RE.search(command):
@@ -909,6 +1051,8 @@ def _try_fast_action(command: str) -> str | None:
 
 def main() -> None:
     t0 = time.monotonic()
+    _ensure_hud_running()
+    atexit.register(set_hud_state, "quit")
     print("Loading Ash (offline cache + parallel startup)...")
     loaded = {}
 
@@ -941,6 +1085,7 @@ def main() -> None:
     tts = loaded["tts"]
     _TTS_REF = tts
     ack = loaded["ack"]
+    set_hud_state("idle")
     print(f"Loaded in {time.monotonic() - t0:.1f}s.")
 
     history: list[dict[str, str]] = []
@@ -951,6 +1096,7 @@ def main() -> None:
     while True:
         try:
             in_followup = time.monotonic() < awake_until
+            set_hud_state("listening" if in_followup else "idle")
             remaining = (awake_until - time.monotonic()) if in_followup else None
             wav = _wait_for_utterance(timeout_seconds=remaining)
             if wav is None:
@@ -959,6 +1105,7 @@ def main() -> None:
                 continue
 
             if wav == b"__TYPE__":
+                set_hud_state("listening")
                 while msvcrt.kbhit():
                     msvcrt.getch()
                 command = input("\nYou (type)> ").strip()
@@ -987,7 +1134,9 @@ def main() -> None:
                     command = m.group(1).strip()
                     print(f"\n[Wake] Heard: {heard}")
                     if not command:
+                        set_hud_state("speaking")
                         play_wav(ack.audio, sample_rate=ack.sample_rate)
+                        set_hud_state("listening")
                         print("Listening for command...")
                         cmd_wav = record_until_silence(
                             silence_threshold=SPEECH_THRESHOLD,
@@ -1000,10 +1149,12 @@ def main() -> None:
 
             print(f"Master: {command}")
             if any(p in command.lower() for p in EXIT_PHRASES):
+                set_hud_state("speaking")
                 bye = tts.synthesize("Standing by, Master.", voice_id=VOICE_ID)
                 play_wav(bye.audio, sample_rate=bye.sample_rate)
                 break
 
+            set_hud_state("thinking")
             reply = None
             low_cmd = command.lower().strip(" .?!")
             if pending_wa is not None:
@@ -1093,17 +1244,19 @@ def main() -> None:
 
             print(f"Ash: {reply}")
             spoken = tts.synthesize(_clean_for_speech(reply), voice_id=VOICE_ID)
+            set_hud_state("speaking")
             _speak_interruptible(spoken.audio, sample_rate=spoken.sample_rate)
             awake_until = time.monotonic() + FOLLOWUP_SECONDS
+            set_hud_state("listening")
             print("[Listening for follow-up...]")
 
         except KeyboardInterrupt:
             print("\nStopped.")
             break
         except Exception as exc:
+            set_hud_state("idle")
             print(f"[Error] {exc}", file=sys.stderr)
 
 
 if __name__ == "__main__":
     main()
-
