@@ -1032,6 +1032,127 @@ def _load_compact_memory() -> str:
     return (" Known facts about Master: " + "; ".join(facts) + ".") if facts else ""
 
 
+OPENROUTER_CONFIG = Path.home() / ".openjarvis" / "openrouter.json"
+HEAVY_FORCE_RE = re.compile(
+    r"\b(?:deep\s+think|heavy\s+brain|think\s+hard|use\s+(?:openrouter|nemotron|heavy)|ask\s+nemotron|big\s+brain|reason\s+deeply)\b",
+    re.IGNORECASE,
+)
+LOCAL_FORCE_RE = re.compile(
+    r"\b(?:quick\s+answer|use\s+local|locally|use\s+qwen)\b",
+    re.IGNORECASE,
+)
+HEAVY_AUTO_RE = re.compile(
+    r"\b(?:algorithm|time\s+complexity|space\s+complexity|dynamic\s+programming|architecture|system\s+design|"
+    r"refactor|optimize|prove|derive|step\s+by\s+step|in\s+detail|trade-?offs?|"
+    r"compare\s+.+?\s+(?:vs|versus|and)\s+.+|"
+    r"write\s+(?:a\s+|me\s+)?(?:python|c\+\+|cpp|c|javascript|js|react|sql|powershell|bash)?\s*(?:code|script|program|function|class)|"
+    r"debug\s+(?:this|my))\b",
+    re.IGNORECASE,
+)
+CODE_REQ_RE = re.compile(
+    r"\b(?:write|generate|implement|code|script|program|function|class|refactor|c\+\+|python|sql)\b",
+    re.IGNORECASE,
+)
+
+
+def _load_openrouter_cfg() -> tuple[str, list[str]]:
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    models = ["openrouter/free"]
+    if OPENROUTER_CONFIG.exists():
+        try:
+            data = json.loads(OPENROUTER_CONFIG.read_text(encoding="utf-8-sig"))
+            key = str(data.get("api_key", "") or key).strip()
+            cfg_models = [str(m).strip() for m in (data.get("models") or []) if str(m).strip()]
+            if cfg_models:
+                models = cfg_models
+        except Exception:
+            pass
+    return key, models
+
+
+def _should_use_heavy_brain(command: str) -> bool:
+    if LOCAL_FORCE_RE.search(command):
+        return False
+    if HEAVY_FORCE_RE.search(command):
+        return True
+    if HEAVY_AUTO_RE.search(command):
+        return True
+    return len(command.split()) >= 24
+
+
+def _ask_heavy_brain(history: list[dict[str, str]], command: str) -> str | None:
+    api_key, models = _load_openrouter_cfg()
+    if not api_key:
+        return None
+
+    wants_code = bool(CODE_REQ_RE.search(command))
+    if wants_code:
+        sys_prompt = (
+            "You are Ash (ASH AI), Master's expert coding and reasoning engine. "
+            "Always address the user as Master. Provide clean, accurate code inside a single fenced code block "
+            "followed by a 1-2 sentence plain-English summary." + _load_compact_memory()
+        )
+        max_tok = 1400
+    else:
+        sys_prompt = (
+            "You are Ash (ASH AI) speaking aloud to Master in Heavy Brain mode. "
+            "Always address the user as Master. Give a sharp, accurate answer in 2-4 concise spoken sentences "
+            "(under 75 words) with no markdown or bullet lists." + _load_compact_memory()
+        )
+        max_tok = 900
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://github.com/Samanvay-095/ASH-AI",
+        "X-Title": "ASH AI",
+    }
+    msgs = [{"role": "system", "content": sys_prompt}] + history[-6:]
+
+    for model_id in models:
+        t_h = time.monotonic()
+        try:
+            resp = httpx.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers=headers,
+                json={"model": model_id, "messages": msgs, "max_tokens": max_tok, "temperature": 0.4},
+                timeout=28.0,
+            )
+            if resp.status_code != 200:
+                print(f"[Heavy Brain skip {model_id}: HTTP {resp.status_code}]")
+                continue
+            raw = (resp.json()["choices"][0]["message"].get("content") or "").strip()
+            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+            if not raw:
+                continue
+            print(f"[Heavy Brain -> {model_id} in {time.monotonic() - t_h:.2f}s]")
+            code_match = re.search(r"```[a-zA-Z0-9+#-]*\r?\n(.*?)```", raw, re.DOTALL)
+            if code_match:
+                code_str = code_match.group(1).strip()
+                print("\n--- Heavy Brain Code ---\n" + code_str + "\n------------------------")
+                try:
+                    subprocess.run(
+                        ["powershell", "-NoProfile", "-Command", "Set-Clipboard"],
+                        input=code_str,
+                        text=True,
+                        timeout=5,
+                        creationflags=0x08000000,
+                    )
+                except Exception:
+                    pass
+                spoken_tail = re.sub(r"```.*?```", "", raw, flags=re.DOTALL).strip()
+                if spoken_tail and len(spoken_tail.split()) <= 55:
+                    return spoken_tail + " I also copied the code to your clipboard, Master."
+                return "Done, Master. I printed the code in your console and copied it to your clipboard."
+            return raw
+        except Exception as exc:
+            print(f"[Heavy Brain error {model_id}: {exc}]")
+            continue
+
+    print("[Heavy Brain fallback -> local qwen3.5:4b]")
+    return None
+
+
 def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
     if TOOL_HINT_RE.search(command):
         voice_sys = {
@@ -1045,6 +1166,11 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         )
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"].strip()
+
+    if _should_use_heavy_brain(command):
+        heavy_reply = _ask_heavy_brain(history, command)
+        if heavy_reply:
+            return heavy_reply
 
     sys_msg = {
         "role": "system",
@@ -1241,8 +1367,9 @@ def main() -> None:
     t_stt = threading.Thread(target=_load_stt)
     t_tts = threading.Thread(target=_load_tts, daemon=True)
     t_llm = threading.Thread(target=_warm_llm, daemon=True)
-    t_stt.start(); t_tts.start(); t_llm.start()
+    t_stt.start(); t_llm.start()
     t_stt.join()
+    t_tts.start()
 
     stt = loaded["stt"]
     set_hud_state("idle")
@@ -1282,7 +1409,7 @@ def main() -> None:
                 if in_followup:
                     m = WAKE_RE.search(heard)
                     command = m.group(1).strip() if (m and m.group(1).strip()) else heard
-                    if any(p in command.lower() for p in DISMISS_PHRASES) or command.lower().strip(" .!?") in ("ok", "okay", "alright", "all right", "got it", "cool", "thanks", "thank you"):
+                    if any(p in command.lower() for p in DISMISS_PHRASES) or command.lower().strip(" .!?") in ("ok", "okay", "alright", "all right", "got it", "cool", "thanks", "thank you", "yeah", "yep", "yup", "hmm", "bye", "bye-bye"):
                         awake_until = 0.0
                         print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
                         continue
