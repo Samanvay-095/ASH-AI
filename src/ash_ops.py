@@ -6,7 +6,9 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -47,6 +49,55 @@ _DANGEROUS_CMD_RE = re.compile(
 
 _YES_WORDS = {"yes", "y", "yeah", "yep", "yup", "confirm", "do it", "proceed", "go ahead", "ok", "okay", "sure"}
 _NO_WORDS = {"no", "n", "nope", "cancel", "stop", "abort", "never mind", "nevermind", "dont", "don't"}
+
+
+HUD_UDP_PORT = 50555
+
+_SECRET_FILE_RE = re.compile(
+    r"(?i)(?:^|[\\/])(?:openrouter\.json|spotify\.json|whatsapp_contacts\.json|\.env(?:\.[^\\/]+)?|credentials\.json|token\.json|[^\\/]+\.(?:pem|key|pfx|p12))$"
+)
+_SECRET_LINE_RE = re.compile(
+    r"(?:sk-or-v1-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)"
+)
+
+
+def _hud_emit(state: str, detail: str = "", speaker: str = "Ash Code") -> None:
+    """Push live Ash Code / Git Copilot status to the floating Holodesk HUD on UDP 50555."""
+    try:
+        main_mod = sys.modules.get("__main__")
+        fn = getattr(main_mod, "set_hud_state", None) if main_mod else None
+        if callable(fn):
+            try:
+                fn(state, detail)
+            except TypeError:
+                fn(state)
+    except Exception:
+        pass
+    try:
+        payload = json.dumps({
+            "state": state,
+            "status": detail,
+            "text": detail,
+            "transcript": detail,
+            "speaker": speaker,
+            "agent_step": detail,
+            "ts": time.time(),
+        }).encode("utf-8")
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.sendto(payload, ("127.0.0.1", HUD_UDP_PORT))
+    except Exception:
+        pass
+
+
+def _short_step_label(tool: str, action: dict[str, Any]) -> str:
+    if tool in ("read_file", "write_file", "patch_file", "list_dir"):
+        val = str(action.get("path", ".")).strip()
+        return Path(val).name if val not in ("", ".") else val
+    if tool == "grep_search":
+        return str(action.get("pattern", ""))[:32]
+    if tool == "run_cmd":
+        return str(action.get("command", ""))[:36]
+    return ""
 
 
 def _fmt_bytes(num: int | float) -> str:
@@ -589,7 +640,7 @@ def _run_code_agent(task: str) -> str:
         '5. {"tool":"patch_file","path":"rel/or/abs","old_text":"exact snippet","new_text":"replacement"}\n'
         '6. {"tool":"run_cmd","command":"powershell/python/g++/git command","cwd":""}\n'
         '7. {"tool":"done","summary":"1-3 concise spoken sentences addressing Master with exact results."}\n'
-        "Rules: Inspect files before editing. After writing or editing code, run a compile/test command with run_cmd "
+        "Rules: Shell is Windows PowerShell 5.1 (NEVER use &&; chain commands with ; if ($?) { ... }). Inspect files before editing. After writing or editing code, run a compile/test command with run_cmd "
         "to verify it works, and fix any errors before calling done. Keep summary short and natural for speech."
     )
     messages: list[dict[str, str]] = [
@@ -598,6 +649,7 @@ def _run_code_agent(task: str) -> str:
     ]
 
     print(f"\n=== Ash Code Agent Started (workspace: {_WORKSPACE}) ===")
+    _hud_emit("thinking", "Ash Code: planning...")
     for step in range(1, 9):
         raw = _call_agent_llm(messages)
         action = _extract_json_obj(raw)
@@ -609,10 +661,12 @@ def _run_code_agent(task: str) -> str:
         tool = str(action.get("tool", "")).strip()
         if tool == "done":
             summary = str(action.get("summary") or "Task completed, Master.").strip()
+            _hud_emit("speaking", "Ash Code: complete")
             print("=== Ash Code Agent Complete ===\n")
             return summary
 
         print(f"[Ash Code Step {step}/8] {tool} -> { {k: (v[:60] + '...' if isinstance(v, str) and len(v) > 60 else v) for k, v in action.items() if k != 'tool'} }")
+        _hud_emit("thinking", f"Ash Code [{step}/8]: {tool} {_short_step_label(tool, action)}")
         if tool == "list_dir":
             obs = _tool_list_dir(str(action.get("path", ".")))
         elif tool == "read_file":
@@ -631,6 +685,7 @@ def _run_code_agent(task: str) -> str:
         messages.append({"role": "assistant", "content": json.dumps(action)})
         messages.append({"role": "user", "content": f"TOOL OUTPUT:\n{obs}\nContinue or call done."})
 
+    _hud_emit("idle", "Ash Code: step cap reached")
     print("=== Ash Code Agent Reached Step Cap ===\n")
     return "Master, I reached the 8-step agent limit. Check the console output for my progress and tell me if you want me to continue."
 
@@ -638,6 +693,179 @@ def _run_code_agent(task: str) -> str:
 # ---------------------------------------------------------------------------
 # Unified Router Entry Point
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Part C: Git Copilot (Diff Review, Secret Guard, Auto-Commit & Push)
+# ---------------------------------------------------------------------------
+
+def _resolve_git_repo() -> Path | None:
+    for cand in (_WORKSPACE, Path.home() / "ASH-AI"):
+        if not cand.exists():
+            continue
+        res = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=str(cand), capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return Path(res.stdout.strip())
+    return None
+
+
+def _run_git(repo: Path, args: list[str], timeout: int = 20) -> tuple[int, str]:
+    res = subprocess.run(
+        ["git"] + args,
+        cwd=str(repo), capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, creationflags=0x08000000,
+    )
+    out = ((res.stdout or "") + ("\n" + res.stderr if res.stderr else "")).strip()
+    return res.returncode, out
+
+
+def _scan_git_secrets(repo: Path, porcelain_lines: list[str], diff_text: str) -> list[str]:
+    flagged: list[str] = []
+    for ln in porcelain_lines:
+        path_part = ln[3:].strip().strip('"')
+        if " -> " in path_part:
+            path_part = path_part.split(" -> ")[-1].strip().strip('"')
+        if _SECRET_FILE_RE.search(path_part):
+            flagged.append(f"Sensitive file: {path_part}")
+    for ln in diff_text.splitlines():
+        if ln.startswith("+") and not ln.startswith("+++"):
+            if _SECRET_LINE_RE.search(ln):
+                flagged.append("Potential API key or private key detected in added diff lines")
+                break
+    return flagged
+
+
+def _collect_git_changes(repo: Path) -> tuple[list[str], str, str]:
+    _, status_raw = _run_git(repo, ["status", "--porcelain"])
+    lines = [ln for ln in status_raw.splitlines() if ln.strip()]
+    _, stat_u = _run_git(repo, ["diff", "--stat"])
+    _, stat_c = _run_git(repo, ["diff", "--cached", "--stat"])
+    stat_txt = "\n".join(x for x in (stat_c, stat_u) if x).strip()
+    _, diff_u = _run_git(repo, ["diff"])
+    _, diff_c = _run_git(repo, ["diff", "--cached"])
+    full_diff = "\n".join(x for x in (diff_c, diff_u) if x).strip()
+    return lines, stat_txt, full_diff
+
+
+def _draft_commit_message(repo: Path, status_lines: list[str], stat_txt: str, diff_txt: str) -> str:
+    prompt = (
+        "Write ONE concise, accurate imperative Git commit message (max 70 characters, no quotes, "
+        "no markdown, no explanation) summarizing these real changes.\n\n"
+        f"REPO: {repo.name}\n"
+        f"CHANGED FILES:\n" + "\n".join(status_lines[:25]) + "\n\n"
+        f"DIFF STAT:\n{stat_txt[:1000]}\n\n"
+        f"DIFF SNIPPET:\n{diff_txt[:4200]}"
+    )
+    try:
+        raw = _call_agent_llm([
+            {"role": "system", "content": "Output only a single plain-text Git commit subject line under 70 characters."},
+            {"role": "user", "content": prompt},
+        ])
+        cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+        first = next((ln.strip().strip('`"\'') for ln in cleaned.splitlines() if ln.strip()), "")
+        first = re.sub(r"^(?:commit\s+message\s*:\s*)", "", first, flags=re.IGNORECASE).strip('`"\' ')
+        if 8 <= len(first) <= 85:
+            return first
+    except Exception as exc:
+        print(f"[Git Copilot LLM fallback: {exc}]")
+    names = [ln[3:].strip().split("/")[-1] for ln in status_lines[:3]]
+    return f"Update {', '.join(names)}"[:70] if names else "Update repository files"
+
+
+def _review_git_diff() -> str:
+    repo = _resolve_git_repo()
+    if not repo:
+        return "Master, I could not find a Git repository in your active workspace."
+    _hud_emit("thinking", f"Git Copilot: reviewing {repo.name}...", speaker="Git Copilot")
+    lines, stat_txt, diff_txt = _collect_git_changes(repo)
+    if not lines:
+        _hud_emit("idle", "", speaker="Git Copilot")
+        return f"Master, {repo.name} has a clean working tree with no uncommitted changes."
+    print(f"\n--- Git Copilot Diff Review ({repo}) ---\n" + "\n".join(lines))
+    if stat_txt:
+        print("\n" + stat_txt)
+    print("----------------------------------------")
+    flagged = _scan_git_secrets(repo, lines, diff_txt)
+    warn = f" Warning: {'; '.join(flagged)}." if flagged else ""
+    _hud_emit("idle", "", speaker="Git Copilot")
+    files_preview = ", ".join(ln[3:].strip().split("/")[-1] for ln in lines[:4])
+    return (
+        f"Master, {repo.name} has {len(lines)} modified or untracked item{'s' if len(lines) != 1 else ''}: "
+        f"{files_preview}.{warn} Full diff stats are printed in your console."
+    )
+
+
+def _plan_git_commit_push(custom_msg: str = "") -> str:
+    repo = _resolve_git_repo()
+    if not repo:
+        return "Master, I could not find a Git repository in your active workspace."
+
+    _hud_emit("thinking", f"Git Copilot: inspecting {repo.name}...", speaker="Git Copilot")
+    lines, stat_txt, diff_txt = _collect_git_changes(repo)
+
+    if not lines:
+        rc, ahead = _run_git(repo, ["rev-list", "--count", "@{u}..HEAD"])
+        if rc == 0 and ahead.isdigit() and int(ahead) > 0:
+            _set_pending("git_commit_push", {"repo": str(repo), "message": "", "push_only": True})
+            _hud_emit("thinking", f"Git Copilot: {ahead} commit(s) ready to push", speaker="Git Copilot")
+            return f"Master, {repo.name} has no uncommitted edits, but {ahead} local commit(s) are ready to push. Say or type yes to push."
+        _hud_emit("idle", "", speaker="Git Copilot")
+        return f"Master, {repo.name} is already clean and up to date with no changes to commit."
+
+    flagged = _scan_git_secrets(repo, lines, diff_txt)
+    if flagged:
+        _hud_emit("idle", "Git Copilot: blocked secret leak", speaker="Git Copilot")
+        print("\n[Git Copilot BLOCKED] Secret guard triggered:\n- " + "\n- ".join(flagged))
+        return f"Master, I blocked this commit because the secret guard detected: {flagged[0]}. Remove or ignore it first."
+
+    _hud_emit("thinking", "Git Copilot: drafting commit message...", speaker="Git Copilot")
+    msg = custom_msg.strip() if custom_msg.strip() else _draft_commit_message(repo, lines, stat_txt, diff_txt)
+
+    print(f"\n--- Git Copilot Commit Preview ({repo}) ---")
+    print("\n".join(lines))
+    if stat_txt:
+        print("\n" + stat_txt)
+    print(f'\nProposed commit message: "{msg}"')
+    print("-------------------------------------------")
+
+    _set_pending("git_commit_push", {"repo": str(repo), "message": msg, "push_only": False})
+    _hud_emit("thinking", f"Git Copilot ready: {msg[:46]}", speaker="Git Copilot")
+    return (
+        f"Master, I reviewed {len(lines)} changed file{'s' if len(lines) != 1 else ''} in {repo.name} "
+        f"and drafted the commit message: {msg}. Say or type yes to commit and push, "
+        f"or type 'message: your text' to change it."
+    )
+
+
+def _exec_git_commit_push(payload: dict[str, Any]) -> str:
+    repo = Path(payload["repo"])
+    msg = str(payload.get("message", "")).strip()
+    push_only = bool(payload.get("push_only", False))
+
+    if not push_only:
+        _hud_emit("thinking", "Git Copilot: staging & committing...", speaker="Git Copilot")
+        rc, out = _run_git(repo, ["add", "-A"])
+        if rc != 0:
+            _hud_emit("idle", "", speaker="Git Copilot")
+            return f"Master, git add failed: {out[:140]}"
+        rc, out = _run_git(repo, ["commit", "-m", msg])
+        if rc != 0:
+            _hud_emit("idle", "", speaker="Git Copilot")
+            return f"Master, git commit failed: {out[:160]}"
+        print(f"[Git Copilot commit]\n{out}")
+
+    _hud_emit("thinking", "Git Copilot: pushing to GitHub...", speaker="Git Copilot")
+    rc, out = _run_git(repo, ["push"], timeout=35)
+    _hud_emit("idle", "", speaker="Git Copilot")
+    if rc != 0:
+        print(f"[Git Copilot push error]\n{out}")
+        return f"Master, the commit succeeded locally but git push failed: {out[:140]}"
+    _, short_hash = _run_git(repo, ["rev-parse", "--short", "HEAD"])
+    print(f"[Git Copilot push]\n{out}")
+    return f"Done, Master. Commit {short_hash} is pushed live to GitHub for {repo.name}."
+
 
 def handle_command(command: str) -> str | None:
     global _PENDING, _WORKSPACE
@@ -658,6 +886,14 @@ def handle_command(command: str) -> str | None:
                 return _exec_empty_recycle_bin()
             if kind == "kill_proc":
                 return _exec_kill_process(payload)
+            if kind == "git_commit_push":
+                return _exec_git_commit_push(payload)
+        m_custom = re.match(r"^(?:message|commit\s+message|use\s+message)\s*[:,-]?\s+(.+)$", command.strip(), re.IGNORECASE)
+        if pending["kind"] == "git_commit_push" and m_custom:
+            payload = dict(pending["payload"])
+            payload["message"] = m_custom.group(1).strip().strip('"')
+            _PENDING = None
+            return _exec_git_commit_push(payload)
         if low in _NO_WORDS or low.startswith("cancel"):
             _PENDING = None
             return "Cancelled, Master. Nothing was changed."
@@ -743,11 +979,22 @@ def handle_command(command: str) -> str | None:
         print(f"\n[Ash Ops Preview] Matching processes for '{target}': {hits}")
         return f"Master, I found {len(hits)} {hits[0]['name']} process{'es' if len(hits) != 1 else ''} using {total_mb:.0f} MB RAM. Say or type yes to force-close, or no to cancel."
 
-    # 9. Quick Git Status / Diff shortcut
+    # 9. Git Copilot: Status, Diff Review, and Confirmation-Gated Commit & Push
     if low in ("git status", "check git status", "repo status"):
         out = _tool_run_cmd("git status -sb")
         clean = "clean" if len(out.splitlines()) <= 2 else f"{len(out.splitlines()) - 2} changed item(s)"
         return f"Master, your repository status is {clean}. Full details are printed in the console."
+
+    if re.search(r"\b(?:review|show|check|summarize)\b.*\b(?:git\s+diff|my\s+changes|repo\s+changes)\b|\bwhat\s+changed\s+in\s+git\b", low):
+        return _review_git_diff()
+
+    m_push = re.search(
+        r"\b(?:ash\s+code\s+)?(?:auto\s+)?(?:git\s+)?commit\s+(?:and\s+push|&\s*push|changes)\b|\bpush\s+(?:my\s+)?(?:changes|code|repo)\b",
+        low,
+    )
+    if m_push:
+        m_msg = re.search(r"(?:with\s+message|message)\s*[:,-]?\s+(.+)$", command.strip(), re.IGNORECASE)
+        return _plan_git_commit_push(m_msg.group(1) if m_msg else "")
 
     # 10. Autonomous "Ash Code" Agent Trigger
     is_agent = bool(re.search(

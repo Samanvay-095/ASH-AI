@@ -14,3 +14,5 @@ connectors/
 .venv/
 
 .venv/
+
+claude-local/
