@@ -131,14 +131,19 @@ def _rms(pcm: bytes) -> float:
 
 
 def play_wav(wav_bytes: bytes, sample_rate: int = 24000) -> None:
-    if isinstance(wav_bytes, (bytes, bytearray)) and wav_bytes[:4] == b"RIFF":
-        data, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
-        sd.play(data, sr)
-        sd.wait()
-    else:
-        sd.play(wav_bytes, sample_rate)
-        sd.wait()
-
+    global _IGNORE_MIC_UNTIL
+    _SPEAKING_EVENT.set()
+    try:
+        if isinstance(wav_bytes, (bytes, bytearray)) and wav_bytes[:4] == b"RIFF":
+            data, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
+            sd.play(data, sr)
+            sd.wait()
+        else:
+            sd.play(wav_bytes, sample_rate)
+            sd.wait()
+    finally:
+        _IGNORE_MIC_UNTIL = time.monotonic() + 0.7
+        _SPEAKING_EVENT.clear()
 
 def record_until_silence(
     silence_threshold: int = 400,
@@ -330,7 +335,7 @@ def _wait_for_utterance(timeout_seconds: float | None = None) -> bytes | None:
                     return b"__TYPE__"
             data, _ = stream.read(CHUNK)
             raw = bytes(data)
-            if _SPEAKING_EVENT.is_set() or time.monotonic() < _IGNORE_MIC_UNTIL:
+            if _MIC_MUTED or _SPEAKING_EVENT.is_set() or time.monotonic() < _IGNORE_MIC_UNTIL:
                 pre_buf.clear()
                 continue
             pre_buf.append(raw)
@@ -365,8 +370,8 @@ def _transcribe(stt: WhisperModel, wav_bytes: bytes, wake_mode: bool = False) ->
     _INPUT_STATE["typed"] = False
     if not wav_bytes:
         return ""
-    max_no_speech = 0.65 if wake_mode else 0.52
-    min_logprob = -1.10 if wake_mode else -0.90
+    max_no_speech = 0.52 if wake_mode else 0.48
+    min_logprob = -0.95 if wake_mode else -0.88
     segments, _ = stt.transcribe(
         io.BytesIO(wav_bytes),
         language="en",
@@ -497,6 +502,7 @@ _TTS_REF = None
 _TTS_LOCK = threading.Lock()
 _SPEAKING_EVENT = threading.Event()
 _IGNORE_MIC_UNTIL = 0.0
+_MIC_MUTED = False
 
 SCREEN_RE = re.compile(
     r"\b(?:look at|see|check|read|what(?:'?s| is) on|explain|debug)\b.*?\b(?:my\s+)?screen\b",
@@ -1112,7 +1118,7 @@ def _should_use_heavy_brain(command: str) -> bool:
     return len(command.split()) >= 24
 
 
-def _ask_heavy_brain(history: list[dict[str, str]], command: str) -> str | None:
+def _ask_heavy_brain(history: list[dict[str, str]], command: str, live_ctx: str | None = None) -> str | None:
     api_key, models = _load_openrouter_cfg()
     if not api_key:
         return None
@@ -1139,6 +1145,8 @@ def _ask_heavy_brain(history: list[dict[str, str]], command: str) -> str | None:
         "HTTP-Referer": "https://github.com/Samanvay-095/ASH-AI",
         "X-Title": "ASH AI",
     }
+    if live_ctx:
+        sys_prompt += "\n\nLIVE LAPTOP DATA (GROUND TRUTH - REPORT ONLY THESE EXACT FACTS/NUMBERS, NEVER GUESS):\n" + live_ctx
     msgs = [{"role": "system", "content": sys_prompt}] + history[-6:]
 
     for model_id in models:
@@ -1191,6 +1199,9 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "role": "system",
             "content": "You are Ash speaking aloud to Master. Reply in 1-2 short spoken sentences (under 35 words). No markdown.",
         }
+        sys_msg["content"] += " Never invent or guess file sizes, disk space, or folder contents."
+        if live_ctx:
+            sys_msg["content"] += "\n\nLIVE LAPTOP DATA (GROUND TRUTH - REPORT ONLY THESE EXACT NUMBERS AND PATHS):\n" + live_ctx
         resp = httpx.post(
             SERVER_URL,
             json={"model": MODEL, "messages": [voice_sys] + history, "max_tokens": 100},
@@ -1199,8 +1210,25 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"].strip()
 
-    if _should_use_heavy_brain(command):
-        heavy_reply = _ask_heavy_brain(history, command)
+    live_ctx: str | None = None
+    try:
+        import ash_sys
+        sys_res = ash_sys.handle_laptop_query(command)
+        if sys_res:
+            if sys_res.get("console_report"):
+                print(sys_res["console_report"])
+            if sys_res.get("direct_reply"):
+                return sys_res["direct_reply"]
+            live_ctx = sys_res.get("context")
+    except Exception as exc:
+        print(f"[SysIntel error: {exc}]")
+
+    use_heavy = _should_use_heavy_brain(command)
+    if live_ctx and not (HEAVY_FORCE_RE.search(command) or CODE_REQ_RE.search(command)):
+        use_heavy = False
+
+    if use_heavy:
+        heavy_reply = _ask_heavy_brain(history, command, live_ctx=live_ctx)
         if heavy_reply:
             return heavy_reply
 
@@ -1230,6 +1258,13 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
 
 def _try_fast_action(command: str) -> str | None:
     low = command.lower().strip(" .?!")
+    if low in ("mute", "mute mic", "mic off", "mute microphone", "stop listening"):
+        global _MIC_MUTED
+        _MIC_MUTED = True
+        return "Microphone muted, Master. Press Enter to type, or type unmute to re-enable voice."
+    if low in ("unmute", "unmute mic", "mic on", "unmute microphone", "start listening"):
+        _MIC_MUTED = False
+        return "Microphone active again, Master."
     if HOLODESK_ON_RE.search(command):
         set_hud_state("holodesk_on")
         _push_holodesk_feeds()
@@ -1578,8 +1613,8 @@ def main() -> None:
                 print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
             else:
                 awake_until = time.monotonic() + FOLLOWUP_SECONDS
+                print("[Listening for follow-up...]")
             set_hud_state("listening")
-            print("[Listening for follow-up...]")
 
         except KeyboardInterrupt:
             print("\nStopped.")
