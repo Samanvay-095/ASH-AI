@@ -1146,8 +1146,12 @@ def _ask_heavy_brain(history: list[dict[str, str]], command: str, live_ctx: str 
         "X-Title": "ASH AI",
     }
     if live_ctx:
-        sys_prompt += "\n\nLIVE LAPTOP DATA (GROUND TRUTH - REPORT ONLY THESE EXACT FACTS/NUMBERS, NEVER GUESS):\n" + live_ctx
-    msgs = [{"role": "system", "content": sys_prompt}] + history[-6:]
+        msgs = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": f"GROUND TRUTH LAPTOP DATA:\n{live_ctx}\n\nAnswer Master accurately using ONLY the exact facts above: {command}"},
+        ]
+    else:
+        msgs = [{"role": "system", "content": sys_prompt}] + history[-6:]
 
     for model_id in models:
         t_h = time.monotonic()
@@ -1200,8 +1204,6 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "content": "You are Ash speaking aloud to Master. Reply in 1-2 short spoken sentences (under 35 words). No markdown.",
         }
         sys_msg["content"] += " Never invent or guess file sizes, disk space, or folder contents."
-        if live_ctx:
-            sys_msg["content"] += "\n\nLIVE LAPTOP DATA (GROUND TRUTH - REPORT ONLY THESE EXACT NUMBERS AND PATHS):\n" + live_ctx
         resp = httpx.post(
             SERVER_URL,
             json={"model": MODEL, "messages": [voice_sys] + history, "max_tokens": 100},
@@ -1240,6 +1242,10 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "(under 30 words), no markdown or bullets." + _load_compact_memory() + _watch_context_prompt()
         ),
     }
+    if live_ctx:
+        _ollama_msgs = [sys_msg, {"role": "user", "content": f"GROUND TRUTH LAPTOP DATA:\n{live_ctx}\n\nAnswer Master in 1-2 short spoken sentences using ONLY the exact facts above. Question: {command}"}]
+    else:
+        _ollama_msgs = [sys_msg] + history[-6:]
     resp = httpx.post(
         "http://127.0.0.1:11434/api/chat",
         json={
@@ -1247,7 +1253,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "stream": False,
             "think": False,
             "keep_alive": "30m",
-            "messages": [sys_msg] + history[-6:],
+            "messages": _ollama_msgs,
             "options": {"num_predict": 70, "temperature": 0.6},
         },
         timeout=45.0,

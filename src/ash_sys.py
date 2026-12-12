@@ -15,7 +15,7 @@ from typing import Any
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
 
-_DISK_CACHE: dict[str, Any] = {"ts": 0.0, "text": "", "console": ""}
+_DISK_CACHE: dict[str, Any] = {"ts": 0.0, "text": "", "console": "", "spoken": ""}
 _CATALOG_CACHE: dict[str, Any] = {"ts": 0.0, "items": []}
 
 _GENERIC_WORDS = {
@@ -72,6 +72,15 @@ def _fmt_bytes(num: int | float) -> str:
             return f"{val:.2f} {unit}" if unit in ("GB", "TB") else f"{val:.1f} {unit}"
         val /= 1024.0
     return f"{val:.2f} TB"
+
+
+def _fmt_spoken_bytes(num: int | float) -> str:
+    val = float(max(0, num))
+    for unit, spoken in (("B", "bytes"), ("KB", "KB"), ("MB", "MB"), ("GB", "GB"), ("TB", "TB")):
+        if val < 1024.0 or unit == "TB":
+            return f"{val:.1f} {spoken}" if unit in ("GB", "TB") else f"{val:.0f} {spoken}"
+        val /= 1024.0
+    return f"{val:.1f} TB"
 
 
 def _get_fixed_drives() -> list[str]:
@@ -158,19 +167,23 @@ def _dir_size_balanced(path: Path, per_child_budget: float = 0.30, max_total: fl
     return total, truncated
 
 
-def get_disk_distribution(force_refresh: bool = False) -> tuple[str, str]:
+def get_disk_distribution(force_refresh: bool = False) -> tuple[str, str, str]:
     now = time.monotonic()
     if not force_refresh and _DISK_CACHE["text"] and (now - _DISK_CACHE["ts"]) < 300.0:
-        return _DISK_CACHE["text"], _DISK_CACHE["console"]
+        return _DISK_CACHE["text"], _DISK_CACHE["console"], _DISK_CACHE["spoken"]
 
     drives = _get_fixed_drives()
     drive_lines: list[str] = []
+    drive_spoken: list[str] = []
     for drv in drives:
         try:
             du = shutil.disk_usage(drv)
             pct = (du.used / du.total * 100.0) if du.total else 0.0
             drive_lines.append(
                 f"{drv} Total {_fmt_bytes(du.total)} | Used {_fmt_bytes(du.used)} ({pct:.1f}%) | Free {_fmt_bytes(du.free)}"
+            )
+            drive_spoken.append(
+                f"Drive {drv[0]} has {_fmt_spoken_bytes(du.free)} free out of {_fmt_spoken_bytes(du.total)} ({pct:.0f}% used)"
             )
         except OSError:
             continue
@@ -191,24 +204,6 @@ def get_disk_distribution(force_refresh: bool = False) -> tuple[str, str]:
         ("ASH-AI Repo", home / "ASH-AI", 0.4),
     ]
 
-    # Add major top-level folders inside Program Files / Game roots / other drives
-    extra_roots = [
-        Path("C:\\Program Files"),
-        Path("C:\\Program Files (x86)"),
-        Path("C:\\Program Files\\Epic Games"),
-        Path("C:\\Program Files\\HoYoPlay\\games"),
-        Path("C:\\Program Files (x86)\\Steam\\steamapps\\common"),
-        Path("C:\\Games"),
-        Path("C:\\XboxGames"),
-        Path("C:\\Riot Games"),
-    ]
-    for drv in drives:
-        if drv.upper() != "C:\\":
-            extra_roots.append(Path(drv))
-
-    app_buckets: list[tuple[str, int, bool, str]] = []
-    seen_paths: set[str] = set()
-
     balanced_labels = {"Program Files", "Program Files (x86)", "ProgramData", f"Users\\{home.name}\\AppData"}
     top_buckets: list[tuple[str, int, bool]] = []
     measured_c_total = 0
@@ -226,13 +221,28 @@ def get_disk_distribution(force_refresh: bool = False) -> tuple[str, str]:
         c_used = shutil.disk_usage("C:\\").used
         other_sys = max(0, c_used - measured_c_total)
         if other_sys > 1024 ** 3:
-            top_buckets.append(("Windows OS, Pagefile & Other System Files", other_sys, True))
+            top_buckets.append(("Windows OS and System Files", other_sys, True))
     except OSError:
         pass
 
     top_buckets.sort(key=lambda x: x[1], reverse=True)
 
-    # Scan individual app/game/project subfolders to identify top space hogs
+    extra_roots = [
+        Path("C:\\Program Files"),
+        Path("C:\\Program Files (x86)"),
+        Path("C:\\Program Files\\Epic Games"),
+        Path("C:\\Program Files\\HoYoPlay\\games"),
+        Path("C:\\Program Files (x86)\\Steam\\steamapps\\common"),
+        Path("C:\\Games"),
+        Path("C:\\XboxGames"),
+        Path("C:\\Riot Games"),
+    ]
+    for drv in drives:
+        if drv.upper() != "C:\\":
+            extra_roots.append(Path(drv))
+
+    app_buckets: list[tuple[str, int, bool, str]] = []
+    seen_paths: set[str] = set()
     sub_deadline = time.monotonic() + 4.5
     for root in extra_roots:
         if not root.exists() or time.monotonic() > sub_deadline:
@@ -261,7 +271,6 @@ def get_disk_distribution(force_refresh: bool = False) -> tuple[str, str]:
         except OSError:
             continue
 
-    # Also check top folders directly inside home (projects, games, tools)
     try:
         with os.scandir(home) as it:
             for entry in it:
@@ -297,8 +306,23 @@ def get_disk_distribution(force_refresh: bool = False) -> tuple[str, str]:
 
     summary = "\n".join(ctx_lines)
     console = "\n--- Live Disk & Storage Report ---\n" + summary + "\n----------------------------------"
-    _DISK_CACHE.update({"ts": time.monotonic(), "text": summary, "console": console})
-    return summary, console
+
+    # Exact spoken summary (zero LLM hallucination)
+    bucket_parts = [f"{lbl} at {_fmt_spoken_bytes(sz)}" for lbl, sz, _ in top_buckets[:4]]
+    top_app_note = ""
+    if app_buckets:
+        # Prefer the most specific subfolder if top two share the exact same size (e.g., Epic Games -> GenshinImpact)
+        top_app = app_buckets[0]
+        if len(app_buckets) > 1 and app_buckets[1][3].lower().startswith(top_app[3].lower() + "\\"):
+            top_app = app_buckets[1]
+        top_app_note = f" Your largest single app folder is {top_app[0]} at {_fmt_spoken_bytes(top_app[1])}."
+    spoken = (
+        f"Master, {'; '.join(drive_spoken)}. "
+        f"The main storage buckets are {', '.join(bucket_parts)}.{top_app_note}"
+    )
+
+    _DISK_CACHE.update({"ts": time.monotonic(), "text": summary, "console": console, "spoken": spoken})
+    return summary, console, spoken
 
 
 def _build_app_catalog() -> list[dict[str, Any]]:
@@ -319,7 +343,6 @@ def _build_app_catalog() -> list[dict[str, Any]]:
         seen.add(key)
         items.append({"name": clean, "path": path, "reg_kb": reg_kb})
 
-    # 1. Windows Uninstall Registry
     reg_locs = [
         (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
         (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
@@ -352,7 +375,6 @@ def _build_app_catalog() -> list[dict[str, Any]]:
         except OSError:
             continue
 
-    # 2. Common app, game, and user folder roots across all fixed drives
     home = Path.home()
     roots: list[Path] = [
         home,
@@ -403,13 +425,12 @@ def _build_app_catalog() -> list[dict[str, Any]]:
     return items
 
 
-def inspect_named_targets(command: str) -> tuple[str, str] | None:
+def inspect_named_targets(command: str) -> tuple[str, str, str] | None:
     catalog = _build_app_catalog()
     words = re.findall(r"[a-z0-9][a-z0-9._+-]*", command.lower())
     if not words:
         return None
 
-    # Build 1-, 2-, and 3-word candidate phrases from user's prompt
     phrases: list[str] = []
     for n in (3, 2, 1):
         for i in range(len(words) - n + 1):
@@ -422,7 +443,6 @@ def inspect_named_targets(command: str) -> tuple[str, str] | None:
             if phrase not in phrases:
                 phrases.append(phrase)
 
-    # Expand known aliases if mentioned in the query
     low_cmd = command.lower()
     for alias, targets in _APP_ALIASES.items():
         if alias in low_cmd:
@@ -457,7 +477,6 @@ def inspect_named_targets(command: str) -> tuple[str, str] | None:
 
     matches.sort(key=lambda x: (x[0], 1 if x[1]["path"] else 0, x[1]["reg_kb"]), reverse=True)
 
-    # Deduplicate by resolved path or app name
     picked: list[dict[str, Any]] = []
     seen_paths: set[str] = set()
     seen_names: set[str] = set()
@@ -477,29 +496,60 @@ def inspect_named_targets(command: str) -> tuple[str, str] | None:
             break
 
     lines: list[str] = ["MATCHED APPS / GAMES / FOLDERS ON THIS LAPTOP:"]
-    measured_any = False
+    measured: list[dict[str, Any]] = []
     for item in picked:
         pstr = item["path"]
         if pstr and Path(pstr).exists():
             sz, trunc = _dir_size(Path(pstr), time.monotonic() + 2.5)
             lines.append(f"- {item['name']}: {'~' if trunc else ''}{_fmt_bytes(sz)} | Path: {pstr}")
-            measured_any = True
+            measured.append({"name": item["name"], "size": sz, "path": pstr})
         elif item["reg_kb"] > 0:
-            lines.append(f"- {item['name']}: ~{_fmt_bytes(item['reg_kb'] * 1024)} (Windows Uninstall Registry)")
-            measured_any = True
+            sz = item["reg_kb"] * 1024
+            lines.append(f"- {item['name']}: ~{_fmt_bytes(sz)} (Windows Uninstall Registry)")
+            measured.append({"name": item["name"], "size": sz, "path": ""})
 
-    if not measured_any:
+    if not measured:
         return None
+
+    # Build a clean spoken summary that detects parent/child folder nesting (e.g., Epic Games -> GenshinImpact)
+    measured.sort(key=lambda x: x["size"], reverse=True)
+    spoken_parts: list[str] = []
+    used_idx: set[int] = set()
+    for i, item in enumerate(measured):
+        if i in used_idx or item["size"] < 5 * 1024 * 1024:
+            continue
+        p_low = item["path"].lower()
+        child_match = None
+        if p_low:
+            for j, other in enumerate(measured):
+                if j != i and j not in used_idx and other["path"].lower().startswith(p_low + "\\"):
+                    child_match = (j, other)
+                    break
+        if child_match:
+            j, child = child_match
+            used_idx.add(i)
+            used_idx.add(j)
+            spoken_parts.append(
+                f"{child['name']} takes {_fmt_spoken_bytes(child['size'])} inside {item['name']}, "
+                f"which totals {_fmt_spoken_bytes(item['size'])}"
+            )
+        else:
+            used_idx.add(i)
+            loc = " in AppData" if "\\appdata\\" in p_low else ""
+            spoken_parts.append(f"{item['name']}{loc} takes {_fmt_spoken_bytes(item['size'])}")
+        if len(spoken_parts) >= 3:
+            break
 
     summary = "\n".join(lines)
     console = "\n--- Live App & Folder Size Lookup ---\n" + summary + "\n-------------------------------------"
-    return summary, console
+    spoken = "Master, " + "; ".join(spoken_parts) + "." if spoken_parts else "Master, the matched folders are empty or under 5 MB."
+    return summary, console, spoken
 
 
-def find_files(query: str, max_results: int = 10) -> tuple[str, str]:
+def find_files(query: str, max_results: int = 10) -> tuple[str, str, str]:
     tokens = [w for w in re.findall(r"[a-z0-9._-]+", query.lower()) if w not in _GENERIC_WORDS and len(w) >= 2]
     if not tokens:
-        return "No search keywords detected.", ""
+        return "No search keywords detected.", "", "Master, tell me the filename or keyword you want me to search for."
 
     home = Path.home()
     roots = [
@@ -547,21 +597,26 @@ def find_files(query: str, max_results: int = 10) -> tuple[str, str]:
     hits.sort(key=lambda x: (x[0], x[1]), reverse=True)
     if not hits:
         msg = f"No files or folders matched: {' '.join(tokens)}"
-        return msg, f"\n--- File Search ---\n{msg}\n-------------------"
+        return msg, f"\n--- File Search ---\n{msg}\n-------------------", f"Master, I could not find any files matching {' '.join(tokens)}."
 
     lines = [f"FILE SEARCH RESULTS FOR '{' '.join(tokens)}':"]
+    top_names: list[str] = []
     for _, mtime, pstr, sz in hits[:max_results]:
         dt = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
         lines.append(f"- {pstr} ({_fmt_bytes(sz)}, modified {dt})")
+        if len(top_names) < 3:
+            p = Path(pstr)
+            top_names.append(f"{p.name} in {p.parent.name}")
 
     summary = "\n".join(lines)
-    return summary, "\n--- Live File Search ---\n" + summary + "\n------------------------"
+    spoken = f"Master, I found {len(hits)} match{'es' if len(hits) != 1 else ''}, starting with {', '.join(top_names)}. Full paths are printed in your console."
+    return summary, "\n--- Live File Search ---\n" + summary + "\n------------------------", spoken
 
 
-def get_recent_downloads(limit: int = 8) -> tuple[str, str]:
+def get_recent_downloads(limit: int = 8) -> tuple[str, str, str]:
     dl = Path.home() / "Downloads"
     if not dl.exists():
-        return "Downloads folder not found.", ""
+        return "Downloads folder not found.", "", "Master, I could not find your Downloads folder."
     entries: list[tuple[float, str, int]] = []
     try:
         with os.scandir(dl) as it:
@@ -574,16 +629,21 @@ def get_recent_downloads(limit: int = 8) -> tuple[str, str]:
     except OSError:
         pass
     entries.sort(key=lambda x: x[0], reverse=True)
+    if not entries:
+        return "Downloads folder is empty.", "", "Master, your Downloads folder is empty."
     lines = ["RECENT FILES IN DOWNLOADS:"]
+    top_spoken: list[str] = []
     for mtime, name, sz in entries[:limit]:
         dt = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
         lines.append(f"- {name} ({_fmt_bytes(sz)}, {dt})")
+        if len(top_spoken) < 3:
+            top_spoken.append(f"{name} at {_fmt_spoken_bytes(sz)}")
     summary = "\n".join(lines)
-    return summary, "\n--- Recent Downloads ---\n" + summary + "\n------------------------"
+    spoken = f"Master, your most recent downloads are {', '.join(top_spoken)}."
+    return summary, "\n--- Recent Downloads ---\n" + summary + "\n------------------------", spoken
 
 
 def read_file_snippet(command: str) -> tuple[str, str] | None:
-    # Check for explicit path first
     m_path = re.search(r"([A-Za-z]:\\[^\s\"']+)", command)
     target: Path | None = Path(m_path.group(1)) if m_path else None
 
@@ -625,8 +685,12 @@ def read_file_snippet(command: str) -> tuple[str, str] | None:
     return summary, console
 
 
-def get_system_health() -> tuple[str, str]:
+def get_system_health() -> tuple[str, str, str]:
     lines: list[str] = ["LIVE SYSTEM HEALTH & TOP PROCESSES:"]
+    ram_spoken = ""
+    gpu_spoken = ""
+    proc_spoken: list[str] = []
+
     try:
         class MEMORYSTATUSEX(ctypes.Structure):
             _fields_ = [
@@ -646,6 +710,7 @@ def get_system_health() -> tuple[str, str]:
             tot = mem.ullTotalPhys / (1024 ** 3)
             used = (mem.ullTotalPhys - mem.ullAvailPhys) / (1024 ** 3)
             lines.append(f"- RAM: {used:.1f} / {tot:.1f} GB ({mem.dwMemoryLoad}% used)")
+            ram_spoken = f"RAM is at {used:.1f} of {tot:.1f} GB ({mem.dwMemoryLoad}% used)"
     except Exception:
         pass
 
@@ -657,7 +722,9 @@ def get_system_health() -> tuple[str, str]:
         if out:
             p = [x.strip() for x in out.splitlines()[0].split(",")]
             if len(p) >= 5:
-                lines.append(f"- GPU ({p[0]}): {p[1]}°C | {p[2]}% load | VRAM {float(p[3])/1024:.1f}/{float(p[4])/1024:.1f} GB")
+                v_u, v_t = float(p[3]) / 1024.0, float(p[4]) / 1024.0
+                lines.append(f"- GPU ({p[0]}): {p[1]}°C | {p[2]}% load | VRAM {v_u:.1f}/{v_t:.1f} GB")
+                gpu_spoken = f"your RTX 4060 is at {p[1]} degrees with {v_u:.1f} of {v_t:.1f} GB VRAM used"
     except Exception:
         pass
 
@@ -677,12 +744,19 @@ def get_system_health() -> tuple[str, str]:
                 procs = [procs]
             lines.append("TOP RAM-USING APPS:")
             for pr in procs:
-                lines.append(f"- {pr['Name']}: {pr['MB']} MB ({pr['Count']} proc)")
+                mb = float(pr["MB"])
+                lines.append(f"- {pr['Name']}: {mb:.1f} MB ({pr['Count']} proc)")
+                if len(proc_spoken) < 4:
+                    sz_str = f"{mb / 1024.0:.1f} GB" if mb >= 1024 else f"{mb:.0f} MB"
+                    proc_spoken.append(f"{pr['Name']} at {sz_str}")
     except Exception:
         pass
 
     summary = "\n".join(lines)
-    return summary, "\n--- Live System Health ---\n" + summary + "\n--------------------------"
+    parts = [p for p in (ram_spoken, gpu_spoken) if p]
+    head = "Master, " + " and ".join(parts) + "." if parts else "Master, here is your live system health."
+    tail = f" Top memory users right now are {', '.join(proc_spoken)}." if proc_spoken else ""
+    return summary, "\n--- Live System Health ---\n" + summary + "\n--------------------------", head + tail
 
 
 def run_safe_ps_diagnostic(ps_cmd: str) -> tuple[bool, str]:
@@ -726,7 +800,6 @@ def _try_open_folder(command: str) -> dict[str, str] | None:
 def handle_laptop_query(command: str) -> dict[str, str] | None:
     low = command.lower()
 
-    # Never hijack algorithm/CS questions like "space complexity"
     if re.search(r"\b(?:time|space)\s+complexity\b", low):
         return None
 
@@ -736,21 +809,23 @@ def handle_laptop_query(command: str) -> dict[str, str] | None:
 
     contexts: list[str] = []
     consoles: list[str] = []
+    spoken_parts: list[str] = []
+    needs_llm = False
 
-    wants_disk = bool(re.search(
-        r"\b(?:disk|drive|storage|storge|available\s+space|free\s+space|how\s+much\s+space|how\s+muc\w*\s+sp\w*|"
-        r"distribution|most\s+of\s+the\s+space|mospt\s+of\s+the\s+space|largest\s+(?:app|apps|file|files|folder|folders)|"
-        r"biggest\s+(?:app|apps|file|files|folder|folders)|taking\s+(?:up\s+)?(?:the\s+)?(?:most\s+)?space|"
-        r"taken\s+(?:the\s+)?(?:most\s+)?space|space\s+it\s+has\s+taken)\b",
-        low,
-    ))
+    wants_read = bool(re.search(r"\b(?:read|summarize|inspect|explain|check)\b.*?\b[a-z0-9_-]+\.[a-z0-9]{1,5}\b", low))
     wants_app_size = bool(re.search(
         r"\b(?:how\s+much\s+space|how\s+muc\w*\s+sp\w*|how\s+big|size\s+of|space\s+does|has\s+taken|taking\s+up)\b",
         low,
     ))
+    wants_general_disk = bool(re.search(
+        r"\b(?:disk|drive|storage|storge|available\s+space|free\s+space|distribution|"
+        r"most\s+of\s+the\s+space|mospt\s+of\s+the\s+space|largest\s+(?:app|apps|file|files|folder|folders)|"
+        r"biggest\s+(?:app|apps|file|files|folder|folders)|taking\s+(?:up\s+)?the\s+most\s+space|"
+        r"taken\s+the\s+most\s+space)\b",
+        low,
+    ))
     wants_downloads = bool(re.search(r"\b(?:recent|latest|last)\b.*?\bdownloads?\b|\bin\s+my\s+downloads?\b", low))
     wants_find = bool(re.search(r"\b(?:find|locate|search\s+(?:for|my\s+laptop\s+for)|where\s+is)\b.*?\b(?:file|folder|pdf|code|script|poster|document|project)\b", low))
-    wants_read = bool(re.search(r"\b(?:read|summarize|inspect|explain|check)\b.*?\b[a-z0-9_-]+\.[a-z0-9]{1,5}\b", low))
     wants_health = bool(re.search(
         r"\b(?:eating\s+my\s+ram|using\s+(?:my\s+)?(?:ram|memory|cpu|gpu)|top\s+processes|running\s+apps|system\s+health|ram\s+usage|vram\s+usage|gpu\s+temp)\b",
         low,
@@ -763,32 +838,40 @@ def handle_laptop_query(command: str) -> dict[str, str] | None:
             contexts.append(rf[0])
             if rf[1]:
                 consoles.append(rf[1])
+            needs_llm = True
 
+    matched_named = False
     if wants_app_size:
         res = inspect_named_targets(command)
         if res:
             contexts.append(res[0])
             consoles.append(res[1])
+            spoken_parts.append(res[2])
+            matched_named = True
 
-    if wants_disk:
-        d_ctx, d_con = get_disk_distribution()
+    if wants_general_disk or (wants_app_size and not matched_named):
+        d_ctx, d_con, d_spk = get_disk_distribution()
         contexts.append(d_ctx)
         consoles.append(d_con)
+        spoken_parts.append(d_spk)
 
     if wants_downloads:
-        dl_ctx, dl_con = get_recent_downloads()
+        dl_ctx, dl_con, dl_spk = get_recent_downloads()
         contexts.append(dl_ctx)
         consoles.append(dl_con)
+        spoken_parts.append(dl_spk)
 
     if wants_find:
-        f_ctx, f_con = find_files(command)
+        f_ctx, f_con, f_spk = find_files(command)
         contexts.append(f_ctx)
         consoles.append(f_con)
+        spoken_parts.append(f_spk)
 
     if wants_health:
-        h_ctx, h_con = get_system_health()
+        h_ctx, h_con, h_spk = get_system_health()
         contexts.append(h_ctx)
         consoles.append(h_con)
+        spoken_parts.append(h_spk)
 
     if wants_net:
         if "startup" in low:
@@ -803,18 +886,23 @@ def handle_laptop_query(command: str) -> dict[str, str] | None:
         if ok:
             contexts.append(f"{lbl}:\n{out}")
             consoles.append(f"\n--- {lbl} ---\n{out}\n---------------------")
+            needs_llm = True
 
     if not contexts:
         return None
 
-    return {
+    result: dict[str, str] = {
         "context": "\n\n".join(contexts),
         "console_report": "\n".join(c for c in consoles if c),
     }
+    if not needs_llm and spoken_parts:
+        result["direct_reply"] = " ".join(spoken_parts)
+    return result
 
 
 if __name__ == "__main__":
-    print(get_disk_distribution()[1])
+    print(get_disk_distribution()[2])
     res = inspect_named_targets("how much space does epic games store and genshin imapct take")
     if res:
-        print(res[1])
+        print(res[2])
+    print(get_system_health()[2])
