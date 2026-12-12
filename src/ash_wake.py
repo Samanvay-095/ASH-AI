@@ -354,13 +354,45 @@ def _wait_for_utterance(timeout_seconds: float | None = None) -> bytes | None:
                 return _pcm_to_wav(frames)
 
 
+_INPUT_STATE = {"typed": False}
+_WHISPER_PHANTOMS = {
+    "thank you", "thanks", "thanks for watching", "bye", "bye-bye",
+    "you", "mbc", "subtitles by", "silence", "music", "applause",
+}
+
+
 def _transcribe(stt: WhisperModel, wav_bytes: bytes, wake_mode: bool = False) -> str:
+    _INPUT_STATE["typed"] = False
     if not wav_bytes:
         return ""
-    segments, _ = stt.transcribe(io.BytesIO(wav_bytes), language="en", vad_filter=True)
-    text = " ".join(seg.text.strip() for seg in segments).strip()
-    return text if any(ch.isalnum() for ch in text) else ""
-
+    max_no_speech = 0.65 if wake_mode else 0.52
+    min_logprob = -1.10 if wake_mode else -0.90
+    segments, _ = stt.transcribe(
+        io.BytesIO(wav_bytes),
+        language="en",
+        beam_size=1,
+        temperature=0.0,
+        condition_on_previous_text=False,
+        no_speech_threshold=max_no_speech,
+        log_prob_threshold=min_logprob,
+        initial_prompt="Hey Ash, Jarvis, wake up." if wake_mode else None,
+    )
+    kept: list[str] = []
+    for seg in segments:
+        txt = (seg.text or "").strip()
+        if not txt:
+            continue
+        if getattr(seg, "no_speech_prob", 0.0) > max_no_speech:
+            continue
+        if getattr(seg, "avg_logprob", 0.0) < min_logprob:
+            continue
+        if getattr(seg, "compression_ratio", 1.0) > 2.3:
+            continue
+        kept.append(txt)
+    result = " ".join(kept).strip()
+    if result.lower().strip(" .!?,") in _WHISPER_PHANTOMS:
+        return ""
+    return result
 
 
 def _speak_interruptible(wav_bytes: bytes, sample_rate: int = 24000) -> bool:
@@ -1162,7 +1194,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         resp = httpx.post(
             SERVER_URL,
             json={"model": MODEL, "messages": [voice_sys] + history, "max_tokens": 100},
-            timeout=60.0,
+            timeout=45.0,
         )
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"].strip()
@@ -1190,7 +1222,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "messages": [sys_msg] + history[-6:],
             "options": {"num_predict": 70, "temperature": 0.6},
         },
-        timeout=30.0,
+        timeout=45.0,
     )
     resp.raise_for_status()
     return resp.json()["message"]["content"].strip()
@@ -1367,9 +1399,9 @@ def main() -> None:
     t_stt = threading.Thread(target=_load_stt)
     t_tts = threading.Thread(target=_load_tts, daemon=True)
     t_llm = threading.Thread(target=_warm_llm, daemon=True)
-    t_stt.start(); t_llm.start()
+    t_stt.start()
     t_stt.join()
-    t_tts.start()
+    t_llm.start(); t_tts.start()
 
     stt = loaded["stt"]
     set_hud_state("idle")
@@ -1396,6 +1428,7 @@ def main() -> None:
                 while msvcrt.kbhit():
                     msvcrt.getch()
                 command = input("\nYou (type)> ").strip()
+                _INPUT_STATE["typed"] = True
                 if not command:
                     continue
                 if command.lower() in ("/quit", "/exit", "quit", "exit"):
@@ -1539,7 +1572,12 @@ def main() -> None:
             spoken = _get_tts().synthesize(_clean_for_speech(reply), voice_id=VOICE_ID)
             set_hud_state("speaking")
             _speak_interruptible(spoken.audio, sample_rate=spoken.sample_rate)
-            awake_until = time.monotonic() + FOLLOWUP_SECONDS
+            if _INPUT_STATE["typed"]:
+                awake_until = 0.0
+                _INPUT_STATE["typed"] = False
+                print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
+            else:
+                awake_until = time.monotonic() + FOLLOWUP_SECONDS
             set_hud_state("listening")
             print("[Listening for follow-up...]")
 
