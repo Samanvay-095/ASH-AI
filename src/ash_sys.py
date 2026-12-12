@@ -646,6 +646,7 @@ def get_recent_downloads(limit: int = 8) -> tuple[str, str, str]:
 def read_file_snippet(command: str) -> tuple[str, str] | None:
     m_path = re.search(r"([A-Za-z]:\\[^\s\"']+)", command)
     target: Path | None = Path(m_path.group(1)) if m_path else None
+    fname = ""
 
     if target is None or not target.exists():
         m_file = re.search(r"\b([A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,5})\b", command)
@@ -660,11 +661,12 @@ def read_file_snippet(command: str) -> tuple[str, str] | None:
             Path.home() / "Documents",
             Path.home() / "Downloads",
         ]
+        skip_parts = {"backups", ".venv", "__pycache__", ".git", "node_modules"}
         for root in search_roots:
             if not root.exists():
                 continue
             for p in root.rglob(fname):
-                if p.is_file():
+                if p.is_file() and not any(part.lower() in skip_parts for part in p.parts):
                     target = p
                     break
             if target:
@@ -676,13 +678,38 @@ def read_file_snippet(command: str) -> tuple[str, str] | None:
         return f"Found {target} ({_fmt_bytes(target.stat().st_size)}), binary file (cannot read raw text).", ""
 
     try:
-        content = target.read_text(encoding="utf-8", errors="replace")[:5000]
+        full_text = target.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return f"Could not read {target}: {exc}", ""
 
+    if len(full_text) <= 7500:
+        content = full_text
+    else:
+        lines = full_text.splitlines()
+        q_tokens = [
+            w for w in re.findall(r"[a-z0-9_]+", command.lower())
+            if len(w) >= 3 and w not in _GENERIC_WORDS and w not in fname
+        ]
+        matched_idx: set[int] = set()
+        if q_tokens:
+            for i, ln in enumerate(lines):
+                low_ln = ln.lower()
+                if any(tok in low_ln for tok in q_tokens):
+                    for j in range(max(0, i - 4), min(len(lines), i + 5)):
+                        matched_idx.add(j)
+
+        parts = [f"[File Head]\n" + full_text[:2000]]
+        if matched_idx:
+            hit_lines = [f"L{i+1}: {lines[i]}" for i in sorted(matched_idx)]
+            parts.append("[Keyword-Matched Sections]\n" + "\n".join(hit_lines)[:5000])
+        else:
+            parts.append("[File Tail]\n" + full_text[-3500:])
+        content = "\n\n".join(parts)
+
     summary = f"FILE CONTENT ({target}, {_fmt_bytes(target.stat().st_size)}):\n{content}"
-    console = f"\n[Read File: {target} ({len(content)} chars loaded into Ash context)]"
+    console = f"\n[Read File: {target} ({len(content)} of {len(full_text)} chars loaded into Ash context)]"
     return summary, console
+
 
 
 def get_system_health() -> tuple[str, str, str]:
