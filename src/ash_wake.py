@@ -1197,6 +1197,11 @@ def _ask_heavy_brain(history: list[dict[str, str]], command: str, live_ctx: str 
     return None
 
 
+def _ash_ops_pending() -> bool:
+    mod = sys.modules.get("ash_ops")
+    return bool(mod and mod.has_pending_action())
+
+
 def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
     if TOOL_HINT_RE.search(command):
         voice_sys = {
@@ -1211,6 +1216,14 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         )
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"].strip()
+
+    try:
+        import ash_ops
+        ops_reply = ash_ops.handle_command(command)
+        if ops_reply:
+            return ops_reply
+    except Exception as exc:
+        print(f"[AshOps error: {exc}]")
 
     live_ctx: str | None = None
     try:
@@ -1483,7 +1496,7 @@ def main() -> None:
                 if in_followup:
                     m = WAKE_RE.search(heard)
                     command = m.group(1).strip() if (m and m.group(1).strip()) else heard
-                    if any(p in command.lower() for p in DISMISS_PHRASES) or command.lower().strip(" .!?") in ("ok", "okay", "alright", "all right", "got it", "cool", "thanks", "thank you", "yeah", "yep", "yup", "hmm", "bye", "bye-bye"):
+                    if (not _ash_ops_pending()) and (any(p in command.lower() for p in DISMISS_PHRASES) or command.lower().strip(" .!?") in ("ok", "okay", "alright", "all right", "got it", "cool", "thanks", "thank you", "yeah", "yep", "yup", "hmm", "bye", "bye-bye")):
                         awake_until = 0.0
                         print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
                         continue
