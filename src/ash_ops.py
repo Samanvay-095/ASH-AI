@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import datetime
 import difflib
@@ -858,11 +858,12 @@ def _exec_git_commit_push(payload: dict[str, Any]) -> str:
 
     _hud_emit("thinking", "Git Copilot: pushing to GitHub...", speaker="Git Copilot")
     rc, out = _run_git(repo, ["push"], timeout=35)
-    _hud_emit("idle", "", speaker="Git Copilot")
     if rc != 0:
+        _hud_emit("idle", "Git Copilot: push failed", speaker="Git Copilot")
         print(f"[Git Copilot push error]\n{out}")
         return f"Master, the commit succeeded locally but git push failed: {out[:140]}"
     _, short_hash = _run_git(repo, ["rev-parse", "--short", "HEAD"])
+    _hud_emit("speaking", f"Git Copilot: pushed {short_hash} to GitHub", speaker="Git Copilot")
     print(f"[Git Copilot push]\n{out}")
     return f"Done, Master. Commit {short_hash} is pushed live to GitHub for {repo.name}."
 

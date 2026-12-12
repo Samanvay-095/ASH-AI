@@ -1,4 +1,4 @@
-﻿import ctypes
+import ctypes
 import datetime
 import json
 import math
@@ -440,6 +440,227 @@ class HolodeskPanel(QWidget):
         p.drawText(QRectF(pad, y, cw, rem_h), f"ASH: {self.last_ash[:145]}", wrap_opt)
 
 
+
+class AshAgentBanner(QWidget):
+    """Frameless, focus-safe live status strip for Ash Code & Git Copilot (UDP 50555)."""
+
+    def __init__(self):
+        super().__init__()
+        from PyQt6.QtCore import QTimer, Qt
+        from PyQt6.QtWidgets import QApplication
+
+        self.speaker = "ASH CODE"
+        self.detail = ""
+        self.mode = "thinking"  # thinking | complete | warning
+        self.step_cur = 0
+        self.step_tot = 0
+        self.anim_phase = 0.0
+        self.drag_offset = None
+
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFixedSize(520, 62)
+        self._place_top_center()
+
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(33)
+        self._anim_timer.timeout.connect(self._tick)
+
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._auto_hide)
+
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.close)
+
+    def _place_top_center(self) -> None:
+        from PyQt6.QtGui import QGuiApplication
+
+        screen = QGuiApplication.primaryScreen()
+        if not screen:
+            return
+        geo = screen.availableGeometry()
+        x = geo.x() + (geo.width() - self.width()) // 2
+        y = geo.y() + 16
+        self.move(x, y)
+
+    def _tick(self) -> None:
+        self.anim_phase = (self.anim_phase + 0.045) % 6.283185
+        self.update()
+
+    def _auto_hide(self) -> None:
+        self._anim_timer.stop()
+        self.hide()
+
+    def update_step(self, state: str, detail: str, speaker: str = "Ash Code") -> None:
+        import re as _re
+
+        clean = (detail or "").strip()
+        low = clean.lower()
+        st = (state or "").lower()
+
+        if st == "idle" and not clean:
+            if self.isVisible():
+                self._hide_timer.start(1800)
+            return
+
+        self.speaker = (speaker or "Ash Code").upper()
+        self.detail = clean
+
+        m_step = _re.search(r"\[(\d+)\s*/\s*(\d+)\]", clean)
+        if m_step:
+            self.step_cur = int(m_step.group(1))
+            self.step_tot = max(1, int(m_step.group(2)))
+        elif "complete" in low or "pushed" in low:
+            self.step_cur = self.step_tot = 1
+        else:
+            self.step_cur = 0
+            self.step_tot = 0
+
+        if "blocked" in low or "error" in low or "failed" in low or "cap reached" in low:
+            self.mode = "warning"
+            hide_ms = 5500
+        elif st == "speaking" or "complete" in low or "pushed" in low:
+            self.mode = "complete"
+            hide_ms = 4200
+        else:
+            self.mode = "thinking"
+            hide_ms = 45000
+
+        if not self.isVisible():
+            self._place_top_center()
+            self.show()
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
+        self._hide_timer.start(hide_ms)
+        self.update()
+
+    def mousePressEvent(self, event) -> None:
+        from PyQt6.QtCore import Qt
+
+        if event.button() == Qt.MouseButton.RightButton:
+            self._auto_hide()
+        elif event.button() == Qt.MouseButton.LeftButton:
+            self.drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, event) -> None:
+        from PyQt6.QtCore import Qt
+
+        if self.drag_offset is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            self.move(event.globalPosition().toPoint() - self.drag_offset)
+
+    def mouseReleaseEvent(self, event) -> None:
+        self.drag_offset = None
+
+    def paintEvent(self, event) -> None:
+        import math as _math
+        from PyQt6.QtCore import QRectF, Qt
+        from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        w, h = float(self.width()), float(self.height())
+        if self.mode == "complete":
+            accent = QColor("#00E676")
+        elif self.mode == "warning":
+            accent = QColor("#FFAB00")
+        else:
+            accent = QColor("#00E5FF")
+
+        rect = QRectF(1.5, 1.5, w - 3.0, h - 3.0)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 15.0, 15.0)
+
+        p.fillPath(path, QColor(9, 17, 27, 232))
+
+        pulse = 0.55 + 0.45 * _math.sin(self.anim_phase * 1.8)
+        border_col = QColor(accent)
+        border_col.setAlpha(int(120 + 115 * pulse))
+        p.setPen(QPen(border_col, 1.6))
+        p.drawPath(path)
+
+        p.setClipPath(path)
+
+        dot_x, dot_y = 22.0, (h - 4.0) / 2.0
+        glow = QColor(accent)
+        glow.setAlpha(int(45 + 70 * pulse))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(glow))
+        p.drawEllipse(QRectF(dot_x - 9.0, dot_y - 9.0, 18.0, 18.0))
+        p.setBrush(QBrush(accent))
+        p.drawEllipse(QRectF(dot_x - 4.2, dot_y - 4.2, 8.4, 8.4))
+
+        badge_font = QFont("Consolas", 8, QFont.Weight.Bold)
+        p.setFont(badge_font)
+        bm = QFontMetrics(badge_font)
+        badge_w = bm.horizontalAdvance(self.speaker) + 16
+        badge_rect = QRectF(38.0, 15.0, float(badge_w), 24.0)
+        badge_bg = QColor(accent)
+        badge_bg.setAlpha(34)
+        p.setBrush(QBrush(badge_bg))
+        p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 130), 1.0))
+        p.drawRoundedRect(badge_rect, 6.0, 6.0)
+        p.setPen(accent)
+        p.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, self.speaker)
+
+        right_pad = 16.0
+        if self.step_tot > 1 and self.step_cur > 0:
+            step_str = f"{self.step_cur}/{self.step_tot}"
+            step_w = bm.horizontalAdvance(step_str) + 14
+            step_rect = QRectF(w - right_pad - step_w, 15.0, float(step_w), 24.0)
+            p.setBrush(QBrush(QColor(255, 255, 255, 18)))
+            p.setPen(QPen(QColor(255, 255, 255, 60), 1.0))
+            p.drawRoundedRect(step_rect, 6.0, 6.0)
+            p.setPen(QColor("#E0F7FA"))
+            p.drawText(step_rect, Qt.AlignmentFlag.AlignCenter, step_str)
+            right_pad += step_w + 10.0
+
+        txt_font = QFont("Segoe UI", 10, QFont.Weight.Medium)
+        p.setFont(txt_font)
+        tm = QFontMetrics(txt_font)
+        txt_x = badge_rect.right() + 12.0
+        txt_w = max(40.0, w - txt_x - right_pad)
+        shown = tm.elidedText(self.detail, Qt.TextElideMode.ElideRight, int(txt_w))
+        p.setPen(QColor("#ECF8FF"))
+        p.drawText(
+            QRectF(txt_x, 12.0, txt_w, 30.0),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            shown,
+        )
+
+        bar_y = h - 5.5
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(QColor(255, 255, 255, 22)))
+        p.drawRect(QRectF(0.0, bar_y, w, 4.5))
+
+        if self.step_tot > 0 and self.step_cur > 0:
+            frac = min(1.0, self.step_cur / float(self.step_tot))
+            grad = QLinearGradient(0.0, bar_y, w * frac, bar_y)
+            grad.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 170))
+            grad.setColorAt(1.0, accent)
+            p.setBrush(QBrush(grad))
+            p.drawRect(QRectF(0.0, bar_y, w * frac, 4.5))
+        else:
+            seg_w = w * 0.28
+            pos = ((self.anim_phase / 6.283185) * (w + seg_w)) - seg_w
+            grad = QLinearGradient(pos, bar_y, pos + seg_w, bar_y)
+            grad.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
+            grad.setColorAt(0.5, accent)
+            grad.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
+            p.setBrush(QBrush(grad))
+            p.drawRect(QRectF(pos, bar_y, seg_w, 4.5))
+
+        p.end()
+
+
 class AshHUD(QWidget):
     def __init__(self, port: int = 50555):
         super().__init__()
@@ -448,6 +669,7 @@ class AshHUD(QWidget):
         self.current_color = QColor(STATE_CONFIG["idle"]["color"])
         self.drag_offset = None
         self.holodesk = HolodeskPanel()
+        self.agent_banner = AshAgentBanner()
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -477,6 +699,7 @@ class AshHUD(QWidget):
         while self.sock.hasPendingDatagrams():
             size = self.sock.pendingDatagramSize()
             data, _, _ = self.sock.readDatagram(size)
+            self._handle_agent_payload(data)
             raw = data.decode("utf-8", errors="ignore").strip()
             if not raw:
                 continue
@@ -611,6 +834,27 @@ class AshHUD(QWidget):
         p.setPen(QColor(235, 248, 255))
         lbl = STATE_CONFIG[self.state]["label"]
         p.drawText(QRectF(cx - base_r, cy - 12, base_r * 2, 24), lbl, QTextOption(Qt.AlignmentFlag.AlignCenter))
+
+    def _handle_agent_payload(self, raw) -> None:
+        try:
+            if hasattr(raw, 'data'):
+                raw = bytes(raw.data())
+            txt = raw.decode('utf-8', errors='ignore').strip() if isinstance(raw, (bytes, bytearray)) else str(raw).strip()
+            if not txt.startswith('{'):
+                return
+            import json as _json
+            data = _json.loads(txt)
+            if not isinstance(data, dict):
+                return
+            if 'agent_step' in data or data.get('speaker') in ('Ash Code', 'Git Copilot'):
+                st = str(data.get('state', 'thinking'))
+                detail = str(data.get('agent_step', data.get('status', '')))
+                spk = str(data.get('speaker', 'Ash Code'))
+                self.agent_banner.update_step(st, detail, spk)
+                if st in STATE_CONFIG:
+                    self.state = st
+        except Exception:
+            pass
 
 
 def main() -> None:
