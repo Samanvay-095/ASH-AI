@@ -21,6 +21,7 @@ NOTES_FILE = Path.home() / "Documents" / "Ash_Notes.md"
 
 _WORKSPACE: Path = Path.home() / "ASH-AI" if (Path.home() / "ASH-AI").exists() else Path.home()
 _PENDING: dict[str, Any] | None = None
+_AUTO_OPEN_VSCODE: bool = True
 
 _PROTECTED_PROCS = {
     "system", "idle", "registry", "smss", "csrss", "wininit", "winlogon",
@@ -90,14 +91,20 @@ def _hud_emit(state: str, detail: str = "", speaker: str = "Ash Code") -> None:
 
 
 def _short_step_label(tool: str, action: dict[str, Any]) -> str:
-    if tool in ("read_file", "write_file", "patch_file", "list_dir"):
+    if tool in ("read_file", "write_file", "patch_file", "list_dir", "repo_map", "open_in_vscode"):
         val = str(action.get("path", ".")).strip()
-        return Path(val).name if val not in ("", ".") else val
+        base = Path(val).name if val not in ("", ".") else val
+        if tool == "open_in_vscode" and action.get("line"):
+            return f"{base}:{action.get('line')}"
+        return base
+    if tool == "scaffold_project":
+        return f"{action.get('template', '')} {action.get('name', '')}".strip()
     if tool == "grep_search":
         return str(action.get("pattern", ""))[:32]
     if tool == "run_cmd":
         return str(action.get("command", ""))[:36]
     return ""
+
 
 
 def _fmt_bytes(num: int | float) -> str:
@@ -158,14 +165,23 @@ def _backup_file(path: Path) -> Path | None:
     if not path.exists() or not path.is_file():
         return None
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:18]
     bpath = BACKUP_DIR / f"{path.name}.{stamp}.bak"
     shutil.copy2(path, bpath)
-    LAST_EDIT_META.write_text(
-        json.dumps({"original": str(path), "backup": str(bpath), "ts": stamp}, indent=2),
-        encoding="utf-8",
-    )
+    stack: list[dict[str, str]] = []
+    if LAST_EDIT_META.exists():
+        try:
+            prev = json.loads(LAST_EDIT_META.read_text(encoding="utf-8-sig"))
+            if isinstance(prev, list):
+                stack = prev[-19:]
+            elif isinstance(prev, dict) and prev.get("original"):
+                stack = [prev]
+        except Exception:
+            stack = []
+    stack.append({"original": str(path), "backup": str(bpath), "ts": stamp})
+    LAST_EDIT_META.write_text(json.dumps(stack, indent=2), encoding="utf-8")
     return bpath
+
 
 
 # ---------------------------------------------------------------------------
@@ -417,15 +433,26 @@ def _undo_last_agent_edit() -> str:
     if not LAST_EDIT_META.exists():
         return "Master, there is no recent Ash Code file edit to undo."
     try:
-        meta = json.loads(LAST_EDIT_META.read_text(encoding="utf-8-sig"))
+        raw = json.loads(LAST_EDIT_META.read_text(encoding="utf-8-sig"))
+        stack = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+        if not stack:
+            return "Master, the Ash Code undo stack is empty."
+        meta = stack.pop()
         orig, bak = Path(meta["original"]), Path(meta["backup"])
         if not bak.exists():
             return "Master, the backup file is no longer available."
         shutil.copy2(bak, orig)
-        print(f"[Ash Code Undo] Restored {orig} from {bak.name}")
-        return f"Restored {orig.name} back to its previous version, Master."
+        if stack:
+            LAST_EDIT_META.write_text(json.dumps(stack, indent=2), encoding="utf-8")
+        else:
+            LAST_EDIT_META.unlink(missing_ok=True)
+        if _AUTO_OPEN_VSCODE:
+            _open_in_vscode(orig, line=1)
+        print(f"[Ash Code Undo] Restored {orig} from {bak.name} ({len(stack)} undo step(s) left)")
+        return f"Restored {orig.name} to its previous version, Master. {len(stack)} more undo step{'s' if len(stack) != 1 else ''} remaining."
     except Exception as exc:
         return f"Master, undo failed: {exc}"
+
 
 
 # ---------------------------------------------------------------------------
@@ -504,6 +531,314 @@ def _extract_json_obj(raw: str) -> dict[str, Any] | None:
     return None
 
 
+_SYMBOL_RE = re.compile(
+    r"^\s*(?:async\s+def\s+|def\s+|class\s+|struct\s+|enum\s+|function\s+|export\s+(?:default\s+)?(?:function|class|const)\s+)([A-Za-z_][A-Za-z0-9_]*)"
+)
+_CPP_MAIN_RE = re.compile(r"^\s*(?:int|void|double|float|bool|auto|std::[A-Za-z0-9_:<>]+)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+
+def _find_vscode_cmd() -> str | None:
+    for name in ("code.cmd", "code"):
+        found = shutil.which(name)
+        if found:
+            return found
+    candidates = [
+        Path.home() / "AppData" / "Local" / "Programs" / "Microsoft VS Code" / "bin" / "code.cmd",
+        Path(r"C:\Program Files\Microsoft VS Code\bin\code.cmd"),
+        Path(r"C:\Program Files (x86)\Microsoft VS Code\bin\code.cmd"),
+    ]
+    for c in candidates:
+        if c.exists():
+            return str(c)
+    return None
+
+
+def _open_in_vscode(target: Path, line: int = 1, col: int = 1, new_window: bool = False) -> tuple[bool, str]:
+    cmd = _find_vscode_cmd()
+    if not cmd:
+        return False, "VS Code CLI (code.cmd) not found on PATH or default install paths."
+    target = target.resolve()
+    if not target.exists():
+        return False, f"Path not found: {target}"
+    win_flag = "--new-window" if new_window else "--reuse-window"
+    if target.is_dir():
+        args = [cmd, win_flag, str(target)]
+        label = str(target)
+    else:
+        ln = max(1, int(line or 1))
+        cl = max(1, int(col or 1))
+        args = [cmd, win_flag, "--goto", f"{target}:{ln}:{cl}"]
+        label = f"{target.name}:{ln}"
+    try:
+        subprocess.Popen(
+            args,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=0x08000000,
+        )
+        print(f"[VS Code -> {label}]")
+        return True, f"Opened {label} in VS Code"
+    except Exception as exc:
+        return False, f"Failed to launch VS Code: {exc}"
+
+
+def _locate_file_for_vscode(query: str) -> Path | None:
+    q = query.strip().strip('"\' ')
+    if not q:
+        return _WORKSPACE
+    direct = _resolve_workspace_path(q)
+    if direct.exists():
+        return direct
+    q_low = q.lower()
+    if q_low in ("workspace", "repo", "project", "current workspace"):
+        return _WORKSPACE
+    if q_low in ("ash", "ash-ai"):
+        return Path.home() / "ASH-AI"
+    roots = [_WORKSPACE, Path.home() / "ASH-AI", Path.home() / ".openjarvis", Path.home() / "Desktop", Path.home() / "OneDrive" / "Desktop"]
+    skip = {".git", ".venv", "__pycache__", "node_modules", "backups", "agent_backups"}
+    for root in roots:
+        if not root.exists():
+            continue
+        for p in root.rglob("*"):
+            if any(part in skip for part in p.parts):
+                continue
+            if p.name.lower() == q_low:
+                return p
+    return None
+
+
+def _build_repo_map(root: Path | None = None, max_files: int = 40) -> str:
+    base = (root or _WORKSPACE).resolve()
+    if not base.exists() or not base.is_dir():
+        return f"Directory not found: {base}"
+    skip = {".git", ".venv", "__pycache__", "node_modules", "backups", "agent_backups", "build", "dist", ".vs"}
+    code_exts = {".py", ".cpp", ".c", ".h", ".hpp", ".js", ".ts", ".jsx", ".tsx", ".html", ".css", ".ps1"}
+    entries: list[str] = []
+    file_count = 0
+
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if d not in skip and not d.startswith(".pytest"))
+        rel_dir = Path(dirpath).relative_to(base)
+        if len(rel_dir.parts) > 4:
+            dirnames[:] = []
+            continue
+        for fname in sorted(filenames):
+            if file_count >= max_files:
+                break
+            fpath = Path(dirpath) / fname
+            rel = fpath.relative_to(base)
+            file_count += 1
+            syms: list[str] = []
+            if fpath.suffix.lower() in code_exts:
+                try:
+                    raw_lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()[:260]
+                    for ln in raw_lines:
+                        m = _SYMBOL_RE.match(ln)
+                        if m:
+                            syms.append(m.group(1))
+                        elif fpath.suffix.lower() in (".cpp", ".c", ".h", ".hpp"):
+                            mc = _CPP_MAIN_RE.match(ln)
+                            if mc and mc.group(1) not in ("if", "for", "while", "switch", "return"):
+                                syms.append(mc.group(1))
+                        if len(syms) >= 8:
+                            break
+                except OSError:
+                    pass
+            sym_note = f"  [{', '.join(syms)}]" if syms else ""
+            entries.append(f"- {rel}{sym_note}")
+        if file_count >= max_files:
+            break
+
+    branch_info = ""
+    try:
+        r_br = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=str(base), capture_output=True, text=True, timeout=3, creationflags=0x08000000,
+        )
+        if r_br.returncode == 0 and r_br.stdout.strip():
+            r_st = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=str(base), capture_output=True, text=True, timeout=3, creationflags=0x08000000,
+            )
+            dirty = len([x for x in r_st.stdout.splitlines() if x.strip()])
+            branch_info = f" (git branch: {r_br.stdout.strip()}, {dirty} uncommitted)"
+    except Exception:
+        pass
+
+    header = f"REPO MAP: {base}{branch_info} ({len(entries)} files shown)"
+    return header + "\n" + ("\n".join(entries) if entries else "(empty folder)")
+
+
+def _scaffold_project(template: str, name: str, parent_hint: str = "") -> tuple[bool, Path | None, str]:
+    global _WORKSPACE
+    tpl = template.lower().strip()
+    if tpl in ("c++", "cxx", "cc"):
+        tpl = "cpp"
+    elif tpl in ("py",):
+        tpl = "python"
+    elif tpl in ("html", "js", "frontend", "site"):
+        tpl = "web"
+    if tpl not in ("cpp", "python", "web"):
+        return False, None, f"Unsupported template '{template}'. Choose cpp, python, or web."
+
+    clean_name = re.sub(r"[^A-Za-z0-9_-]+", "_", name.strip()).strip("_-")
+    if not clean_name:
+        return False, None, "Please provide a valid project name."
+    ident = re.sub(r"[^A-Za-z0-9_]", "_", clean_name)
+    if ident[0].isdigit():
+        ident = "p_" + ident
+    guard = ident.upper() + "_HPP"
+
+    hint = parent_hint.lower().strip()
+    if "desktop" in hint:
+        parent = Path.home() / "Desktop"
+        if not parent.exists():
+            parent = Path.home() / "OneDrive" / "Desktop"
+    elif "document" in hint:
+        parent = Path.home() / "Documents"
+    elif hint and Path(parent_hint).exists():
+        parent = Path(parent_hint)
+    else:
+        parent = Path.home() / "Desktop"
+
+    proj = (parent / clean_name).resolve()
+    if not _is_writable_path(proj):
+        return False, None, f"BLOCKED: {proj} is outside safe workspace roots."
+    if proj.exists() and any(proj.iterdir()):
+        return False, proj, f"Folder {proj} already exists and is not empty."
+
+    files: dict[str, str] = {}
+    entry_rel = "README.md"
+
+    if tpl == "cpp":
+        entry_rel = "src/main.cpp"
+        files = {
+            f"include/{ident}.hpp": (
+                f"#ifndef {guard}\n#define {guard}\n\n"
+                "#include <vector>\n\n"
+                f"namespace {ident} {{\n"
+                "double compute_average(const std::vector<int>& values);\n"
+                f"}} // namespace {ident}\n\n"
+                "#endif\n"
+            ),
+            f"src/{ident}.cpp": (
+                f'#include "{ident}.hpp"\n'
+                "#include <numeric>\n\n"
+                f"namespace {ident} {{\n"
+                "double compute_average(const std::vector<int>& values) {\n"
+                "    if (values.empty()) return 0.0;\n"
+                "    long long sum = std::accumulate(values.begin(), values.end(), 0LL);\n"
+                "    return static_cast<double>(sum) / static_cast<double>(values.size());\n"
+                "}\n"
+                f"}} // namespace {ident}\n"
+            ),
+            "src/main.cpp": (
+                "#include <iostream>\n"
+                "#include <vector>\n"
+                f'#include "{ident}.hpp"\n\n'
+                "int main() {\n"
+                "    std::vector<int> nums = {10, 20, 30, 40, 50};\n"
+                f'    std::cout << "{clean_name} ready | avg = " << {ident}::compute_average(nums) << std::endl;\n'
+                "    return 0;\n"
+                "}\n"
+            ),
+            "build.ps1": (
+                "New-Item -ItemType Directory -Force -Path build | Out-Null\n"
+                f'g++ -std=c++17 -Wall -Wextra -Iinclude src/*.cpp -o "build/{clean_name}.exe"\n'
+                f'if ($?) {{ & "./build/{clean_name}.exe" }}\n'
+            ),
+            ".vscode/tasks.json": json.dumps({
+                "version": "2.0.0",
+                "tasks": [{
+                    "label": f"Build & Run {clean_name}",
+                    "type": "shell",
+                    "command": "powershell",
+                    "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/build.ps1"],
+                    "group": {"kind": "build", "isDefault": True},
+                }],
+            }, indent=2) + "\n",
+            ".gitignore": "build/\n*.exe\n*.o\n",
+            "README.md": f"# {clean_name}\n\nRun `.\\build.ps1` (or Ctrl+Shift+B in VS Code) to compile with `g++` and execute.\n",
+        }
+    elif tpl == "python":
+        entry_rel = "src/main.py"
+        files = {
+            "src/__init__.py": "",
+            "src/main.py": (
+                "from __future__ import annotations\n\n\n"
+                "def greet(name: str = \"Master\") -> str:\n"
+                f"    return f\"{clean_name} initialized for {{name}}.\"\n\n\n"
+                "if __name__ == \"__main__\":\n"
+                "    print(greet())\n"
+            ),
+            "tests/test_main.py": (
+                "import unittest\n"
+                "from src.main import greet\n\n\n"
+                "class TestMain(unittest.TestCase):\n"
+                "    def test_greet(self) -> None:\n"
+                f"        self.assertIn(\"{clean_name}\", greet(\"Ash\"))\n\n\n"
+                "if __name__ == \"__main__\":\n"
+                "    unittest.main()\n"
+            ),
+            "requirements.txt": "# Add third-party packages here\n",
+            ".gitignore": "__pycache__/\n.venv/\n*.pyc\n",
+            "README.md": f"# {clean_name}\n\nRun `python -m src.main` or `python -m unittest discover -s tests`.\n",
+        }
+    else:
+        entry_rel = "index.html"
+        files = {
+            "index.html": (
+                "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+                "  <meta charset=\"UTF-8\" />\n"
+                "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n"
+                f"  <title>{clean_name}</title>\n"
+                "  <link rel=\"stylesheet\" href=\"styles.css\" />\n"
+                "</head>\n<body>\n"
+                "  <main class=\"card\">\n"
+                f"    <h1>{clean_name}</h1>\n"
+                "    <p id=\"status\">Scaffolded by ASH AI.</p>\n"
+                "    <button id=\"actionBtn\">Run Action</button>\n"
+                "  </main>\n"
+                "  <script src=\"app.js\"></script>\n"
+                "</body>\n</html>\n"
+            ),
+            "styles.css": (
+                ":root { color-scheme: dark; }\n"
+                "body { margin: 0; min-height: 100vh; display: grid; place-items: center; "
+                "background: #09111b; color: #ecf8ff; font-family: 'Segoe UI', sans-serif; }\n"
+                ".card { padding: 2rem 2.5rem; border-radius: 16px; background: #101d2d; "
+                "border: 1px solid #00e5ff55; text-align: center; box-shadow: 0 12px 32px #0008; }\n"
+                "button { margin-top: 1rem; padding: 0.65rem 1.4rem; border: none; border-radius: 8px; "
+                "background: #00e5ff; color: #05131e; font-weight: 700; cursor: pointer; }\n"
+            ),
+            "app.js": (
+                "let clicks = 0;\n"
+                "const btn = document.getElementById('actionBtn');\n"
+                "const statusEl = document.getElementById('status');\n"
+                "btn?.addEventListener('click', () => {\n"
+                "  clicks += 1;\n"
+                "  statusEl.textContent = `Interactive state active (${clicks} click${clicks === 1 ? '' : 's'}).`;\n"
+                "});\n"
+            ),
+            ".gitignore": "node_modules/\ndist/\n",
+            "README.md": f"# {clean_name}\n\nOpen `index.html` in your browser or launch VS Code Live Server.\n",
+        }
+
+    for rel, content in files.items():
+        fpath = proj / rel
+        fpath.parent.mkdir(parents=True, exist_ok=True)
+        fpath.write_text(content, encoding="utf-8")
+
+    _WORKSPACE = proj
+    if _AUTO_OPEN_VSCODE:
+        _open_in_vscode(proj, new_window=False)
+        _open_in_vscode(proj / entry_rel, line=1)
+
+    created_list = ", ".join(files.keys())
+    print(f"\n[Ash Code Scaffold] Created {tpl.upper()} project at {proj}\nFiles: {created_list}")
+    return True, proj, f"Created {tpl.upper()} project {clean_name} at {proj} ({len(files)} files: {created_list}). Active workspace switched to {proj}."
+
+
 def _tool_list_dir(path_str: str = ".") -> str:
     p = _resolve_workspace_path(path_str or ".")
     if not p.exists() or not p.is_dir():
@@ -569,13 +904,28 @@ def _tool_write_file(path_str: str, content: str) -> str:
     bak = _backup_file(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content, encoding="utf-8")
+    old_lines = old.splitlines()
+    new_lines = content.splitlines()
+    first_diff = 1
+    for idx, (a, b) in enumerate(zip(old_lines, new_lines), 1):
+        if a != b:
+            first_diff = idx
+            break
+    else:
+        if len(new_lines) != len(old_lines):
+            first_diff = min(len(old_lines), len(new_lines)) + 1
     diff = "".join(difflib.unified_diff(
         old.splitlines(keepends=True), content.splitlines(keepends=True),
         fromfile=f"a/{p.name}", tofile=f"b/{p.name}", n=2,
     ))
     if diff:
         print("\n--- Ash Code Diff ---\n" + diff[:2200] + "\n---------------------")
-    return f"Wrote {len(content)} chars to {p}" + (f" (backup: {bak.name})" if bak else " (new file)")
+    vs_note = ""
+    if _AUTO_OPEN_VSCODE:
+        ok, _ = _open_in_vscode(p, line=first_diff)
+        if ok:
+            vs_note = f" | opened in VS Code at L{first_diff}"
+    return f"Wrote {len(content)} chars to {p}" + (f" (backup: {bak.name})" if bak else " (new file)") + vs_note
 
 
 def _tool_patch_file(path_str: str, old_text: str, new_text: str) -> str:
@@ -585,12 +935,19 @@ def _tool_patch_file(path_str: str, old_text: str, new_text: str) -> str:
     if not p.exists():
         return f"File not found: {p}"
     src = p.read_text(encoding="utf-8", errors="replace")
-    if old_text in src:
-        updated = src.replace(old_text, new_text, 1)
+    target_old = old_text
+    target_new = new_text
+    if target_old in src:
+        pos = src.find(target_old)
+        updated = src.replace(target_old, target_new, 1)
     elif old_text.replace("\n", "\r\n") in src:
-        updated = src.replace(old_text.replace("\n", "\r\n"), new_text.replace("\n", "\r\n"), 1)
+        target_old = old_text.replace("\n", "\r\n")
+        target_new = new_text.replace("\n", "\r\n")
+        pos = src.find(target_old)
+        updated = src.replace(target_old, target_new, 1)
     else:
         return f"PATCH FAILED: old_text not found in {p}. Re-read the exact lines first."
+    changed_line = src[:pos].count("\n") + 1 if pos >= 0 else 1
     bak = _backup_file(p)
     p.write_text(updated, encoding="utf-8")
     diff = "".join(difflib.unified_diff(
@@ -599,7 +956,13 @@ def _tool_patch_file(path_str: str, old_text: str, new_text: str) -> str:
     ))
     if diff:
         print("\n--- Ash Code Diff ---\n" + diff[:2200] + "\n---------------------")
-    return f"Patched {p} successfully" + (f" (backup: {bak.name})" if bak else "")
+    vs_note = ""
+    if _AUTO_OPEN_VSCODE:
+        ok, _ = _open_in_vscode(p, line=changed_line)
+        if ok:
+            vs_note = f" | opened in VS Code at L{changed_line}"
+    return f"Patched {p} at line {changed_line} successfully" + (f" (backup: {bak.name})" if bak else "") + vs_note
+
 
 
 def _tool_run_cmd(cmd: str, cwd_str: str = "") -> str:
@@ -628,29 +991,38 @@ def _tool_run_cmd(cmd: str, cwd_str: str = "") -> str:
 
 
 def _run_code_agent(task: str) -> str:
+    repo_overview = _build_repo_map(_WORKSPACE, max_files=30)
     sys_prompt = (
-        "You are Ash Code, an autonomous Windows 11 coding and terminal agent (superior to Claude Code) "
+        "You are Ash Code v2, an autonomous Windows 11 coding, scaffolding, and VS Code agent "
         f"working for Master. Active workspace: {_WORKSPACE}\n"
         f"Python venv: C:\\Users\\krish\\AppData\\Local\\OpenJarvis\\src\\.venv\\Scripts\\python.exe\n"
+        f"WORKSPACE OVERVIEW:\n{repo_overview[:2200]}\n\n"
         "Respond with ONLY a single valid JSON object (no prose outside JSON) using one of these actions:\n"
-        '1. {"tool":"list_dir","path":"."}\n'
-        '2. {"tool":"read_file","path":"rel/or/abs","start_line":1,"end_line":160}\n'
-        '3. {"tool":"grep_search","pattern":"regex","path":"."}\n'
-        '4. {"tool":"write_file","path":"rel/or/abs","content":"full file text"}\n'
-        '5. {"tool":"patch_file","path":"rel/or/abs","old_text":"exact snippet","new_text":"replacement"}\n'
-        '6. {"tool":"run_cmd","command":"powershell/python/g++/git command","cwd":""}\n'
-        '7. {"tool":"done","summary":"1-3 concise spoken sentences addressing Master with exact results."}\n'
-        "Rules: Shell is Windows PowerShell 5.1 (NEVER use &&; chain commands with ; if ($?) { ... }). Inspect files before editing. After writing or editing code, run a compile/test command with run_cmd "
-        "to verify it works, and fix any errors before calling done. Keep summary short and natural for speech."
+        '1. {"tool":"repo_map","path":"."}\n'
+        '2. {"tool":"list_dir","path":"."}\n'
+        '3. {"tool":"read_file","path":"rel/or/abs","start_line":1,"end_line":160}\n'
+        '4. {"tool":"grep_search","pattern":"regex","path":"."}\n'
+        '5. {"tool":"scaffold_project","template":"cpp|python|web","name":"proj_name","parent":"desktop|documents|."}\n'
+        '6. {"tool":"write_file","path":"rel/or/abs","content":"full file text"}\n'
+        '7. {"tool":"patch_file","path":"rel/or/abs","old_text":"exact snippet","new_text":"replacement"}\n'
+        '8. {"tool":"open_in_vscode","path":"rel/or/abs","line":1}\n'
+        '9. {"tool":"run_cmd","command":"powershell/python/g++/git command","cwd":""}\n'
+        '10. {"tool":"done","summary":"1-3 concise spoken sentences addressing Master with exact results."}\n'
+        "Rules: Shell is Windows PowerShell 5.1 (NEVER use &&; chain commands with ; if ($?) { ... }). "
+        "Use the workspace overview to avoid redundant directory listings. Inspect files before patching. "
+        "write_file and patch_file automatically open the changed line in VS Code. "
+        "After writing or editing code, run a compile/test command with run_cmd to verify it works, "
+        "and fix any errors before calling done. Keep summary short and natural for speech."
     )
     messages: list[dict[str, str]] = [
         {"role": "system", "content": sys_prompt},
         {"role": "user", "content": task},
     ]
 
-    print(f"\n=== Ash Code Agent Started (workspace: {_WORKSPACE}) ===")
-    _hud_emit("thinking", "Ash Code: planning...")
-    for step in range(1, 9):
+    max_steps = 12
+    print(f"\n=== Ash Code v2 Agent Started (workspace: {_WORKSPACE}) ===")
+    _hud_emit("thinking", "Ash Code v2: planning...")
+    for step in range(1, max_steps + 1):
         raw = _call_agent_llm(messages)
         action = _extract_json_obj(raw)
         if not action or "tool" not in action:
@@ -661,22 +1033,36 @@ def _run_code_agent(task: str) -> str:
         tool = str(action.get("tool", "")).strip()
         if tool == "done":
             summary = str(action.get("summary") or "Task completed, Master.").strip()
-            _hud_emit("speaking", "Ash Code: complete")
-            print("=== Ash Code Agent Complete ===\n")
+            _hud_emit("speaking", "Ash Code v2: complete")
+            print("=== Ash Code v2 Agent Complete ===\n")
             return summary
 
-        print(f"[Ash Code Step {step}/8] {tool} -> { {k: (v[:60] + '...' if isinstance(v, str) and len(v) > 60 else v) for k, v in action.items() if k != 'tool'} }")
-        _hud_emit("thinking", f"Ash Code [{step}/8]: {tool} {_short_step_label(tool, action)}")
-        if tool == "list_dir":
+        preview_args = {k: (v[:60] + "..." if isinstance(v, str) and len(v) > 60 else v) for k, v in action.items() if k != "tool"}
+        print(f"[Ash Code Step {step}/{max_steps}] {tool} -> {preview_args}")
+        _hud_emit("thinking", f"Ash Code [{step}/{max_steps}]: {tool} {_short_step_label(tool, action)}")
+
+        if tool == "repo_map":
+            obs = _build_repo_map(_resolve_workspace_path(str(action.get("path", "."))))
+        elif tool == "list_dir":
             obs = _tool_list_dir(str(action.get("path", ".")))
         elif tool == "read_file":
             obs = _tool_read_file(str(action.get("path", "")), action.get("start_line", 1), action.get("end_line", 160))
         elif tool == "grep_search":
             obs = _tool_grep(str(action.get("pattern", "")), str(action.get("path", ".")))
+        elif tool == "scaffold_project":
+            ok, _, msg = _scaffold_project(
+                str(action.get("template", "python")),
+                str(action.get("name", "new_project")),
+                str(action.get("parent", "desktop")),
+            )
+            obs = ("SUCCESS: " if ok else "ERROR: ") + msg
         elif tool == "write_file":
             obs = _tool_write_file(str(action.get("path", "")), str(action.get("content", "")))
         elif tool == "patch_file":
             obs = _tool_patch_file(str(action.get("path", "")), str(action.get("old_text", "")), str(action.get("new_text", "")))
+        elif tool == "open_in_vscode":
+            p = _resolve_workspace_path(str(action.get("path", ".")))
+            _, obs = _open_in_vscode(p, line=int(action.get("line", 1) or 1))
         elif tool == "run_cmd":
             obs = _tool_run_cmd(str(action.get("command", "")), str(action.get("cwd", "")))
         else:
@@ -685,14 +1071,11 @@ def _run_code_agent(task: str) -> str:
         messages.append({"role": "assistant", "content": json.dumps(action)})
         messages.append({"role": "user", "content": f"TOOL OUTPUT:\n{obs}\nContinue or call done."})
 
-    _hud_emit("idle", "Ash Code: step cap reached")
-    print("=== Ash Code Agent Reached Step Cap ===\n")
-    return "Master, I reached the 8-step agent limit. Check the console output for my progress and tell me if you want me to continue."
+    _hud_emit("idle", "Ash Code v2: step cap reached")
+    print("=== Ash Code v2 Agent Reached Step Cap ===\n")
+    return "Master, I reached the 12-step agent limit. Check the console output for my progress and tell me if you want me to continue."
 
 
-# ---------------------------------------------------------------------------
-# Unified Router Entry Point
-# ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # Part C: Git Copilot (Diff Review, Secret Guard, Auto-Commit & Push)
@@ -869,7 +1252,7 @@ def _exec_git_commit_push(payload: dict[str, Any]) -> str:
 
 
 def handle_command(command: str) -> str | None:
-    global _PENDING, _WORKSPACE
+    global _PENDING, _WORKSPACE, _AUTO_OPEN_VSCODE
     low = command.lower().strip(" .!?")
 
     # 1. Resolve pending confirmation first
@@ -979,6 +1362,47 @@ def handle_command(command: str) -> str | None:
         _set_pending("kill_proc", {"name": hits[0]["name"], "pids": [h["pid"] for h in hits]})
         print(f"\n[Ash Ops Preview] Matching processes for '{target}': {hits}")
         return f"Master, I found {len(hits)} {hits[0]['name']} process{'es' if len(hits) != 1 else ''} using {total_mb:.0f} MB RAM. Say or type yes to force-close, or no to cancel."
+
+    # 8b. VS Code Auto-Open Toggle, Direct Open, Repo Map, and Instant Project Scaffolding
+    if re.search(r"\b(?:auto\s+open\s+vs\s*code|vs\s*code\s+auto\s+open)\s+(on|off|enable|disable)\b", low):
+        turn_on = bool(re.search(r"\b(on|enable)\b", low))
+        _AUTO_OPEN_VSCODE = turn_on
+        return f"VS Code auto-open on file edits is now {'enabled' if turn_on else 'disabled'}, Master."
+
+    m_vsc = re.search(
+        r"^(?:open|show|jump\s+to)\s+(.+?)\s+(?:in|with)\s+(?:vs\s*code|vscode|code)(?:\s+(?:at\s+)?line\s+(\d+))?$",
+        command.strip(),
+        re.IGNORECASE,
+    )
+    if m_vsc:
+        target_q = m_vsc.group(1).strip()
+        ln_num = int(m_vsc.group(2)) if m_vsc.group(2) else 1
+        found = _locate_file_for_vscode(target_q)
+        if not found:
+            return f"Master, I could not find {target_q} to open in VS Code."
+        ok, msg = _open_in_vscode(found, line=ln_num)
+        return f"{msg}, Master." if ok else f"Master, {msg}"
+
+    if re.search(r"\b(?:show|print|build|generate)\s+(?:the\s+)?(?:repo|codebase|workspace)\s+map\b|\bmap\s+(?:the\s+)?(?:repo|codebase|workspace)\b", low):
+        rmap = _build_repo_map(_WORKSPACE, max_files=45)
+        print("\n--- Ash Code Repo Map ---\n" + rmap + "\n-------------------------")
+        n_files = max(0, len(rmap.splitlines()) - 1)
+        return f"Master, I mapped {n_files} files and their key symbols in {_WORKSPACE.name}. The full map is printed in your console."
+
+    m_scaf = re.match(
+        r"^(?:scaffold|init|initialize|bootstrap|create\s+(?:a\s+)?new)\s+(c\+\+|cpp|python|py|web|html)\s+project\s+(?:named\s+|called\s+)?([A-Za-z0-9_-]+)(?:\s+(?:on|in)\s+(desktop|documents|[A-Za-z]:\\[^\r\n]+))?\s*$",
+        command.strip(),
+        re.IGNORECASE,
+    )
+    if m_scaf:
+        tpl, pname, hint = m_scaf.group(1), m_scaf.group(2), (m_scaf.group(3) or "desktop")
+        _hud_emit("thinking", f"Ash Code v2: scaffolding {tpl} {pname}...")
+        ok, proj, msg = _scaffold_project(tpl, pname, hint)
+        if ok and proj:
+            _hud_emit("speaking", f"Ash Code v2: scaffolded {proj.name} in VS Code")
+            return f"Done, Master. I created your {tpl.upper()} project {proj.name}, switched your active workspace, and opened it in VS Code."
+        _hud_emit("idle", "Ash Code v2: scaffold failed")
+        return f"Master, {msg}"
 
     # 9. Git Copilot: Status, Diff Review, and Confirmation-Gated Commit & Push
     if low in ("git status", "check git status", "repo status"):
