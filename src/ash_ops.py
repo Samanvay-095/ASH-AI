@@ -839,6 +839,55 @@ def _scaffold_project(template: str, name: str, parent_hint: str = "") -> tuple[
     return True, proj, f"Created {tpl.upper()} project {clean_name} at {proj} ({len(files)} files: {created_list}). Active workspace switched to {proj}."
 
 
+def _run_active_project(tests_only: bool = False) -> str:
+    ws = _WORKSPACE.resolve()
+    venv_py = r"C:\Users\krish\AppData\Local\OpenJarvis\src\.venv\Scripts\python.exe"
+    py_exe = f'"{venv_py}"' if Path(venv_py).exists() else "python"
+
+    _hud_emit("thinking", f"Ash Code v2: running {ws.name}...")
+
+    if tests_only:
+        if (ws / "tests").is_dir():
+            out = _tool_run_cmd(f"{py_exe} -m unittest discover -s tests -v", str(ws))
+            ok = out.startswith("EXIT_CODE=0")
+            _hud_emit("speaking" if ok else "idle", f"Ash Code v2: tests {'passed' if ok else 'failed'}")
+            return f"Master, unit tests for {ws.name} {'passed' if ok else 'failed'}. Full output is in your console."
+        _hud_emit("idle", "Ash Code v2: no tests folder")
+        return f"Master, I did not find a tests folder inside {ws.name}."
+
+    if (ws / "build.ps1").is_file():
+        out = _tool_run_cmd("powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1", str(ws))
+        ok = out.startswith("EXIT_CODE=0")
+        body = [ln.strip() for ln in out.splitlines()[1:] if ln.strip()]
+        snippet = "; ".join(body[:2])[:180] if body else "no console output"
+        _hud_emit("speaking" if ok else "idle", f"Ash Code v2: {ws.name} {'succeeded' if ok else 'build failed'}")
+        return f"Master, built and ran {ws.name} via build.ps1 {'successfully' if ok else 'with errors'}. Output: {snippet}."
+
+    if (ws / "src" / "main.py").is_file():
+        out = _tool_run_cmd(f"{py_exe} -m src.main", str(ws))
+        ok = out.startswith("EXIT_CODE=0")
+        body = [ln.strip() for ln in out.splitlines()[1:] if ln.strip()]
+        snippet = "; ".join(body[:2])[:180] if body else "no console output"
+        _hud_emit("speaking" if ok else "idle", f"Ash Code v2: {ws.name} {'complete' if ok else 'failed'}")
+        return f"Master, ran {ws.name} {'successfully' if ok else 'with errors'}. Output: {snippet}."
+
+    if (ws / "main.py").is_file():
+        out = _tool_run_cmd(f"{py_exe} main.py", str(ws))
+        ok = out.startswith("EXIT_CODE=0")
+        body = [ln.strip() for ln in out.splitlines()[1:] if ln.strip()]
+        snippet = "; ".join(body[:2])[:180] if body else "no console output"
+        _hud_emit("speaking" if ok else "idle", f"Ash Code v2: {ws.name} {'complete' if ok else 'failed'}")
+        return f"Master, ran main.py {'successfully' if ok else 'with errors'}. Output: {snippet}."
+
+    if (ws / "index.html").is_file():
+        os.startfile(str(ws / "index.html"))
+        _hud_emit("speaking", f"Ash Code v2: launched {ws.name}")
+        return f"Opened {ws.name} index.html in your browser, Master."
+
+    _hud_emit("idle", "Ash Code v2: no runnable entrypoint")
+    return f"Master, I could not find a build.ps1, main.py, or index.html inside {ws.name}."
+
+
 def _tool_list_dir(path_str: str = ".") -> str:
     p = _resolve_workspace_path(path_str or ".")
     if not p.exists() or not p.is_dir():
@@ -1403,6 +1452,11 @@ def handle_command(command: str) -> str | None:
             return f"Done, Master. I created your {tpl.upper()} project {proj.name}, switched your active workspace, and opened it in VS Code."
         _hud_emit("idle", "Ash Code v2: scaffold failed")
         return f"Master, {msg}"
+
+    if re.match(r"^(?:auto\s+)?(?:build\s+and\s+)?(?:run|build|execute)\s+(?:this\s+|the\s+|my\s+|current\s+)?(?:project|workspace|app|code)\s*$", low):
+        return _run_active_project(tests_only=False)
+    if re.match(r"^(?:run|execute)\s+(?:the\s+|my\s+)?(?:unit\s+)?tests?\s*$", low):
+        return _run_active_project(tests_only=True)
 
     # 9. Git Copilot: Status, Diff Review, and Confirmation-Gated Commit & Push
     if low in ("git status", "check git status", "repo status"):
