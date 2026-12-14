@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import socket
 import time
 from pathlib import Path
@@ -133,7 +134,8 @@ async def _connect_servers(stack: contextlib.AsyncExitStack, servers: dict[str, 
         transport = str(cfg.get("transport", "stdio")).lower().strip()
         try:
             if transport == "stdio":
-                cmd = str(cfg.get("command", "")).strip()
+                raw_cmd = str(cfg.get("command", "")).strip()
+                cmd = shutil.which(raw_cmd) or raw_cmd
                 args = [str(a) for a in (cfg.get("args") or [])]
                 custom_env = cfg.get("env")
                 merged_env = {**os.environ, **{str(k): str(v) for k, v in custom_env.items()}} if isinstance(custom_env, dict) and custom_env else None
@@ -155,7 +157,7 @@ async def _connect_servers(stack: contextlib.AsyncExitStack, servers: dict[str, 
                 continue
 
             session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
-            await session.initialize()
+            await asyncio.wait_for(session.initialize(), timeout=20.0)
             sessions[name] = session
 
             tools_resp = await session.list_tools()
@@ -247,7 +249,7 @@ async def _async_run_mcp_agent(task: str) -> str:
             {"role": "user", "content": task},
         ]
 
-        max_steps = 6
+        max_steps = 8
         print(f"\n=== Ash MCP Agent Started ({len(sessions)} server(s), {len(catalog)} tool(s)) ===")
         for step in range(1, max_steps + 1):
             raw = await asyncio.to_thread(_call_mcp_llm, messages)
@@ -285,7 +287,7 @@ async def _async_run_mcp_agent(task: str) -> str:
                 messages.append({"role": "user", "content": "Unknown action. Use call_tool or done."})
 
         _hud_emit("idle", "Ash MCP: step cap reached")
-        return "Master, the MCP agent reached its 6-step limit. Check the console output for intermediate tool results."
+        return "Master, the MCP agent reached its 8-step limit. Check the console output for intermediate tool results."
 
 
 def mcp_status() -> str:

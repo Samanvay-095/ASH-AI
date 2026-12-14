@@ -1,42 +1,60 @@
-﻿# ASH AI
+﻿# ASH AI -- Local-First Windows 11 Voice Operator & Autonomous Coding Agent
 
-A privacy-first, low-latency local desktop AI assistant built on top of **OpenJarvis**, **Ollama**, **faster-whisper**, and **Kokoro-82M** on Windows 11 (RTX 4060 8 GB VRAM).
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Platform Windows 11](https://img.shields.io/badge/Platform-Windows%2011-0078D6?logo=windows&logoColor=white)
+![GPU RTX 4060](https://img.shields.io/badge/GPU-RTX%204060%208GB-76B900?logo=nvidia&logoColor=white)
+![MCP v2](https://img.shields.io/badge/MCP-SDK%20v2-00E5FF)
+![Local LLM Ollama](https://img.shields.io/badge/Local%20LLM-Ollama%20Qwen3.5-000000)
 
-## Architecture
+**ASH AI** is a modular, locally hosted Windows 11 desktop AI operator built on top of OpenJarvis. Engineered for low-latency offline voice interaction on an RTX 4060 (8 GB VRAM), ASH combines local speech-to-text, neural TTS, zero-hallucination system intelligence, an autonomous multi-file coding agent, a hybrid SQLite RAG knowledge vault, a live PyQt6 HUD overlay, and a multi-server **Model Context Protocol (MCP v2)** client.
+
+---
+
+## System Architecture
 
 ```mermaid
-flowchart LR
-    A["Voice Wake (Hey Ash / Jarvis) or Enter-to-Type"] --> B["faster-whisper small.en + Silero VAD"]
-    B --> C{"Fast Action Router"}
-    C -->|System / Gmail / Calendar / Spotify / WhatsApp / Vision / Timers| D["Local Python & OS Handlers"]
-    C -->|General Chat| E["Direct Ollama API (qwen3.5:4b, <1s)"]
-    C -->|Multi-step / Tool Agent| F["OpenJarvis Orchestrator (:8000)"]
-    D & E & F --> G["Kokoro-82M TTS (af_bella, Space/Esc interruptible)"]
-```
+flowchart TB
+    Input["Voice Wake Word ('Hey Ash' / 'Jarvis')<br/>faster-whisper (small.en) + Keyboard"] --> Core["ash_wake.py<br/>Intent Router & Lazy Loader"]
+    Core --> Ops["ash_ops.py<br/>Ash Code v2 (12-step ReAct)<br/>Git Copilot & Safe OS Operator"]
+    Core --> Sys["ash_sys.py<br/>Live Disk, RAM, GPU & App Telemetry"]
+    Core --> Vault["ash_vault.py<br/>Hybrid RAG (SQLite FTS5 +<br/>nomic-embed-text) & YouTube Digest"]
+    Core --> MCP["ash_mcp.py<br/>MCP v2 Client (stdio + HTTP)"]
+    Core --> Brain["Hybrid LLM Router<br/>Local qwen3.5:4b <-> OpenRouter"]
+    MCP --> LocalMCP["ash_mcp_local.py<br/>fetch_url | query_sqlite | clipboard"]
+    MCP --> ExtMCP["External MCP Servers<br/>mcp-server-git | Playwright"]
+    Ops -. "UDP 50555" .-> HUD["ash_hud.py<br/>PyQt6 Holodesk Orb & Banner"]
+    Vault -. "UDP 50555" .-> HUD
+    MCP -. "UDP 50555" .-> HUD
+    Core --> Voice["Kokoro-82M TTS (af_bella)"]
 
-## Key Features
-- **Hands-Free + Instant Typing:** Parallel offline startup (~4.8s warm, pre-warmed at Windows login via ash_prewarm.py), faster-whisper (small.en + Silero VAD), 12s follow-up window, and <64ms Enter-to-type mode.
-- **Sub-Second Local Chat:** Direct Ollama chat with qwen3.5:4b (0.81s-1.05s, 100% GPU) + compact personal memory injection.
-- **On-Demand Gmail & Calendar:** Fast itertools.islice inbox/calendar summarization (~6.8s), direct browser email opening, and natural-language Gmail compose drafting.
-- **Local Screen Vision & OCR:** 960x540 JPEG capture analyzed locally via qwen3.5:4b (~2.9s), plus screen-to-clipboard OCR.
-- **Windows & Media Controls:** Battery, disk, RTX 4060 temp/VRAM telemetry, volume/mute/lock, Spotify album-context playback, WhatsApp desktop notification reader & voice-confirmed sender, and spoken timers.
-- **8:00 AM IST Spoken Briefing:** Scheduled daily digest combining Gmail, Google Calendar, and Hacker News via Kokoro TTS.
+---
 
-## Local LLM Benchmarks (RTX 4060 Laptop 8 GB VRAM)
+## Core Engineering Highlights
 
-| Model | Size | GPU Offload | Throughput / Latency | Role |
-|---|---|---|---|---|
-| qwen3.5:4b | 3.4 GB | 100% GPU | 0.81s-1.05s chat, 2.9s vision | Voice chat, vision, memory extraction |
-| rafw007/qwen35-claude-coder:4b | 5.4 GB | 100% GPU | ~69 tok/s (65k ctx) | Local coding via Claude Code |
-| qwen3.5-32k:latest | 7.3 GB | 76% GPU / 24% CPU | Too slow for interactive use | Benchmarked & skipped |
+* **Zero-Hallucination Ground Truth (`ash_sys.py` & `ash_ops.py`):** Hardware metrics (GPU VRAM/utilization, RAM, fixed drives, app folder sizes) and path lookups run deterministic local OS probes before answering.
+* **Autonomous `Ash Code v2` Agent (`ash_ops.py`):** 12-step self-healing ReAct coding loop with symbol-indexed repo mapping (`repo_map`), unified diffs, sequential undo stack, C++/Python/Web scaffolding, project runner, and VS Code jump-to-line (`code --reuse-window --goto`).
+* **Confirmation-Gated Safety & Git Copilot:** Destructive OS actions and `git commit`/`push` require explicit confirmation and scan diffs for secret leaks prior to staging.
+* **Hybrid SQLite Knowledge Vault (`ash_vault.py`):** Combines SQLite **FTS5 BM25** search with local **Ollama `nomic-embed-text`** cosine similarity, indexing PDFs, codebases, Markdown notes, and YouTube lectures with `[MM:SS]` citations.
+* **Plug-and-Play MCP v2 Client (`ash_mcp.py` + `ash_mcp_local.py`):** Connects to multiple `stdio` and Streamable HTTP MCP servers in `mcp_servers.json` (`mcp-server-git`, Playwright Edge automation, and Ash's local SQLite/web/clipboard server).
+* **Focus-Safe PyQt6 Holodesk HUD (`ash_hud.py`):** Non-intrusive desktop orb + top-center `AshAgentBanner` on UDP `50555` for real-time agent progress without stealing focus.
 
-## Key Engineering Fixes (patches/openjarvis_fixes.patch)
-1. **Strict JSON Memory Extraction:** Fixed reasoning-tag contamination in memory/extractor.py (231/231 tests passing in tests/memory/).
-2. **Windows OAuth URL Truncation:** Replaced cmd /c start with os.startfile(url) in core/utils.py so & query parameters are preserved.
-3. **Bounded Gmail Sync:** Replaced full-mailbox list(c.sync()) drain with itertools.islice(c.sync(...), 5), cutting email checks from hanging to 6.8s.
-4. **Spotify Context Playback:** Passed context_uri + offset so next track works cleanly.
+## Measured Performance (RTX 4060 8 GB, Windows 11)
 
-## Setup
-1. Install OpenJarvis (uv sync --extra server --extra voice --extra speech) and Ollama (ollama pull qwen3.5:4b).
-2. Copy config.example.toml to ~/.openjarvis/config.toml and configure your OAuth connectors.
-3. Run python src/ash_wake.py (or add src/ash_prewarm.py to Windows Startup).
+| Operation | Measured Latency | Mode |
+| :--- | :---: | :--- |
+| Desktop Cold Boot (staggered STT -> TTS/LLM) | **~3.9-7.6 s** | Local Offline Cache |
+| Workspace Switch / Folder Locator / VS Code Jump | **0.00-0.06 s** | Deterministic Python |
+| Repo Symbol Map (`show repo map`) | **~0.86 s** | Local AST/Regex Indexer |
+| Fast Local Turn (`qwen3.5:4b`, `think=False`) | **~0.8-2.0 s** | Local Ollama |
+| MCP Multi-Server Discovery (`stdio` JSON-RPC) | **~2.4 s** | MCP SDK v2 |
+
+## Repository Layout
+
+* `src/ash_wake.py` -- Wake-word loop, lazy router, Heavy Brain fallback, Kokoro TTS
+* `src/ash_ops.py` -- `Ash Code v2`, VS Code jump-to-line, project scaffolder/runner, Git Copilot
+* `src/ash_sys.py` -- Live disk distribution, folder sizing, RAM/GPU telemetry
+* `src/ash_vault.py` -- Hybrid SQLite FTS5 + vector RAG & YouTube digester
+* `src/ash_mcp.py` & `src/ash_mcp_local.py` -- Multi-server MCP v2 client & local `MCPServer`
+* `src/ash_hud.py` & `src/ash_prewarm.py` -- PyQt6 Holodesk HUD, UDP `50555` banner, staggered pre-warmer
+
+Built by [Samanvay Singh Thakur](https://github.com/Samanvay-095).

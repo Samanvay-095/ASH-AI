@@ -9,6 +9,30 @@
       ],
       "description": "Built-in Ash MCP tools (web doc fetcher, read-only SQLite inspector, clipboard)"
     },
+    "git-repo": {
+      "enabled": true,
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-git",
+        "--repository",
+        "."
+      ],
+      "description": "Official MCP Git server for repository history, diffs, and branch inspection"
+    },
+    "playwright": {
+      "enabled": false,
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "--browser",
+        "msedge",
+        "--headless"
+      ],
+      "description": "Playwright browser automation (requires Node.js)"
+    },
     "github-example": {
       "enabled": false,
       "transport": "stdio",
@@ -20,14 +44,14 @@
       "env": {
         "GITHUB_PERSONAL_ACCESS_TOKEN": "YOUR_TOKEN_HERE"
       },
-      "description": "Example stdio MCP server (enable after adding token)"
+      "description": "GitHub Issues/PR MCP server (enable after adding token)"
     },
     "remote-http-example": {
       "enabled": false,
       "transport": "streamable_http",
       "url": "http://127.0.0.1:8000/mcp",
       "headers": {},
-      "description": "Example Streamable HTTP MCP server"
+      "description": "Streamable HTTP MCP server template"
     }
   }
 }
