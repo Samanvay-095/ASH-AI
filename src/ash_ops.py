@@ -1562,3 +1562,37 @@ if __name__ == "__main__":
     print(f"Temp preview: {cnt} files, {_fmt_bytes(sz)}")
     moves, counts = _plan_downloads_org()
     print(f"Downloads preview: {len(moves)} loose files -> {counts}")
+
+
+def _hud_pids() -> list[int]:
+    import subprocess
+    ps = "(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*ash_hud.py*' }).ProcessId"
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ps],
+        capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+    )
+    return [int(x) for x in (r.stdout or "").split() if x.isdigit()]
+
+
+def handle_hud_command(command: str) -> str | None:
+    import re, subprocess, sys
+    from pathlib import Path as _P
+    low = command.strip().lower().strip(" .!?")
+    show = bool(re.search(r"\b(?:show|open|start|launch|bring\s+back|restore)\s+(?:the\s+)?(?:hud|orb|overlay)\b", low))
+    hide = bool(re.search(r"\b(?:hide|close|stop|kill|exit)\s+(?:the\s+)?(?:hud|orb|overlay)\b", low))
+    redo = bool(re.search(r"\b(?:restart|reload|reset)\s+(?:the\s+)?(?:hud|orb|overlay)\b", low))
+    if not (show or hide or redo):
+        return None
+    pids = _hud_pids()
+    if hide or redo:
+        for pid in pids:
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, creationflags=0x08000000)
+        if hide:
+            return "Closed the HUD orb, Master." if pids else "Master, the HUD orb is already closed."
+    if show and pids and not redo:
+        return "Master, the HUD orb is already active."
+    hud_py = _P.home() / ".openjarvis" / "ash_hud.py"
+    if not hud_py.exists():
+        return f"Master, I could not find {hud_py}."
+    subprocess.Popen([sys.executable, str(hud_py)], creationflags=0x08000000, close_fds=True)
+    return "Restarted the HUD orb, Master." if redo else "Brought the HUD orb back online, Master."

@@ -1234,6 +1234,14 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print(f"[AshVault error: {exc}]")
 
     try:
+        import ash_ops
+        hud_reply = ash_ops.handle_hud_command(command)
+        if hud_reply:
+            return hud_reply
+    except Exception as exc:
+        print(f"[AshHUD toggle error: {exc}]")
+
+    try:
         import ash_mcp
         mcp_reply = ash_mcp.handle_command(command)
         if mcp_reply:
