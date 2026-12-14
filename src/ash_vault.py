@@ -89,7 +89,7 @@ def _embed_text(text: str) -> bytes | None:
     try:
         r = httpx.post(
             "http://127.0.0.1:11434/api/embed",
-            json={"model": EMBED_MODEL, "input": snippet},
+            json={"model": EMBED_MODEL, "input": snippet, "options": {"num_gpu": 0}},
             timeout=15.0,
         )
         if r.status_code == 200:
@@ -101,7 +101,7 @@ def _embed_text(text: str) -> bytes | None:
     try:
         r = httpx.post(
             "http://127.0.0.1:11434/api/embeddings",
-            json={"model": EMBED_MODEL, "prompt": snippet},
+            json={"model": EMBED_MODEL, "prompt": snippet, "options": {"num_gpu": 0}},
             timeout=15.0,
         )
         if r.status_code == 200:
@@ -176,7 +176,7 @@ def _embed_batch(texts: list[str], batch_size: int = 16) -> list[bytes | None]:
         try:
             r = httpx.post(
                 "http://127.0.0.1:11434/api/embed",
-                json={"model": EMBED_MODEL, "input": batch},
+                json={"model": EMBED_MODEL, "input": batch, "options": {"num_gpu": 0}},
                 timeout=30.0,
             )
             if r.status_code == 200:
@@ -408,6 +408,12 @@ def _call_vault_llm(system_prompt: str, user_prompt: str, max_tokens: int = 900)
     import httpx
 
     api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        try:
+            import ash_policy as _ap
+            api_key = (_ap.get_secret("openrouter_api_key") or "").strip()
+        except Exception:
+            pass
     models = ["openrouter/free"]
     if OPENROUTER_CONFIG.exists():
         try:

@@ -461,6 +461,12 @@ def _undo_last_agent_edit() -> str:
 
 def _load_or_cfg() -> tuple[str, list[str]]:
     key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        try:
+            import ash_policy as _ap
+            key = (_ap.get_secret("openrouter_api_key") or "").strip()
+        except Exception:
+            pass
     models = ["openrouter/free"]
     if OPENROUTER_CONFIG.exists():
         try:
@@ -944,8 +950,38 @@ def _tool_list_dir(path_str: str = ".") -> str:
     return f"DIR {p}:\n" + "\n".join(rows[:80])
 
 
+_ACTIVE_POLICY_CTX: Any = None
+
+
+def _get_policy_ctx(reset: bool = False):
+    global _ACTIVE_POLICY_CTX
+    import time as _t
+    import ash_policy as _ap
+    roots = tuple(dict.fromkeys([_ap.REPO_ROOT, _ap.VAULT_DIR, _WORKSPACE]))
+    if reset or _ACTIVE_POLICY_CTX is None:
+        _ACTIVE_POLICY_CTX = _ap.PolicyContext(turn_id=f"ops-{int(_t.time())}", allowed_roots=roots)
+    else:
+        _ACTIVE_POLICY_CTX.allowed_roots = roots
+    return _ACTIVE_POLICY_CTX
+
+
+def _enforce_policy(tool: str, args: dict[str, Any]) -> tuple[bool, str, Any]:
+    import ash_policy as _ap
+    ctx = _get_policy_ctx()
+    dec = _ap.authorize(tool, args, ctx)
+    if dec.action == "DENY":
+        return False, f"POLICY DENIED ({tool}): {dec.reason}", ctx
+    if dec.action == "CONFIRM":
+        if not _ap.prompt_confirm(dec):
+            return False, f"POLICY BLOCKED ({tool}): confirmation required ({dec.preview})", ctx
+    return True, "", ctx
+
+
 def _tool_read_file(path_str: str, start_line: int = 1, end_line: int = 160) -> str:
     p = _resolve_workspace_path(path_str)
+    ok_pol, pol_msg, _ = _enforce_policy("read_file", {"path": str(p)})
+    if not ok_pol:
+        return pol_msg
     if not p.exists() or not p.is_file():
         return f"File not found: {p}"
     try:
@@ -986,12 +1022,18 @@ def _tool_grep(pattern: str, path_str: str = ".") -> str:
 
 def _tool_write_file(path_str: str, content: str) -> str:
     p = _resolve_workspace_path(path_str)
+    ok_pol, pol_msg, pol_ctx = _enforce_policy("write_file", {"path": str(p)})
+    if not ok_pol:
+        return pol_msg
     if not _is_writable_path(p):
         return f"BLOCKED: {p} is outside safe workspace roots."
     old = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
     bak = _backup_file(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content, encoding="utf-8")
+    if getattr(pol_ctx, "tainted", False):
+        import ash_policy as _ap
+        _ap.mark_file_tainted(p, source=getattr(pol_ctx, "taint_source", "") or "tainted_write", db_path=pol_ctx.audit_db)
     old_lines = old.splitlines()
     new_lines = content.splitlines()
     first_diff = 1
@@ -1018,6 +1060,9 @@ def _tool_write_file(path_str: str, content: str) -> str:
 
 def _tool_patch_file(path_str: str, old_text: str, new_text: str) -> str:
     p = _resolve_workspace_path(path_str)
+    ok_pol, pol_msg, pol_ctx = _enforce_policy("patch_file", {"path": str(p)})
+    if not ok_pol:
+        return pol_msg
     if not _is_writable_path(p):
         return f"BLOCKED: {p} is outside safe workspace roots."
     if not p.exists():
@@ -1038,6 +1083,9 @@ def _tool_patch_file(path_str: str, old_text: str, new_text: str) -> str:
     changed_line = src[:pos].count("\n") + 1 if pos >= 0 else 1
     bak = _backup_file(p)
     p.write_text(updated, encoding="utf-8")
+    if getattr(pol_ctx, "tainted", False):
+        import ash_policy as _ap
+        _ap.mark_file_tainted(p, source=getattr(pol_ctx, "taint_source", "") or "tainted_patch", db_path=pol_ctx.audit_db)
     diff = "".join(difflib.unified_diff(
         src.splitlines(keepends=True), updated.splitlines(keepends=True),
         fromfile=f"a/{p.name}", tofile=f"b/{p.name}", n=2,
@@ -1056,11 +1104,14 @@ def _tool_patch_file(path_str: str, old_text: str, new_text: str) -> str:
 def _tool_run_cmd(cmd: str, cwd_str: str = "") -> str:
     if not cmd.strip():
         return "Empty command."
-    if _DANGEROUS_CMD_RE.search(cmd):
-        return f"BLOCKED: dangerous command rejected: {cmd}"
     cwd = _resolve_workspace_path(cwd_str) if cwd_str else _WORKSPACE
     if not cwd.exists():
         cwd = _WORKSPACE
+    ok_pol, pol_msg, _ = _enforce_policy("run_cmd", {"cmd": cmd, "cwd": str(cwd)})
+    if not ok_pol:
+        return pol_msg
+    if _DANGEROUS_CMD_RE.search(cmd):
+        return f"BLOCKED: dangerous command rejected: {cmd}"
     print(f"[Ash Code $] ({cwd}) {cmd}")
     try:
         res = subprocess.run(
@@ -1079,6 +1130,7 @@ def _tool_run_cmd(cmd: str, cwd_str: str = "") -> str:
 
 
 def _run_code_agent(task: str) -> str:
+    _get_policy_ctx(reset=True)
     repo_overview = _build_repo_map(_WORKSPACE, max_files=30)
     sys_prompt = (
         "You are Ash Code v2, an autonomous Windows 11 coding, scaffolding, and VS Code agent "

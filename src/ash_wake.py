@@ -1095,6 +1095,12 @@ CODE_REQ_RE = re.compile(
 
 def _load_openrouter_cfg() -> tuple[str, list[str]]:
     key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        try:
+            import ash_policy as _ap
+            key = (_ap.get_secret("openrouter_api_key") or "").strip()
+        except Exception:
+            pass
     models = ["openrouter/free"]
     if OPENROUTER_CONFIG.exists():
         try:
@@ -1216,6 +1222,23 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         )
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"].strip()
+
+    try:
+        import ash_policy as _ap
+        _low_cmd = command.strip().lower().strip(" .!?")
+        if re.search(r"\b(?:clear|reset|disable|unlock)\s+panic(?:\s+stop)?\b", _low_cmd):
+            _ap.clear_panic_stop()
+            return "Panic stop cleared, Master. Tool policy is back to normal."
+        if re.search(r"\b(?:panic\s+stop|emergency\s+stop|halt\s+all\s+tools)\b", _low_cmd):
+            _ap.trigger_panic_stop("user-command")
+            return "Panic stop engaged, Master. All tool execution is halted until you say clear panic stop."
+        if re.search(r"\b(?:ash\s+doctor|run\s+doctor|system\s+doctor|health\s+check)\b", _low_cmd):
+            ok_doc, _ = _ap.run_doctor(verbose=True)
+            return "Ash Doctor finished: all checks GREEN, Master." if ok_doc else "Ash Doctor reported issues, Master. Check the console."
+        if _ap.is_panic_stopped():
+            return "Master, PANIC STOP is active so tools are halted. Say clear panic stop to resume."
+    except Exception as exc:
+        print(f"[AshPolicy hook error: {exc}]")
 
     try:
         import ash_ops
