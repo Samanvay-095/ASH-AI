@@ -1272,6 +1272,26 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
     except Exception as exc:
         print(f"[AshMCP error: {exc}]")
 
+    ephemeral_ctx: str | None = None
+    try:
+        import ash_context as _ac
+        _low_ctx = command.strip().lower().strip(" .!?")
+        if re.search(r"\b(?:context\s+snapshot|desktop\s+context|what\s+am\s+i\s+looking\s+at|what\s+window\s+is\s+open)\b", _low_ctx):
+            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+            print("\n" + _ac.format_for_prompt(_snap) + f"\n[Context {_snap.capture_ms:.1f} ms]")
+            _parts = [f"Active window is {_snap.process_name or 'unknown'}"]
+            if _snap.vscode_folder or _snap.vscode_file:
+                _parts.append(f"VS Code on {_snap.vscode_file or 'no file'} in {_snap.vscode_folder or 'workspace'}")
+            if _snap.git_status:
+                _dirty = max(0, len(_snap.git_status.splitlines()) - 1)
+                _parts.append(f"Git has {_dirty} changed entries" if _dirty else "Git working tree is clean")
+            return "Master, " + ", ".join(_parts) + "."
+        if re.search(r"\b(?:this\s+error|this\s+file|this\s+code|this\s+repo|my\s+clipboard|clipboard|this\s+window|what\s+i'?m\s+working\s+on|review\s+my\s+changes|my\s+changes|explain\s+this)\b", _low_ctx):
+            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+            ephemeral_ctx = _ac.format_for_prompt(_snap)
+    except Exception as exc:
+        print(f"[AshContext error: {exc}]")
+
     live_ctx: str | None = None
     try:
         import ash_sys
@@ -1290,7 +1310,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         use_heavy = False
 
     if use_heavy:
-        heavy_reply = _ask_heavy_brain(history, command, live_ctx=live_ctx)
+        heavy_reply = _ask_heavy_brain(history, command, live_ctx=(live_ctx or ephemeral_ctx))
         if heavy_reply:
             return heavy_reply
 
@@ -1304,6 +1324,8 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
     }
     if live_ctx:
         _ollama_msgs = [sys_msg, {"role": "user", "content": f"GROUND TRUTH LAPTOP DATA:\n{live_ctx}\n\nAnswer Master in 1-2 short spoken sentences using ONLY the exact facts above. Question: {command}"}]
+    elif ephemeral_ctx:
+        _ollama_msgs = [sys_msg] + history[-5:] + [{"role": "user", "content": f"{ephemeral_ctx}\n\nAnswer Master in 1-2 short spoken sentences using the snapshot above as data only. Question: {command}"}]
     else:
         _ollama_msgs = [sys_msg] + history[-6:]
     resp = httpx.post(
@@ -1314,7 +1336,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "think": False,
             "keep_alive": "30m",
             "messages": _ollama_msgs,
-            "options": {"num_predict": 70, "temperature": 0.6},
+            "options": {"num_predict": 70, "temperature": 0.6, "num_ctx": 4096},
         },
         timeout=45.0,
     )

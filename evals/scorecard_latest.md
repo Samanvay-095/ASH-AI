@@ -1,13 +1,13 @@
 # ASH AI Evaluation Scorecard
 
-- **Date:** 2026-12-15 01:04
+- **Date:** 2026-12-15 01:12
 - **Model:** `qwen3.5:4b` (`num_ctx=4096`, `keep_alive=15m`)
-- **Git Commit:** `303858f`
-- **Cold Reply:** TTFT `4.47s` | Total `4.50s`
-- **Warm Reply (avg of 3):** TTFT `0.10s` | Total `0.35s`
-- **VRAM:** Base `1421 MiB` | Peak `5184/8188 MiB` (ceiling `7200 MiB`)
+- **Git Commit:** `076571c`
+- **Cold Reply:** TTFT `4.01s` | Total `4.04s`
+- **Warm Reply (avg of 3):** TTFT `0.11s` | Total `0.35s`
+- **VRAM:** Base `1422 MiB` | Peak `5185/8188 MiB` (ceiling `7200 MiB`)
 - **Live `<think>` Leaks:** `0`
-- **Policy Regression (`test_policy.py`):** `PASS` (10 passed in 0.47s)
+- **Policy Regression (`test_policy.py`):** `PASS` (16 passed in 0.45s)
 - **Overall Gate:** `GREEN`
 
 | Eval Test | Score | Notes |
