@@ -242,7 +242,7 @@ async def _async_run_mcp_agent(task: str) -> str:
             '1. {"action":"call_tool","server":"server_name","tool":"tool_name","arguments":{...}}\n'
             '2. {"action":"done","summary":"Concise spoken answer for Master (2-4 sentences) grounded in tool output."}\n'
             "Rules: Always inspect real data via MCP tools before answering. Never invent tool outputs. "
-            "If querying the vault SQLite database and unsure of schema, first run PRAGMA table_info or SELECT name FROM sqlite_master WHERE type='table'."
+            "If querying the vault SQLite database and unsure of schema, first run PRAGMA table_info or SELECT name FROM sqlite_master WHERE type='table'. For Playwright checks, use browser_evaluate with a short JS arrow function to read headings, text, and SVG/error state in 1 step instead of full browser_snapshot dumps."
         )
         messages: list[dict[str, str]] = [
             {"role": "system", "content": sys_prompt},
@@ -286,8 +286,13 @@ async def _async_run_mcp_agent(task: str) -> str:
             else:
                 messages.append({"role": "user", "content": "Unknown action. Use call_tool or done."})
 
-        _hud_emit("idle", "Ash MCP: step cap reached")
-        return "Master, the MCP agent reached its 8-step limit. Check the console output for intermediate tool results."
+        messages.append({"role": "user", "content": 'Step limit reached. Return ONLY {"action":"done","summary":"..."} summarizing what you confirmed from the tool outputs so far.'})
+        raw = await asyncio.to_thread(_call_mcp_llm, messages)
+        act = _extract_json_obj(raw)
+        summary = str((act or {}).get("summary") or raw or "MCP step limit reached.").strip()
+        print(f"\n=== Ash MCP Answer (Final Wrap-up) ===\n{summary}\n======================================\n")
+        _hud_emit("speaking", "Ash MCP: complete")
+        return summary
 
 
 def mcp_status() -> str:
