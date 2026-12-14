@@ -553,6 +553,45 @@ def _find_vscode_cmd() -> str | None:
     return None
 
 
+def _locate_folder_path(raw_query: str) -> Path | None:
+    q = re.sub(r"[^a-z0-9_ .-]", " ", raw_query.lower()).strip()
+    q_norm = re.sub(r"[\s_-]+", "", q)
+    known = {
+        "ashai": Path.home() / "ASH-AI",
+        "ash": Path.home() / "ASH-AI",
+        "openjarvis": Path.home() / ".openjarvis",
+        "ashvault": Path.home() / "Documents" / "Ash_Vault",
+        "vault": Path.home() / "Documents" / "Ash_Vault",
+        "downloads": Path.home() / "Downloads",
+        "documents": Path.home() / "Documents",
+        "desktop": Path.home() / "Desktop",
+    }
+    if q_norm in known and known[q_norm].exists():
+        return known[q_norm].resolve()
+
+    search_roots = [
+        Path.home(),
+        Path.home() / "Desktop",
+        Path.home() / "OneDrive" / "Desktop",
+        Path.home() / "Documents",
+        Path.home() / "Downloads",
+    ]
+    skip = {"appdata", ".venv", ".git", "node_modules", "__pycache__"}
+    for root in search_roots:
+        if not root.exists():
+            continue
+        try:
+            for e in os.scandir(root):
+                if not e.is_dir(follow_symlinks=False) or e.name.lower() in skip:
+                    continue
+                e_norm = re.sub(r"[\s_-]+", "", e.name.lower())
+                if e_norm == q_norm or (len(q_norm) >= 3 and q_norm in e_norm):
+                    return Path(e.path).resolve()
+        except OSError:
+            continue
+    return None
+
+
 def _open_in_vscode(target: Path, line: int = 1, col: int = 1, new_window: bool = False) -> tuple[bool, str]:
     cmd = _find_vscode_cmd()
     if not cmd:
@@ -1457,6 +1496,34 @@ def handle_command(command: str) -> str | None:
         return _run_active_project(tests_only=False)
     if re.match(r"^(?:run|execute)\s+(?:the\s+|my\s+)?(?:unit\s+)?tests?\s*$", low):
         return _run_active_project(tests_only=True)
+
+    # 8c. Zero-Hallucination Folder Location / PowerShell cd Helper
+    if (
+        not low.startswith("ash code")
+        and re.search(r"\b(?:location|where\s+is|search\s+(?:my\s+)?folder|find\s+(?:my\s+)?folder|powershell|cd\s+to|direct\w*\s+(?:it|me|powershell))\b", low)
+        and re.search(r"\b(?:folder|directory|path|location|powershell|ash\s*[-_ ]?ai|ash\s*[-_ ]?vault)\b", low)
+    ):
+        cand_name = ""
+        m_named = re.search(r"\bfolder\s+(?:named|called)\s+([a-z0-9_ .-]{2,35}?)(?:\s+in\s+|\s+and\s+|$)", low)
+        m_of = re.search(r"\b(?:location|path)\s+(?:of|og|for)\s+(?:the\s+|my\s+)?([a-z0-9_ .-]{2,35}?)(?:\s+folder|\s+directory|\s+through|\s+in\s+|$)", low)
+        m_to = re.search(r"\b(?:direct\w*\s+(?:it|me|powershell)\s+to|where\s+is|find)\s+(?:the\s+|my\s+)?([a-z0-9_ .-]{2,35}?)(?:\s+folder|\s+directory|\s+in\s+|$)", low)
+        if m_named:
+            cand_name = m_named.group(1)
+        elif m_of:
+            cand_name = m_of.group(1)
+        elif m_to:
+            cand_name = m_to.group(1)
+        elif re.search(r"\bash[\s_-]*vault\b", low):
+            cand_name = "ash_vault"
+        elif re.search(r"\bash[\s_-]*ai\b|\bash\s+folder\b", low):
+            cand_name = "ash-ai"
+        cand_name = re.sub(r"\b(?:folder|directory|path|location|powershell|the|my)\b", "", cand_name).strip()
+        if cand_name:
+            found_dir = _locate_folder_path(cand_name)
+            if found_dir:
+                cd_cmd = f'cd "{found_dir}"'
+                print(f"\n[Ash Folder Path] {found_dir}\nPowerShell: {cd_cmd}")
+                return f"Master, {found_dir.name} is located at {found_dir}. Paste {cd_cmd} into PowerShell to jump straight there."
 
     # 9. Git Copilot: Status, Diff Review, and Confirmation-Gated Commit & Push
     if low in ("git status", "check git status", "repo status"):

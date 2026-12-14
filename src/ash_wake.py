@@ -1,4 +1,4 @@
-﻿"""Hands-free 'Hey Ash' wake-word listener with follow-up mode, apps, weather, and Spotify playback."""
+"""Hands-free 'Hey Ash' wake-word listener with follow-up mode, apps, weather, and Spotify playback."""
 
 from __future__ import annotations
 import time as _boot_time
@@ -1224,6 +1224,14 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return ops_reply
     except Exception as exc:
         print(f"[AshOps error: {exc}]")
+
+    try:
+        import ash_vault
+        vault_reply = ash_vault.handle_command(command)
+        if vault_reply:
+            return vault_reply
+    except Exception as exc:
+        print(f"[AshVault error: {exc}]")
 
     live_ctx: str | None = None
     try:
