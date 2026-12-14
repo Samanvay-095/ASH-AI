@@ -1566,12 +1566,12 @@ if __name__ == "__main__":
 
 def _hud_pids() -> list[int]:
     import subprocess
-    ps = "(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*ash_hud.py*' }).ProcessId"
+    ps = "(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like '*ash_hud.py*' }).ProcessId"
     r = subprocess.run(
         ["powershell", "-NoProfile", "-Command", ps],
         capture_output=True, text=True, timeout=6, creationflags=0x08000000,
     )
-    return [int(x) for x in (r.stdout or "").split() if x.isdigit()]
+    import os; return [int(x) for x in (r.stdout or "").split() if x.isdigit() and int(x) != os.getpid()]
 
 
 def handle_hud_command(command: str) -> str | None:
@@ -1594,5 +1594,5 @@ def handle_hud_command(command: str) -> str | None:
     hud_py = _P.home() / ".openjarvis" / "ash_hud.py"
     if not hud_py.exists():
         return f"Master, I could not find {hud_py}."
-    subprocess.Popen([sys.executable, str(hud_py)], creationflags=0x08000000, close_fds=True)
+    subprocess.Popen([sys.executable, str(hud_py)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000, close_fds=True)
     return "Restarted the HUD orb, Master." if redo else "Brought the HUD orb back online, Master."
