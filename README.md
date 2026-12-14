@@ -1,4 +1,4 @@
-﻿# ASH AI -- Local-First Windows 11 Voice Operator & Autonomous Coding Agent
+# ASH AI -- Local-First Windows 11 Voice Operator & Autonomous Coding Agent
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Platform Windows 11](https://img.shields.io/badge/Platform-Windows%2011-0078D6?logo=windows&logoColor=white)
@@ -14,18 +14,19 @@
 
 ```mermaid
 flowchart TB
-    Input["Voice Wake Word ('Hey Ash' / 'Jarvis')<br/>faster-whisper (small.en) + Keyboard"] --> Core["ash_wake.py<br/>Intent Router & Lazy Loader"]
-    Core --> Ops["ash_ops.py<br/>Ash Code v2 (12-step ReAct)<br/>Git Copilot & Safe OS Operator"]
-    Core --> Sys["ash_sys.py<br/>Live Disk, RAM, GPU & App Telemetry"]
-    Core --> Vault["ash_vault.py<br/>Hybrid RAG (SQLite FTS5 +<br/>nomic-embed-text) & YouTube Digest"]
-    Core --> MCP["ash_mcp.py<br/>MCP v2 Client (stdio + HTTP)"]
-    Core --> Brain["Hybrid LLM Router<br/>Local qwen3.5:4b <-> OpenRouter"]
-    MCP --> LocalMCP["ash_mcp_local.py<br/>fetch_url | query_sqlite | clipboard"]
-    MCP --> ExtMCP["External MCP Servers<br/>mcp-server-git | Playwright"]
-    Ops -. "UDP 50555" .-> HUD["ash_hud.py<br/>PyQt6 Holodesk Orb & Banner"]
-    Vault -. "UDP 50555" .-> HUD
-    MCP -. "UDP 50555" .-> HUD
-    Core --> Voice["Kokoro-82M TTS (af_bella)"]
+    Input["Voice Wake Word and Keyboard<br/>faster-whisper small.en"] --> Core["ash_wake.py<br/>Intent Router and Lazy Loader"]
+    Core --> Ops["ash_ops.py<br/>Ash Code v2, Git Copilot, OS Operator"]
+    Core --> Sys["ash_sys.py<br/>Disk, RAM, GPU, App Telemetry"]
+    Core --> Vault["ash_vault.py<br/>SQLite FTS5 + nomic-embed-text RAG"]
+    Core --> MCP["ash_mcp.py<br/>MCP v2 Client - stdio and HTTP"]
+    Core --> Brain["Hybrid LLM Router<br/>Ollama qwen3.5:4b and OpenRouter"]
+    MCP --> LocalMCP["ash_mcp_local.py<br/>fetch_url, query_sqlite, clipboard"]
+    MCP --> ExtMCP["External MCP Servers<br/>mcp-server-git and Playwright"]
+    Ops -.->|UDP 50555| HUD["ash_hud.py<br/>PyQt6 Holodesk Orb and Banner"]
+    Vault -.->|UDP 50555| HUD
+    MCP -.->|UDP 50555| HUD
+    Core --> Voice["Kokoro-82M Neural TTS - af_bella"]
+```
 
 ---
 
