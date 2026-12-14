@@ -1233,6 +1233,14 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
     except Exception as exc:
         print(f"[AshVault error: {exc}]")
 
+    try:
+        import ash_mcp
+        mcp_reply = ash_mcp.handle_command(command)
+        if mcp_reply:
+            return mcp_reply
+    except Exception as exc:
+        print(f"[AshMCP error: {exc}]")
+
     live_ctx: str | None = None
     try:
         import ash_sys

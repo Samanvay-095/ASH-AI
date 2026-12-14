@@ -1,0 +1,33 @@
+{
+  "servers": {
+    "ash-local": {
+      "enabled": true,
+      "transport": "stdio",
+      "command": "python",
+      "args": [
+        "src/ash_mcp_local.py"
+      ],
+      "description": "Built-in Ash MCP tools (web doc fetcher, read-only SQLite inspector, clipboard)"
+    },
+    "github-example": {
+      "enabled": false,
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "YOUR_TOKEN_HERE"
+      },
+      "description": "Example stdio MCP server (enable after adding token)"
+    },
+    "remote-http-example": {
+      "enabled": false,
+      "transport": "streamable_http",
+      "url": "http://127.0.0.1:8000/mcp",
+      "headers": {},
+      "description": "Example Streamable HTTP MCP server"
+    }
+  }
+}
