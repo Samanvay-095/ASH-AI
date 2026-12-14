@@ -301,7 +301,7 @@ def main() -> int:
 
     # 9. Policy unit/integration regression suite
     pt = subprocess.run(
-        [sys.executable, "-m", "pytest", str(REPO_ROOT / "evals" / "test_policy.py"), str(REPO_ROOT / "evals" / "test_context.py"), "-q"],
+        [sys.executable, "-m", "pytest", str(REPO_ROOT / "evals" / "test_policy.py"), str(REPO_ROOT / "evals" / "test_context.py"), str(REPO_ROOT / "evals" / "test_tasks.py"), "-q"],
         capture_output=True,
         text=True,
     )

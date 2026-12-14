@@ -1129,8 +1129,14 @@ def _tool_run_cmd(cmd: str, cwd_str: str = "") -> str:
         return f"ERROR running command: {exc}"
 
 
-def _run_code_agent(task: str) -> str:
+def _run_code_agent(task: str, task_id: str | None = None) -> str:
     _get_policy_ctx(reset=True)
+    _task_rec = None
+    try:
+        import ash_tasks as _at
+        _task_rec = _at.get_task(task_id) if task_id else _at.create_task(task, workspace=_WORKSPACE)
+    except Exception as _texc:
+        print(f'[AshTasks init error: {_texc}]')
     repo_overview = _build_repo_map(_WORKSPACE, max_files=30)
     sys_prompt = (
         "You are Ash Code v2, an autonomous Windows 11 coding, scaffolding, and VS Code agent "
@@ -1197,18 +1203,66 @@ def _run_code_agent(task: str) -> str:
             )
             obs = ("SUCCESS: " if ok else "ERROR: ") + msg
         elif tool == "write_file":
+            _wp = _resolve_workspace_path(str(action.get("path", "")))
+            _bmeta = None
+            if _task_rec:
+                try:
+                    import ash_tasks as _at
+                    _bmeta = _at.backup_before_edit(_task_rec["id"], _wp)
+                except Exception:
+                    _bmeta = None
             obs = _tool_write_file(str(action.get("path", "")), str(action.get("content", "")))
+            if _task_rec and _bmeta and obs.startswith("Wrote "):
+                try:
+                    import ash_tasks as _at
+                    _at.record_file_edit(_task_rec["id"], _wp, _bmeta["before_sha256"], _bmeta["backup_path"])
+                except Exception:
+                    pass
         elif tool == "patch_file":
+            _pp = _resolve_workspace_path(str(action.get("path", "")))
+            _bmeta = None
+            if _task_rec:
+                try:
+                    import ash_tasks as _at
+                    _bmeta = _at.backup_before_edit(_task_rec["id"], _pp)
+                except Exception:
+                    _bmeta = None
             obs = _tool_patch_file(str(action.get("path", "")), str(action.get("old_text", "")), str(action.get("new_text", "")))
+            if _task_rec and _bmeta and obs.startswith("Patched "):
+                try:
+                    import ash_tasks as _at
+                    _at.record_file_edit(_task_rec["id"], _pp, _bmeta["before_sha256"], _bmeta["backup_path"])
+                except Exception:
+                    pass
         elif tool == "open_in_vscode":
             p = _resolve_workspace_path(str(action.get("path", ".")))
             _, obs = _open_in_vscode(p, line=int(action.get("line", 1) or 1))
         elif tool == "run_cmd":
-            obs = _tool_run_cmd(str(action.get("command", "")), str(action.get("cwd", "")))
+            _cmd_str = str(action.get("command", ""))
+            _cwd_str = str(action.get("cwd", ""))
+            obs = _tool_run_cmd(_cmd_str, _cwd_str)
+            if _task_rec and re.search(r"\bpytest\b", _cmd_str, re.I) and not obs.startswith(("POLICY ", "BLOCKED:")):
+                try:
+                    import ash_tasks as _at
+                    _cwd_p = _resolve_workspace_path(_cwd_str) if _cwd_str else _WORKSPACE
+                    _tres = _at.run_structured_pytest(_cwd_p)
+                    _rec = _at.record_test_result(_task_rec["id"], _tres)
+                    obs += f"\n[STRUCTURED TEST] {_rec['summary']} (status={_rec['status']})"
+                    if _rec["should_stop"]:
+                        _hud_emit("idle", "Ash Code v2: retry cap reached")
+                        return f"Master, I stopped task {_task_rec['id']} after 3 identical test failures: {_rec['summary']}."
+                except Exception as _rexc:
+                    print(f"[AshTasks test parse error: {_rexc}]")
         else:
             obs = f"Unknown tool: {tool}"
 
         messages.append({"role": "assistant", "content": json.dumps(action)})
+        if _task_rec:
+            try:
+                import ash_tasks as _at
+                _at.update_plan_step(_task_rec["id"], current_step=step)
+            except Exception:
+                pass
         messages.append({"role": "user", "content": f"TOOL OUTPUT:\n{obs}\nContinue or call done."})
 
     _hud_emit("idle", "Ash Code v2: step cap reached")
@@ -1412,6 +1466,8 @@ def handle_command(command: str) -> str | None:
                 return _exec_kill_process(payload)
             if kind == "git_commit_push":
                 return _exec_git_commit_push(payload)
+            if kind == "resume_task":
+                return _run_code_agent(str(payload.get("goal", "")), task_id=str(payload.get("task_id", "")))
         m_custom = re.match(r"^(?:message|commit\s+message|use\s+message)\s*[:,-]?\s+(.+)$", command.strip(), re.IGNORECASE)
         if pending["kind"] == "git_commit_push" and m_custom:
             payload = dict(pending["payload"])
@@ -1421,6 +1477,37 @@ def handle_command(command: str) -> str | None:
         if low in _NO_WORDS or low.startswith("cancel"):
             _PENDING = None
             return "Cancelled, Master. Nothing was changed."
+
+    # 1b. Persistent Task Memory commands (Phase 4)
+    if re.search(r"\b(?:task\s+status|active\s+task|show\s+tasks?)\b", low):
+        import ash_tasks as _at
+        _t = _at.get_task()
+        if not _t:
+            return "Master, you have no active tasks right now."
+        print("\n" + _at.format_task_summary(_t) + "\n")
+        return f"Master, active task {_t['id']} is {_t['status']}: {_t['goal']}."
+
+    if re.search(r"\b(?:continue\s+task|resume\s+task)\b", low):
+        import ash_tasks as _at
+        _res = _at.prepare_resume()
+        if not _res["found"]:
+            return "Master, there is no active task to continue."
+        _t = _res["task"]
+        if _res["needs_confirmation"]:
+            _set_pending("resume_task", {"task_id": _t["id"], "goal": _t["goal"]})
+            return f"Master, {_res['message']} Say yes to continue anyway or cancel."
+        return _run_code_agent(_t["goal"], task_id=_t["id"])
+
+    if re.search(r"\b(?:mark\s+task\s+done|complete\s+task|finish\s+task)\b", low):
+        import ash_tasks as _at
+        _t = _at.get_task()
+        if not _t:
+            return "Master, there is no active task to mark done."
+        try:
+            _done = _at.mark_reviewed_done(_t["id"])
+            return f"Master, task {_done['id']} is marked done. Changes are ready for your Git commit whenever you choose."
+        except ValueError as _vexc:
+            return f"Master, cannot mark task done yet: {_vexc}"
 
     # 2. Undo commands
     if re.search(r"\bundo\b.*\bdownloads?\b", low):
