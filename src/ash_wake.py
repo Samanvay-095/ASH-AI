@@ -1444,6 +1444,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Battery & Env   : 'battery status' | 'check env <VAR>' | 'show path'\n"
             "  GPU & Ping      : 'gpu status' | 'gpu temp' | 'vram usage' | 'ping <host>'\n"
             "  HTTP & Theme    : 'check url <url>' | 'is <host> up' | 'dark mode' | 'light mode'\n"
+            "  Wi-Fi & Size    : 'wifi password' | 'downloads size' | 'desktop size' | 'ash repo size'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1603,6 +1604,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Current Wi-Fi Password Reveal ("wifi password", "show wifi password")
+    if re.search(r"\b(?:show\s+)?(?:my\s+)?wi-?fi\s+password\b", _low_nl):
+        _ri = subprocess.run(
+            ["netsh", "wlan", "show", "interfaces"],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        _m_ssid = re.search(r"^\s*SSID\s*:\s*(.+)$", _ri.stdout or "", re.M)
+        if not _m_ssid:
+            return "Master, you don't appear to be connected to a Wi-Fi network right now."
+        _ssid = _m_ssid.group(1).strip()
+        _rp = subprocess.run(
+            ["netsh", "wlan", "show", "profile", f"name={_ssid}", "key=clear"],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        _m_key = re.search(r"Key\s+Content\s*:\s*(.+)$", _rp.stdout or "", re.M)
+        if _m_key:
+            _wkey = _m_key.group(1).strip()
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _wkey],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[Wi-Fi] {_ssid} -> {_wkey} (copied to clipboard)", flush=True)
+            return f"Printed the Wi-Fi password for {_ssid} in the terminal and copied it to your clipboard, Master."
+        return f"Master, I couldn't retrieve a saved password for {_ssid}."
+
+    # Quick Folder Size Analyzer ("downloads size", "desktop size", "documents size", "temp size", "ash repo size")
+    _m_fsize = re.search(r"\b(downloads|desktop|documents|temp|ash\s+repo)\s+size\b", _low_nl)
+    if _m_fsize:
+        _fkey = _m_fsize.group(1).strip()
+        _fmap = {
+            "downloads": Path.home() / "Downloads",
+            "desktop": Path.home() / "Desktop",
+            "documents": Path.home() / "Documents",
+            "temp": Path(os.environ.get("TEMP", str(Path.home()))),
+            "ash repo": Path(r"C:\Users\krish\ASH-AI"),
+        }
+        _tdir = _fmap[_fkey]
+        if not _tdir.exists():
+            return f"Master, {_tdir} does not exist."
+        _tot_bytes = 0
+        _fcount = 0
+        for _dp, _, _fns in os.walk(_tdir):
+            for _fn in _fns:
+                try:
+                    _tot_bytes += (Path(_dp) / _fn).stat().st_size
+                    _fcount += 1
+                except OSError:
+                    pass
+        _sz_str = f"{_tot_bytes / (1024**3):.2f} GB" if _tot_bytes >= 1024**3 else f"{_tot_bytes / (1024**2):.1f} MB"
+        print(f"\n[Folder Size] {_tdir}: {_sz_str} ({_fcount} files)", flush=True)
+        return f"{_fkey.title()} is {_sz_str} across {_fcount} files, Master."
 
     # Quick URL / Endpoint Health Check ("check url <url>", "is <host> up")
     _m_url = re.match(r"^(?:check\s+url|http\s+status|is)\s+([a-z0-9.:/_\-]+)(?:\s+up\??)?$", command.strip(), re.I)

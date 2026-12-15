@@ -479,3 +479,19 @@ def test_http_check_and_theme_regexes():
 
     mt = re.search(r"\b(?:switch\s+to\s+|enable\s+|set\s+)?(dark|light)\s+mode\b", "switch to dark mode")
     assert mt is not None and mt.group(1) == "dark"
+
+
+def test_wifi_password_and_folder_size_present():
+    text = _read_wake()
+    assert "Current Wi-Fi Password Reveal" in text
+    assert "Quick Folder Size Analyzer" in text
+    assert '"key=clear"' in text
+
+
+def test_wifi_password_and_folder_size_regexes():
+    assert re.search(r"\b(?:show\s+)?(?:my\s+)?wi-?fi\s+password\b", "show my wifi password") is not None
+    assert re.search(r"\b(?:show\s+)?(?:my\s+)?wi-?fi\s+password\b", "wi-fi password") is not None
+    mf = re.search(r"\b(downloads|desktop|documents|temp|ash\s+repo)\s+size\b", "downloads size")
+    assert mf is not None and mf.group(1) == "downloads"
+    mf2 = re.search(r"\b(downloads|desktop|documents|temp|ash\s+repo)\s+size\b", "ash repo size")
+    assert mf2 is not None and mf2.group(1) == "ash repo"
