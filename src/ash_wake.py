@@ -1425,6 +1425,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Display & Net   : 'set brightness to 70%' | 'brightness up/down' | 'wifi status' | 'check internet'\n"
             "  Focus & Procs   : 'focus mode' | 'start pomodoro' | 'top processes' | 'whats using ram'\n"
             "  Quick Open      : 'open screenshots' | 'open downloads' | 'open notes' | 'open bluetooth' | 'open task manager'\n"
+            "  Web & Dev       : 'search google for <q>' | 'search youtube for <q>' | 'open ash repo' | 'open github'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1584,6 +1585,33 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Instant Web & Dev Shortcuts ("search google for ...", "search youtube for ...", "open ash repo")
+    _m_web = re.match(r"^(?:search\s+(google|youtube)\s+(?:for\s+)?|google\s+)(.+)$", command.strip(), re.I)
+    if _m_web:
+        import urllib.parse as _up
+        import webbrowser as _wb
+        _eng = (_m_web.group(1) or "google").lower()
+        _q = _m_web.group(2).strip()
+        if _q:
+            _url = (
+                f"https://www.youtube.com/results?search_query={_up.quote_plus(_q)}"
+                if _eng == "youtube"
+                else f"https://www.google.com/search?q={_up.quote_plus(_q)}"
+            )
+            _wb.open(_url)
+            return f"Searching {_eng.title()} for '{_q[:60]}', Master."
+
+    if re.search(r"\bopen\s+(?:my\s+)?(?:ash\s+repo|ash\s+github|github\s+repo)\b", _low_nl):
+        import webbrowser as _wb
+        _wb.open("https://github.com/Samanvay-095/ASH-AI")
+        return "Opened your ASH-AI GitHub repository, Master."
+
+    if re.search(r"\bopen\s+(?:github|leetcode)\b", _low_nl):
+        import webbrowser as _wb
+        _target = "leetcode" if "leetcode" in _low_nl else "github"
+        _wb.open("https://leetcode.com" if _target == "leetcode" else "https://github.com")
+        return f"Opened {_target.title()}, Master."
 
     # Quick Folder & Windows Settings Launchers
     if re.search(r"\bopen\s+(?:my\s+)?screenshots?\b", _low_nl):

@@ -189,3 +189,22 @@ def test_quick_open_regexes():
         assert settings_pat.search(phrase) is not None, f"Failed to match: {phrase}"
 
     assert re.search(r"\bopen\s+task\s+manager\b", "open task manager") is not None
+
+
+def test_web_and_dev_shortcuts_present():
+    text = _read_wake()
+    assert "Instant Web & Dev Shortcuts" in text
+    assert "https://github.com/Samanvay-095/ASH-AI" in text
+    assert "youtube.com/results?search_query=" in text
+
+
+def test_web_search_regex():
+    pat = re.compile(r"^(?:search\s+(google|youtube)\s+(?:for\s+)?|google\s+)(.+)$", re.I)
+    m1 = pat.match("search google for python asyncio")
+    assert m1 is not None and m1.group(1).lower() == "google" and m1.group(2) == "python asyncio"
+
+    m2 = pat.match("search youtube for chess endgame")
+    assert m2 is not None and m2.group(1).lower() == "youtube" and m2.group(2) == "chess endgame"
+
+    m3 = pat.match("google rtx 4060 specs")
+    assert m3 is not None and m3.group(1) is None and m3.group(2) == "rtx 4060 specs"
