@@ -357,3 +357,18 @@ def test_specs_and_backup_regexes():
     assert re.search(r"\b(?:pc\s+specs|system\s+specs|hardware\s+info|my\s+specs)\b", "pc specs") is not None
     assert re.search(r"\b(?:pc\s+specs|system\s+specs|hardware\s+info|my\s+specs)\b", "hardware info") is not None
     assert re.search(r"\b(?:backup\s+ash(?:\s+data)?|export\s+ash\s+backup)\b", "backup ash data") is not None
+
+
+def test_safe_app_killer_and_dns_ip_present():
+    text = _read_wake()
+    assert "Safe App Killer" in text
+    assert "DNS Flush & IP Lookup" in text
+    assert '"/flushdns"' in text
+    assert '"ashotplugctrl"' in text
+
+
+def test_kill_and_dns_ip_regexes():
+    mk = re.match(r"^(?:kill|force\s+close|terminate)\s+([a-z0-9_.\- ]+)$", "force close chrome", re.I)
+    assert mk is not None and mk.group(1) == "chrome"
+    assert re.search(r"\b(?:flush\s+dns|clear\s+dns(?:\s+cache)?)\b", "flush dns") is not None
+    assert re.search(r"\b(?:what(?:'s|s|\s+is)\s+my\s+ip|my\s+ip(?:\s+address)?|public\s+ip)\b", "what's my ip") is not None

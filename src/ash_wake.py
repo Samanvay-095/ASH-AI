@@ -1435,6 +1435,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Files & Secrets : 'find file <name>' | 'generate password' | 'generate 20 char password' | 'generate uuid'\n"
             "  Dev Transforms  : 'sha256 <text>' | 'base64 encode/decode <text>' | 'format json clipboard' | 'word count clipboard'\n"
             "  Specs & Backup  : 'pc specs' | 'hardware info' | 'backup ash data'\n"
+            "  Proc & Net Fix  : 'kill <app>' | 'force close <app>' | 'flush dns' | 'whats my ip'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1594,6 +1595,60 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Safe App Killer ("kill <app>", "force close <app>")
+    _m_kill = re.match(r"^(?:kill|force\s+close|terminate)\s+([a-z0-9_.\- ]+)$", command.strip(), re.I)
+    if _m_kill:
+        _raw_app = _m_kill.group(1).strip().lower().replace(".exe", "")
+        _protected = {
+            "explorer", "svchost", "csrss", "wininit", "winlogon", "lsass",
+            "services", "smss", "system", "dwm", "python", "pythonw",
+            "ashotplugctrl", "asmonitorcontrol", "powershell", "pwsh", "windowsterminal",
+        }
+        _alias_proc = {
+            "vs code": "Code", "vscode": "Code", "chrome": "chrome", "edge": "msedge",
+            "brave": "brave", "firefox": "firefox", "spotify": "Spotify",
+            "discord": "Discord", "notepad": "notepad", "steam": "steam",
+        }
+        if _raw_app in _protected:
+            return f"Blocked, Master: '{_raw_app}' is a protected system or runtime process."
+        _pname = _alias_proc.get(_raw_app, _raw_app.replace(" ", ""))
+        _rk = subprocess.run(
+            ["taskkill", "/F", "/IM", f"{_pname}.exe"],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        if _rk.returncode == 0:
+            return f"Force-closed {_pname}, Master."
+        return f"Master, I couldn't find a running process named '{_pname}.exe'."
+
+    # DNS Flush & IP Lookup ("flush dns", "what's my ip", "my ip")
+    if re.search(r"\b(?:flush\s+dns|clear\s+dns(?:\s+cache)?)\b", _low_nl):
+        _rfd = subprocess.run(
+            ["ipconfig", "/flushdns"],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        return "Flushed the Windows DNS resolver cache, Master." if _rfd.returncode == 0 else "Master, DNS flush failed."
+
+    if re.search(r"\b(?:what(?:'s|s|\s+is)\s+my\s+ip|my\s+ip(?:\s+address)?|public\s+ip)\b", _low_nl):
+        _ps_lip = (
+            "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { "
+            "$_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' "
+            "} | Select-Object -First 1).IPAddress"
+        )
+        _rlip = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_lip],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        _lip = (_rlip.stdout or "").strip() or "unknown"
+        _pip = "offline"
+        try:
+            _rpip = httpx.get("https://api.ipify.org", timeout=3.0)
+            if _rpip.status_code == 200 and _rpip.text.strip():
+                _pip = _rpip.text.strip()
+        except Exception:
+            pass
+        print(f"\n[IP] Local: {_lip} | Public: {_pip}", flush=True)
+        return f"Local IP is {_lip} and public IP is {_pip}, Master."
 
     # PC Specs & Hardware Summary ("pc specs", "hardware info", "system specs")
     if re.search(r"\b(?:pc\s+specs|system\s+specs|hardware\s+info|my\s+specs)\b", _low_nl):
