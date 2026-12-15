@@ -646,3 +646,19 @@ def test_mac_and_slug_reverse_regexes():
     assert ms is not None and ms.group(1) == "Hello World 2026!"
     mr = re.match(r"^reverse\s+text\s+(.+)$", "reverse text ASH AI", re.I)
     assert mr is not None and mr.group(1) == "ASH AI"
+
+
+def test_json_formatter_and_word_count_present():
+    text = _read_wake()
+    assert "Clipboard JSON Formatter & Validator" in text
+    assert "Offline Clipboard Word & Line Counter" in text
+    assert "JSONDecodeError" in text
+
+
+def test_json_and_word_count_regexes():
+    mj = re.search(r"\b(format|prettify|minify|validate)\s+json\b", "format json")
+    assert mj is not None and mj.group(1) == "format"
+    mj2 = re.search(r"\b(format|prettify|minify|validate)\s+json\b", "minify json")
+    assert mj2 is not None and mj2.group(1) == "minify"
+    assert re.search(r"\b(?:count\s+clipboard|word\s+count|clipboard\s+stats|character\s+count)\b", "word count") is not None
+    assert re.search(r"\b(?:count\s+clipboard|word\s+count|clipboard\s+stats|character\s+count)\b", "clipboard stats") is not None

@@ -1455,6 +1455,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Pkg & Color     : 'check package <name>' | 'hex to rgb #ff5733' | 'rgb to hex 255 87 51'\n"
             "  Base & DNS      : 'to hex 255' | 'to bin 42' | 'from hex ff' | 'dns lookup github.com'\n"
             "  Net & Slug      : 'mac address' | 'network adapters' | 'slugify <text>' | 'reverse text <text>'\n"
+            "  JSON & Count    : 'format json' | 'minify json' | 'validate json' | 'word count' | 'clipboard stats'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1614,6 +1615,49 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard JSON Formatter & Validator ("format json", "prettify json", "minify json", "validate json")
+    _m_json = re.search(r"\b(format|prettify|minify|validate)\s+json\b", _low_nl)
+    if _m_json:
+        import json as _json
+        _jact = _m_json.group(1).lower()
+        _rj = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_j = (_rj.stdout or "").strip()
+        if not _raw_j:
+            return "Your clipboard is empty, Master."
+        try:
+            _parsed = _json.loads(_raw_j)
+        except _json.JSONDecodeError as _je:
+            print(f"\n[JSON Error] Line {_je.lineno}, Col {_je.colno}: {_je.msg}", flush=True)
+            return f"Invalid JSON at line {_je.lineno}, column {_je.colno}: {_je.msg}, Master."
+        if _jact == "validate":
+            _kind = type(_parsed).__name__
+            return f"Valid JSON ({_kind}, {len(_raw_j)} chars), Master."
+        _jout = _json.dumps(_parsed, separators=(",", ":")) if _jact == "minify" else _json.dumps(_parsed, indent=2, ensure_ascii=False)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jout],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[JSON {_jact}] {len(_jout)} chars (copied to clipboard)", flush=True)
+        return f"JSON {_jact}d and copied to your clipboard, Master."
+
+    # Offline Clipboard Word & Line Counter ("count clipboard", "word count", "clipboard stats")
+    if re.search(r"\b(?:count\s+clipboard|word\s+count|clipboard\s+stats|character\s+count)\b", _low_nl):
+        _rwc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_wc = _rwc.stdout or ""
+        if not _raw_wc.strip():
+            return "Your clipboard is empty, Master."
+        _words = len(_raw_wc.split())
+        _chars = len(_raw_wc)
+        _lines = len(_raw_wc.splitlines())
+        print(f"\n[Clipboard Stats] {_words} words | {_chars} chars | {_lines} lines", flush=True)
+        return f"Your clipboard has {_words} words, {_chars} characters, and {_lines} lines, Master."
 
     # Network Adapter & MAC Address Inspector ("mac address", "network adapters", "list adapters")
     if re.search(r"\b(?:mac\s+address|network\s+adapters|list\s+adapters|net\s+adapters)\b", _low_nl):
