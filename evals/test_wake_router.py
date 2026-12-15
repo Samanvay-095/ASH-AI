@@ -343,3 +343,17 @@ def test_dev_transform_regexes():
     assert mb is not None and mb.group(1).lower() == "encode" and mb.group(2) == "ash-ai"
     assert re.search(r"\b(?:format\s+json(?:\s+clipboard)?|pretty\s+json|prettify\s+json)\b", "format json clipboard") is not None
     assert re.search(r"\b(?:word\s+count\s+clipboard|count\s+words\s+in\s+clipboard|clipboard\s+stats)\b", "word count clipboard") is not None
+
+
+def test_specs_and_backup_present():
+    text = _read_wake()
+    assert "PC Specs & Hardware Summary" in text
+    assert "ASH Data Backup" in text
+    assert "=== PC SPECS ===" in text
+    assert "ash_backup_" in text
+
+
+def test_specs_and_backup_regexes():
+    assert re.search(r"\b(?:pc\s+specs|system\s+specs|hardware\s+info|my\s+specs)\b", "pc specs") is not None
+    assert re.search(r"\b(?:pc\s+specs|system\s+specs|hardware\s+info|my\s+specs)\b", "hardware info") is not None
+    assert re.search(r"\b(?:backup\s+ash(?:\s+data)?|export\s+ash\s+backup)\b", "backup ash data") is not None

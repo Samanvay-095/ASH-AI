@@ -1434,6 +1434,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Ports & Units   : 'check port 11434' | 'list listening ports' | 'convert 100 f to c' | 'convert 16 gb to mb'\n"
             "  Files & Secrets : 'find file <name>' | 'generate password' | 'generate 20 char password' | 'generate uuid'\n"
             "  Dev Transforms  : 'sha256 <text>' | 'base64 encode/decode <text>' | 'format json clipboard' | 'word count clipboard'\n"
+            "  Specs & Backup  : 'pc specs' | 'hardware info' | 'backup ash data'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1593,6 +1594,45 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # PC Specs & Hardware Summary ("pc specs", "hardware info", "system specs")
+    if re.search(r"\b(?:pc\s+specs|system\s+specs|hardware\s+info|my\s+specs)\b", _low_nl):
+        _ps_spec = (
+            "$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim(); "
+            "$gpu = (Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join ', '; "
+            "$os = Get-CimInstance Win32_OperatingSystem; "
+            "$ram = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1); "
+            "Write-Output \"CPU: $cpu`nGPU: $gpu`nRAM: ${ram} GB`nOS: $($os.Caption) ($($os.BuildNumber))\""
+        )
+        _rs = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_spec],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _sout = (_rs.stdout or "").strip()
+        if _sout:
+            print(f"\n=== PC SPECS ===\n{_sout}", flush=True)
+            return "Printed your PC hardware specs in the terminal, Master."
+        return "Master, I couldn't read your hardware specs right now."
+
+    # ASH Data Backup ("backup ash data", "export ash backup")
+    if re.search(r"\b(?:backup\s+ash(?:\s+data)?|export\s+ash\s+backup)\b", _low_nl):
+        import zipfile as _zf
+        _ash_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ASH-AI"
+        _bk_dir = _ash_dir / "backups"
+        _bk_dir.mkdir(parents=True, exist_ok=True)
+        _bk_path = _bk_dir / f"ash_backup_{time.strftime('%Y%m%d_%H%M%S')}.zip"
+        _targets = [_ash_dir / name for name in ("notes.md", "memory.json", "audit.db", "tasks.db")]
+        _added = []
+        with _zf.ZipFile(_bk_path, "w", compression=_zf.ZIP_DEFLATED) as _z:
+            for _tf in _targets:
+                if _tf.exists():
+                    _z.write(_tf, arcname=_tf.name)
+                    _added.append(_tf.name)
+        if _added:
+            print(f"\n[ASH Backup] {_bk_path} ({', '.join(_added)})", flush=True)
+            return f"Backed up {len(_added)} ASH data file(s) to {_bk_path.name}, Master."
+        _bk_path.unlink(missing_ok=True)
+        return "No ASH data files found to back up yet, Master."
 
     # Hash & Base64 Toolkit ("sha256 <text>", "base64 encode <text>", "base64 decode <text>")
     _m_sha = re.match(r"^(?:sha256|hash)\s+(.+)$", command.strip(), re.I)
