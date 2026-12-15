@@ -589,6 +589,8 @@ _WATCH_STOP = threading.Event()
 _WATCH_THREAD: threading.Thread | None = None
 _WATCH_CONTEXT: list[str] = []
 _WATCH_APPS: list[str] = []
+_LAST_WATCH_APPS: list[str] = []
+_LAST_WATCH_CONTEXT: list[str] = []
 
 
 def _capture_screen_jpg(w: int = 960, h: int = 540) -> bytes | None:
@@ -691,6 +693,10 @@ def _start_watch_mode(duration_s: int = 0) -> str:
 def _stop_watch_mode() -> str:
     _WATCH_STOP.set()
     summary_apps = list(_WATCH_APPS)
+    if _WATCH_APPS:
+        _LAST_WATCH_APPS[:] = list(_WATCH_APPS)
+    if _WATCH_CONTEXT:
+        _LAST_WATCH_CONTEXT[:] = list(_WATCH_CONTEXT)
     _WATCH_CONTEXT.clear()
     _WATCH_APPS.clear()
     if summary_apps:
@@ -1410,6 +1416,31 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         webbrowser.open("https://myactivity.google.com/product/gemini")
         webbrowser.open("https://chatgpt.com/#settings/DataControls")
         return "Master, I opened your Gemini Activity and ChatGPT Data Controls pages so you can clear your history."
+
+    # Direct natural watch-start ("keep an eye on my display", "monitor my screen for 10 sec")
+    if re.search(r"\b(?:keep\s+an?\s+eye\s+on|monitor|watch)\s+(?:my\s+)?(?:screen|display)\b", _low_nl) and not re.search(r"\b(?:stop|exit|end|what\s+did|what\s+things)\b", _low_nl):
+        _m_dur = re.search(r"\bfor\s+(\d+)\s*(sec|secs|seconds|s|min|mins|minutes)\b", _low_nl)
+        _dur_s = 0
+        if _m_dur:
+            _val = int(_m_dur.group(1))
+            _dur_s = _val * 60 if _m_dur.group(2).startswith("m") else _val
+        return _start_watch_mode(duration_s=_dur_s)
+
+    # Direct watch-recap ("what did you see/saw", "when you monitored my screen")
+    if re.search(r"\b(?:what\s+(?:things\s+)?did\s+you\s+(?:see|saw|watch|log|record)|when\s+(?:you|u)\s+(?:monit[oe]red|watched))\b", _low_nl):
+        _also_stop = bool(re.search(r"\b(?:stop|exit|end)\s+(?:watching|watch\s+mode)\b", _low_nl))
+        _apps = list(_WATCH_APPS) if _WATCH_APPS else list(_LAST_WATCH_APPS)
+        if _also_stop:
+            _stop_watch_mode()
+        if _apps:
+            _seen = []
+            for _a in _apps:
+                if _a not in _seen:
+                    _seen.append(_a)
+            print("\n[Watch Activity Log]\n  - " + "\n  - ".join(_seen[-12:]))
+            _prefix = "Watch mode stopped, Master. " if _also_stop else "Master, "
+            return f"{_prefix}I logged {len(_seen)} windows during watch mode: " + "; ".join(_seen[-6:]) + "."
+        return "Watch mode stopped, Master. I didn't log any window switches yet." if _also_stop else "Master, I don't have any recorded watch session yet. Say 'watch my screen' first."
 
     # Broader natural phrasing for "what am I doing right now" -> instant desktop snapshot
     if re.search(r"\b(?:what\s+am\s*i\s+doing|what\s+ami\s+doing|what'?s\s+on\s+my\s+screen\s+rn|what\s+am\s+i\s+working\s+on)\b", _low_nl):
