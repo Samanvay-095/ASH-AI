@@ -221,3 +221,20 @@ def test_self_dev_regexes():
     assert re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status)\b", "ash git status") is not None
     assert re.search(r"\b(?:run\s+ash\s+tests|run\s+pytest|test\s+ash)\b", "run ash tests") is not None
     assert re.search(r"\b(?:sync\s+ash|sync\s+runtime)\b", "sync ash") is not None
+
+
+def test_calc_and_power_controls_present():
+    text = _read_wake()
+    assert "Offline Safe Calculator" in text
+    assert "Display Off & Sleep PC Controls" in text
+    assert "SetSuspendState('Suspend'" in text
+
+
+def test_calc_and_power_regexes():
+    calc_pat = re.compile(r"^(?:calc|calculate|compute|math)\s+([0-9\s+\-*/().%^]+)$", re.I)
+    assert calc_pat.match("calc 25 * 48") is not None
+    assert calc_pat.match("calculate (1200 + 350) / 5") is not None
+    assert calc_pat.match("calc import os") is None
+
+    assert re.search(r"\b(?:turn\s+off\s+(?:my\s+)?(?:display|screen|monitor)|screen\s+off)\b", "turn off display") is not None
+    assert re.search(r"\b(?:sleep\s+(?:my\s+)?(?:pc|laptop|computer)|put\s+(?:my\s+)?(?:pc|laptop)\s+to\s+sleep)\b", "sleep my laptop") is not None

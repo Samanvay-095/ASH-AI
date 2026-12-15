@@ -1427,6 +1427,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Quick Open      : 'open screenshots' | 'open downloads' | 'open notes' | 'open bluetooth' | 'open task manager'\n"
             "  Web & Dev       : 'search google for <q>' | 'search youtube for <q>' | 'open ash repo' | 'open github'\n"
             "  Self-Dev        : 'ash git status' | 'run ash tests' | 'sync ash'\n"
+            "  Calc & Power    : 'calc 25 * 48' | 'turn off display' | 'sleep pc'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1586,6 +1587,56 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Safe Calculator ("calc 25 * 48", "calculate (1200 + 350) / 5")
+    _m_calc = re.match(r"^(?:calc|calculate|compute|math)\s+([0-9\s+\-*/().%^]+)$", command.strip(), re.I)
+    if _m_calc:
+        import ast as _ast
+        import operator as _op
+        _expr = _m_calc.group(1).strip().replace("^", "**")
+        _ops = {
+            _ast.Add: _op.add, _ast.Sub: _op.sub, _ast.Mult: _op.mul,
+            _ast.Div: _op.truediv, _ast.FloorDiv: _op.floordiv,
+            _ast.Mod: _op.mod, _ast.Pow: _op.pow,
+            _ast.UAdd: _op.pos, _ast.USub: _op.neg,
+        }
+        def _eval_node(_n):
+            if isinstance(_n, _ast.Expression):
+                return _eval_node(_n.body)
+            if isinstance(_n, _ast.Constant) and isinstance(_n.value, (int, float)):
+                return _n.value
+            if isinstance(_n, _ast.UnaryOp) and type(_n.op) in _ops:
+                return _ops[type(_n.op)](_eval_node(_n.operand))
+            if isinstance(_n, _ast.BinOp) and type(_n.op) in _ops:
+                _l, _r = _eval_node(_n.left), _eval_node(_n.right)
+                if isinstance(_n.op, _ast.Pow) and abs(_r) > 100:
+                    raise ValueError("Exponent too large")
+                return _ops[type(_n.op)](_l, _r)
+            raise ValueError("Unsupported expression")
+        try:
+            _val = _eval_node(_ast.parse(_expr, mode="eval"))
+            _fmt = str(int(_val)) if isinstance(_val, float) and _val.is_integer() else f"{_val:.6g}"
+            print(f"\n[Calc] {_expr} = {_fmt}", flush=True)
+            return f"The answer is {_fmt}, Master."
+        except Exception as _ce:
+            return f"Master, I couldn't evaluate that expression ({_ce})."
+
+    # Display Off & Sleep PC Controls ("turn off display", "sleep pc")
+    if re.search(r"\b(?:turn\s+off\s+(?:my\s+)?(?:display|screen|monitor)|screen\s+off)\b", _low_nl):
+        _ps_disp = (
+            "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; "
+            "public class Disp { [DllImport(\"user32.dll\")] public static extern int SendMessage(int h, int m, int w, int l); }'; "
+            "[Disp]::SendMessage(-1, 0x0112, 0xF170, 2)"
+        )
+        subprocess.Popen(["powershell", "-NoProfile", "-Command", _ps_disp], creationflags=0x08000000)
+        return "Turning off your display, Master."
+
+    if re.search(r"\b(?:sleep\s+(?:my\s+)?(?:pc|laptop|computer)|put\s+(?:my\s+)?(?:pc|laptop)\s+to\s+sleep)\b", _low_nl):
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"],
+            creationflags=0x08000000,
+        )
+        return "Putting your PC to sleep now, Master."
 
     # Built-in Dev & Self-Test Commands ("ash git status", "run ash tests", "sync ash")
     if re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status)\b", _low_nl):
