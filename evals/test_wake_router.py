@@ -525,3 +525,17 @@ def test_security_and_random_regexes():
     assert md is not None and md.group(1) == "20"
     mp = re.match(r"^(?:pick|choose)\s+(?:between|from)\s+(.+)$", "pick between pizza, burger, pasta", re.I)
     assert mp is not None
+
+
+def test_display_info_and_clipboard_case_present():
+    text = _read_wake()
+    assert "Display Resolution & Refresh Rate Inspector" in text
+    assert "Clipboard Case Converter" in text
+    assert "CurrentRefreshRate" in text
+
+
+def test_display_and_case_regexes():
+    assert re.search(r"\b(?:screen\s+resolution|display\s+info|display\s+resolution|refresh\s+rate)\b", "screen resolution") is not None
+    assert re.search(r"\b(?:screen\s+resolution|display\s+info|display\s+resolution|refresh\s+rate)\b", "refresh rate") is not None
+    mc = re.search(r"\b(uppercase|lowercase|title\s+case)\s+clipboard\b", "title case clipboard")
+    assert mc is not None and mc.group(1) == "title case"

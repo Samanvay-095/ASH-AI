@@ -1447,6 +1447,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Wi-Fi & Size    : 'wifi password' | 'downloads size' | 'desktop size' | 'ash repo size'\n"
             "  DL & Bluetooth  : 'recent downloads' | 'bluetooth devices'\n"
             "  Sec & Random    : 'security status' | 'firewall status' | 'flip a coin' | 'roll a d20' | 'pick between a, b, c'\n"
+            "  Display & Case  : 'screen resolution' | 'refresh rate' | 'uppercase clipboard' | 'lowercase clipboard' | 'title case clipboard'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1606,6 +1607,46 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Display Resolution & Refresh Rate Inspector ("screen resolution", "display info", "refresh rate")
+    if re.search(r"\b(?:screen\s+resolution|display\s+info|display\s+resolution|refresh\s+rate)\b", _low_nl):
+        _ps_disp = (
+            "Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution -gt 0 } | "
+            "ForEach-Object { \"$($_.Name): $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) @ $($_.CurrentRefreshRate)Hz\" }"
+        )
+        _rdisp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_disp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlines = [ln.strip() for ln in (_rdisp.stdout or "").splitlines() if ln.strip()]
+        if _dlines:
+            print("\n=== DISPLAY INFO ===\n  - " + "\n  - ".join(_dlines), flush=True)
+            return "Master, " + "; ".join(_dlines) + "."
+        return "Master, I couldn't read your display resolution right now."
+
+    # Clipboard Case Converter ("uppercase clipboard", "lowercase clipboard", "title case clipboard")
+    _m_case = re.search(r"\b(uppercase|lowercase|title\s+case)\s+clipboard\b", _low_nl)
+    if _m_case:
+        _cmode = _m_case.group(1).strip()
+        _rc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_c = _rc.stdout or ""
+        if not _raw_c.strip():
+            return "Your clipboard is empty, Master."
+        if _cmode == "uppercase":
+            _conv = _raw_c.upper()
+        elif _cmode == "lowercase":
+            _conv = _raw_c.lower()
+        else:
+            _conv = _raw_c.title()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _conv],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Clipboard -> {_cmode}] {_conv[:120]}", flush=True)
+        return f"Converted your clipboard to {_cmode}, Master."
 
     # Windows Security Status ("security status", "defender status", "firewall status")
     if re.search(r"\b(?:security\s+status|defender\s+status|firewall\s+status|check\s+firewall)\b", _low_nl):
