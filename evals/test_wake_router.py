@@ -570,3 +570,17 @@ def test_service_and_line_cleaner_regexes():
     assert re.search(r"\b(dedupe|deduplicate|sort)\s+clipboard\b|\bstrip\s+blank\s+lines\b", "dedupe clipboard") is not None
     assert re.search(r"\b(dedupe|deduplicate|sort)\s+clipboard\b|\bstrip\s+blank\s+lines\b", "sort clipboard") is not None
     assert re.search(r"\b(dedupe|deduplicate|sort)\s+clipboard\b|\bstrip\s+blank\s+lines\b", "strip blank lines") is not None
+
+
+def test_uptime_and_epoch_converter_present():
+    text = _read_wake()
+    assert "System Uptime & Last Boot Inspector" in text
+    assert "Offline Unix Timestamp Converter" in text
+    assert "LastBootUpTime" in text
+
+
+def test_uptime_and_epoch_regexes():
+    assert re.search(r"\b(?:system\s+uptime|pc\s+uptime|uptime|last\s+boot(?:\s+time)?|how\s+long\s+has\s+my\s+pc\s+been\s+on)\b", "system uptime") is not None
+    assert re.search(r"\b(?:unix\s+timestamp|current\s+epoch|epoch\s+time)\b", "unix timestamp") is not None
+    me = re.match(r"^(?:convert\s+epoch|from\s+epoch|epoch)\s+(\d{9,13})$", "convert epoch 1700000000", re.I)
+    assert me is not None and me.group(1) == "1700000000"

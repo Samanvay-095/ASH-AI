@@ -1450,6 +1450,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Display & Case  : 'screen resolution' | 'refresh rate' | 'uppercase clipboard' | 'lowercase clipboard' | 'title case clipboard'\n"
             "  Git & Extract   : 'ash git status' | 'repo status' | 'extract urls' | 'extract emails'\n"
             "  Svc & Lines     : 'check service <name>' | 'dedupe clipboard' | 'sort clipboard' | 'strip blank lines'\n"
+            "  Uptime & Epoch  : 'system uptime' | 'last boot' | 'unix timestamp' | 'convert epoch <ts>'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1609,6 +1610,42 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # System Uptime & Last Boot Inspector ("system uptime", "last boot", "how long has my pc been on")
+    if re.search(r"\b(?:system\s+uptime|pc\s+uptime|uptime|last\s+boot(?:\s+time)?|how\s+long\s+has\s+my\s+pc\s+been\s+on)\b", _low_nl):
+        _ps_up = (
+            "$b = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; "
+            "$u = (Get-Date) - $b; "
+            "Write-Output \"$($u.Days)d $($u.Hours)h $($u.Minutes)m (since $($b.ToString('yyyy-MM-dd HH:mm')))\""
+        )
+        _rup = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_up],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _uout = (_rup.stdout or "").strip()
+        if _uout:
+            print(f"\n[Uptime] {_uout}", flush=True)
+            return f"System uptime is {_uout}, Master."
+        return "Master, I couldn't read system uptime right now."
+
+    # Offline Unix Timestamp Converter ("unix timestamp", "current epoch", "convert epoch <ts>")
+    if re.search(r"\b(?:unix\s+timestamp|current\s+epoch|epoch\s+time)\b", _low_nl):
+        _ts = str(int(time.time()))
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ts],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Unix Epoch] {_ts} (copied to clipboard)", flush=True)
+        return f"Current Unix timestamp is {_ts} and copied to your clipboard, Master."
+
+    _m_ep = re.match(r"^(?:convert\s+epoch|from\s+epoch|epoch)\s+(\d{9,13})$", command.strip(), re.I)
+    if _m_ep:
+        from datetime import datetime as _dt
+        _raw_ts = int(_m_ep.group(1))
+        _sec = _raw_ts / 1000.0 if len(_m_ep.group(1)) >= 12 else float(_raw_ts)
+        _local_str = _dt.fromtimestamp(_sec).strftime("%Y-%m-%d %H:%M:%S")
+        print(f"\n[Epoch {_raw_ts}] {_local_str}", flush=True)
+        return f"Epoch {_raw_ts} is {_local_str} local time, Master."
 
     # Windows Service Inspector ("check service <name>", "service status <name>")
     _m_svc = re.match(r"^(?:check\s+service|service\s+status)\s+([a-z0-9_.\-]+)$", command.strip(), re.I)
