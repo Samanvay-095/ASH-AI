@@ -1462,6 +1462,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  CSV & Lock      : 'count csv' | 'inspect csv' | 'lock pc' | 'lock screen'\n"
             "  MD & Ollama     : 'make markdown link' | 'clipboard to markdown table' | 'ollama models' | 'check ollama'\n"
             "  Plain & Runtime : 'plain text clipboard' | 'clean clipboard' | 'ash runtime' | 'openjarvis status'\n"
+            "  HTML & Stats    : 'escape html clipboard' | 'unescape html clipboard' | 'ash summary' | 'project stats'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1621,6 +1622,38 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard HTML Escape & Unescape ("escape html clipboard", "unescape html clipboard")
+    _m_html = re.search(r"\b(escape|unescape)\s+html(?:\s+clipboard)?\b", _low_nl)
+    if _m_html:
+        import html as _html
+        _hact = _m_html.group(1).lower()
+        _rh = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_h = _rh.stdout or ""
+        if not _raw_h.strip():
+            return "Your clipboard is empty, Master."
+        _hout = _html.escape(_raw_h, quote=True) if _hact == "escape" else _html.unescape(_raw_h)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hout],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[HTML {_hact}] {len(_hout)} chars (copied to clipboard)", flush=True)
+        return f"HTML {_hact}d clipboard and copied it back, Master."
+
+    # ASH Repo Quick Summary ("ash summary", "project stats")
+    if re.search(r"\b(?:ash\s+summary|project\s+stats|repo\s+stats)\b", _low_nl):
+        _repo = Path(r"C:\Users\krish\ASH-AI")
+        _py_files = list(_repo.rglob("*.py")) if _repo.exists() else []
+        _rcnt = subprocess.run(
+            ["git", "-C", str(_repo), "rev-list", "--count", "HEAD"],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        _commits = (_rcnt.stdout or "?").strip()
+        print(f"\n=== ASH PROJECT STATS ===\n  - Python files: {len(_py_files)}\n  - Commits (HEAD): {_commits}", flush=True)
+        return f"ASH-AI has {len(_py_files)} Python file(s) and {_commits} commit(s) on HEAD, Master."
 
     # Clipboard Plain-Text Stripper ("plain text clipboard", "clean clipboard", "paste as plain text")
     if re.search(r"\b(?:plain\s+text\s+clipboard|clean\s+clipboard|paste\s+as\s+plain\s+text|sanitize\s+clipboard)\b", _low_nl):

@@ -747,3 +747,19 @@ def test_plain_clipboard_and_runtime_regexes():
     assert re.search(r"\b(?:plain\s+text\s+clipboard|clean\s+clipboard|paste\s+as\s+plain\s+text|sanitize\s+clipboard)\b", "plain text clipboard") is not None
     assert re.search(r"\b(?:ash\s+runtime|openjarvis\s+status|ash\s+logs|runtime\s+status)\b", "ash runtime") is not None
     assert re.search(r"\b(?:ash\s+runtime|openjarvis\s+status|ash\s+logs|runtime\s+status)\b", "openjarvis status") is not None
+
+
+def test_html_codec_and_repo_summary_present():
+    text = _read_wake()
+    assert "Clipboard HTML Escape & Unescape" in text
+    assert "ASH Repo Quick Summary" in text
+    assert "=== ASH PROJECT STATS ===" in text
+
+
+def test_html_codec_and_repo_summary_regexes():
+    mh = re.search(r"\b(escape|unescape)\s+html(?:\s+clipboard)?\b", "escape html clipboard")
+    assert mh is not None and mh.group(1) == "escape"
+    mh2 = re.search(r"\b(escape|unescape)\s+html(?:\s+clipboard)?\b", "unescape html")
+    assert mh2 is not None and mh2.group(1) == "unescape"
+    assert re.search(r"\b(?:ash\s+summary|project\s+stats|repo\s+stats)\b", "ash summary") is not None
+    assert re.search(r"\b(?:ash\s+summary|project\s+stats|repo\s+stats)\b", "project stats") is not None
