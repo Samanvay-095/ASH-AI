@@ -387,3 +387,18 @@ def test_stopwatch_and_startup_regexes():
     assert re.search(r"\b(?:stopwatch\s+lap|lap\s+time|check\s+stopwatch)\b", "stopwatch lap") is not None
     assert re.search(r"\bstop\s+(?:the\s+)?stopwatch\b", "stop stopwatch") is not None
     assert re.search(r"\b(?:list\s+)?(?:startup\s+apps|boot\s+apps|startup\s+programs)\b", "list startup apps") is not None
+
+
+def test_disk_space_and_world_clock_present():
+    text = _read_wake()
+    assert "Disk Space & Drive Inspector" in text
+    assert "Offline World Clock" in text
+    assert "=== DISK SPACE ===" in text
+    assert "Get-PSDrive -PSProvider FileSystem" in text
+
+
+def test_disk_space_and_world_clock_regexes():
+    assert re.search(r"\b(?:disk\s+space|storage\s+status|free\s+space|drive\s+space)\b", "disk space") is not None
+    assert re.search(r"\b(?:disk\s+space|storage\s+status|free\s+space|drive\s+space)\b", "storage status") is not None
+    mc = re.search(r"\btime\s+in\s+([a-z ]+)$", "time in tokyo")
+    assert mc is not None and mc.group(1) == "tokyo"

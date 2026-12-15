@@ -1438,6 +1438,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Specs & Backup  : 'pc specs' | 'hardware info' | 'backup ash data'\n"
             "  Proc & Net Fix  : 'kill <app>' | 'force close <app>' | 'flush dns' | 'whats my ip'\n"
             "  Watch & Boot    : 'start stopwatch' | 'stopwatch lap' | 'stop stopwatch' | 'startup apps'\n"
+            "  Disk & Clock    : 'disk space' | 'free space' | 'time in london' | 'time in tokyo' | 'time in utc'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1597,6 +1598,46 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Disk Space & Drive Inspector ("disk space", "storage status", "free space")
+    if re.search(r"\b(?:disk\s+space|storage\s+status|free\s+space|drive\s+space)\b", _low_nl):
+        _ps_dk = (
+            "Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -ne $null -and ($_.Used + $_.Free) -gt 0 } | "
+            "ForEach-Object { $tot = [math]::Round(($_.Used + $_.Free) / 1GB, 1); "
+            "$free = [math]::Round($_.Free / 1GB, 1); "
+            "$pct = [math]::Round(($_.Free / ($_.Used + $_.Free)) * 100, 0); "
+            "\"$($_.Name): ${free}GB free / ${tot}GB (${pct}%)\" }"
+        )
+        _rdk = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dk],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlines = [ln.strip() for ln in (_rdk.stdout or "").splitlines() if ln.strip()]
+        if _dlines:
+            print("\n=== DISK SPACE ===\n  - " + "\n  - ".join(_dlines), flush=True)
+            return "Master, " + "; ".join(_dlines) + "."
+        return "Master, I couldn't read local drive space right now."
+
+    # Offline World Clock ("time in london", "time in new york", "time in tokyo", "time in utc")
+    _m_wc = re.search(r"\btime\s+in\s+([a-z ]+)$", _low_nl)
+    if _m_wc:
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        _city = _m_wc.group(1).strip()
+        _offsets = {
+            "utc": (0.0, "UTC"), "gmt": (0.0, "GMT"), "london": (0.0, "London"),
+            "paris": (1.0, "Paris"), "berlin": (1.0, "Berlin"), "dubai": (4.0, "Dubai"),
+            "india": (5.5, "India (IST)"), "ist": (5.5, "India (IST)"), "delhi": (5.5, "Delhi"),
+            "singapore": (8.0, "Singapore"), "tokyo": (9.0, "Tokyo"), "seoul": (9.0, "Seoul"),
+            "sydney": (11.0, "Sydney"), "new york": (-5.0, "New York"), "est": (-5.0, "EST"),
+            "chicago": (-6.0, "Chicago"), "los angeles": (-8.0, "Los Angeles"), "pst": (-8.0, "PST"),
+            "san francisco": (-8.0, "San Francisco"),
+        }
+        if _city in _offsets:
+            _hrs, _lbl = _offsets[_city]
+            _now_c = _dt.now(_tz.utc) + _td(hours=_hrs)
+            _tstr = _now_c.strftime("%I:%M %p (%a)").lstrip("0")
+            print(f"\n[World Clock] {_lbl}: {_tstr}", flush=True)
+            return f"It is {_tstr} in {_lbl}, Master."
 
     # Quick Stopwatch ("start stopwatch", "stopwatch lap", "stop stopwatch")
     if re.search(r"\bstart\s+(?:a\s+)?stopwatch\b", _low_nl):
