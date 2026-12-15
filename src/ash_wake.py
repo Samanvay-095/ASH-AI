@@ -1351,6 +1351,13 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             os._exit(0)
         return "Master, I " + " and ".join(_acts) + "."
 
+    # Open AI chat history pages (Gemini + ChatGPT) in default browser
+    if re.search(r"\b(?:open|clear|delete|clean|manage)\s+(?:my\s+)?(?:ai|gemini|chatgpt)\s+history\b", _low_nl):
+        import webbrowser
+        webbrowser.open("https://myactivity.google.com/product/gemini")
+        webbrowser.open("https://chatgpt.com/#settings/DataControls")
+        return "Master, I opened your Gemini Activity and ChatGPT Data Controls pages so you can clear your history."
+
     # Broader natural phrasing for "what am I doing right now" -> instant desktop snapshot
     if re.search(r"\b(?:what\s+am\s*i\s+doing|what\s+ami\s+doing|what'?s\s+on\s+my\s+screen\s+rn|what\s+am\s+i\s+working\s+on)\b", _low_nl):
         try:
