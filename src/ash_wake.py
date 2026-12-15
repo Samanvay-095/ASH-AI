@@ -1423,6 +1423,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Cleanup & AI    : 'clean temp files' | 'organize downloads' | 'empty recycle bin' | 'open ai history' | 'ash doctor'\n"
             "  Media & Capture : 'pause music' | 'next track' | 'previous track' | 'take a screenshot'\n"
             "  Display & Net   : 'set brightness to 70%' | 'brightness up/down' | 'wifi status' | 'check internet'\n"
+            "  Focus & Procs   : 'focus mode' | 'start pomodoro' | 'top processes' | 'whats using ram'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1583,6 +1584,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Top Resource Hogs ("top processes", "what's using ram", "what's using cpu")
+    if re.search(r"\b(?:top\s+processes|heavy\s+apps|what(?:'s|s|\s+is)\s+using\s+(?:ram|memory|cpu))\b", _low_nl):
+        _by_cpu = "cpu" in _low_nl and "ram" not in _low_nl and "memory" not in _low_nl
+        _sort_prop = "CPU" if _by_cpu else "WorkingSet64"
+        _ps_top = (
+            f"Get-Process | Sort-Object {_sort_prop} -Descending | Select-Object -First 5 | "
+            "ForEach-Object { $mb = [math]::Round($_.WorkingSet64 / 1MB, 0); "
+            "$cpu = if ($_.CPU) { [math]::Round($_.CPU, 1) } else { 0 }; "
+            "\"$($_.ProcessName): ${mb}MB RAM, ${cpu}s CPU\" }"
+        )
+        _rt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_top],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _lines = [ln.strip() for ln in (_rt.stdout or "").splitlines() if ln.strip()]
+        if _lines:
+            print("\n=== TOP 5 PROCESSES ===\n  - " + "\n  - ".join(_lines), flush=True)
+            _top1 = _lines[0].split(":")[0]
+            return f"Master, top process by {'CPU' if _by_cpu else 'RAM'} is {_top1}. Printed the top 5 in the terminal."
+        return "Master, I couldn't read running processes right now."
+
+    # Pomodoro / Focus Session ("focus mode", "start pomodoro", "focus mode for 45 min")
+    if re.search(r"\b(?:start\s+)?(?:focus\s+mode|pomodoro(?:\s+timer)?)\b", _low_nl):
+        _m_f = re.search(r"\bfor\s+(\d+)\s*(min|mins|minutes|m)\b", _low_nl)
+        _mins = max(1, min(180, int(_m_f.group(1)))) if _m_f else 25
+        _ps_f = (
+            "Get-Process EpicGamesLauncher,steam -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.CloseMainWindow() | Out-Null }"
+        )
+        subprocess.run(["powershell", "-NoProfile", "-Command", _ps_f], capture_output=True, timeout=6, creationflags=0x08000000)
+        _stop_ev = threading.Event()
+        _note = f"Focus session ({_mins} min) complete ? take a 5 minute break"
+        _ACTIVE_TIMERS.append((_stop_ev, _note))
+
+        def _run_focus(_ev=_stop_ev, _s=_mins * 60, _n=_note) -> None:
+            if not _ev.wait(_s):
+                print(f"\n[ASH FOCUS] {_n}", flush=True)
+                try:
+                    import winsound
+                    winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+                except Exception:
+                    pass
+                print(f"Ash: Master, {_n}.", flush=True)
+            try:
+                _ACTIVE_TIMERS.remove((_ev, _n))
+            except ValueError:
+                pass
+
+        threading.Thread(target=_run_focus, daemon=True).start()
+        return f"Focus mode active for {_mins} minutes, Master. Closed game launchers and started your timer."
+
     # Display Brightness Controls ("set brightness to 70%", "brightness up", "brightness down")
     _m_bri = re.search(r"\b(?:set\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*%?\b", _low_nl)
     if _m_bri:
@@ -1620,8 +1672,8 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
     if re.search(r"\b(?:wifi\s+status|wi-fi\s+status|check\s+internet|network\s+status|ping\s+test)\b", _low_nl):
         _ps_net = (
             "$w = netsh wlan show interfaces; "
-            "$ssid = ($w | Select-String '^\s*SSID\s*:' | Select-Object -First 1) -replace '^\s*SSID\s*:\s*', ''; "
-            "$sig = ($w | Select-String '^\s*Signal\s*:' | Select-Object -First 1) -replace '^\s*Signal\s*:\s*', ''; "
+            r"$ssid = ($w | Select-String '^\s*SSID\s*:' | Select-Object -First 1) -replace '^\s*SSID\s*:\s*', ''; "
+            r"$sig = ($w | Select-String '^\s*Signal\s*:' | Select-Object -First 1) -replace '^\s*Signal\s*:\s*', ''; "
             "$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress; "
             "$ping = Test-Connection 1.1.1.1 -Count 1 -Quiet -ErrorAction SilentlyContinue; "
             "$net = if ($ping) { 'Online' } else { 'Offline' }; "

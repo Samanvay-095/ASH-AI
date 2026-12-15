@@ -155,3 +155,21 @@ def test_brightness_level_regex():
         m = pat.search(phrase)
         assert m is not None, f"Failed to match: {phrase}"
         assert int(m.group(1)) == expected
+
+
+def test_top_processes_and_focus_mode_present():
+    text = _read_wake()
+    assert "Top Resource Hogs" in text
+    assert "Pomodoro / Focus Session" in text
+    assert "=== TOP 5 PROCESSES ===" in text
+
+
+def test_top_processes_and_focus_regexes():
+    proc_pat = re.compile(r"\b(?:top\s+processes|heavy\s+apps|what(?:'s|s|\s+is)\s+using\s+(?:ram|memory|cpu))\b")
+    assert proc_pat.search("top processes") is not None
+    assert proc_pat.search("what's using ram") is not None
+    assert proc_pat.search("what is using cpu") is not None
+
+    focus_pat = re.compile(r"\b(?:start\s+)?(?:focus\s+mode|pomodoro(?:\s+timer)?)\b")
+    assert focus_pat.search("focus mode") is not None
+    assert focus_pat.search("start pomodoro") is not None
