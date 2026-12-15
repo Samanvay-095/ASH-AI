@@ -591,6 +591,7 @@ _WATCH_CONTEXT: list[str] = []
 _WATCH_APPS: list[str] = []
 _LAST_WATCH_APPS: list[str] = []
 _LAST_WATCH_CONTEXT: list[str] = []
+_ACTIVE_TIMERS: list[tuple[threading.Event, str]] = []
 
 
 def _capture_screen_jpg(w: int = 960, h: int = 540) -> bytes | None:
@@ -1410,6 +1411,65 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             set_hud_state("quit")
             os._exit(0)
         return "Master, I " + " and ".join(_acts) + "."
+
+    # Background Timers & Reminders ("set a timer for 10 sec", "remind me in 5 min to stretch", "cancel timers")
+    if re.search(r"\b(?:cancel|clear|stop)\s+(?:all\s+)?(?:my\s+)?timers?\b", _low_nl):
+        _cnt = len(_ACTIVE_TIMERS)
+        for _ev, _ in list(_ACTIVE_TIMERS):
+            _ev.set()
+        _ACTIVE_TIMERS.clear()
+        return f"Cancelled {_cnt} active timer(s), Master." if _cnt else "You have no active timers, Master."
+
+    _m_tmr = re.search(
+        r"\b(?:set\s+(?:a\s+)?timer\s+for|timer\s+for|remind\s+me\s+in)\s+(\d+)\s*(sec|secs|seconds|s|min|mins|minutes|m|hr|hrs|hour|hours|h)\b(?:\s+(?:to|for|about)\s+(.+))?",
+        _low_nl,
+    )
+    if _m_tmr:
+        _num = int(_m_tmr.group(1))
+        _unit = _m_tmr.group(2)
+        _mult = 3600 if _unit.startswith("h") else (60 if _unit.startswith("m") else 1)
+        _secs = max(1, min(_num * _mult, 86400))
+        _note = (_m_tmr.group(3) or "Timer complete").strip(" .!?")
+        _stop_ev = threading.Event()
+        _ACTIVE_TIMERS.append((_stop_ev, _note))
+
+        def _run_timer(_ev=_stop_ev, _s=_secs, _n=_note) -> None:
+            if not _ev.wait(_s):
+                print(f"\n[ASH TIMER] {_n}", flush=True)
+                try:
+                    import winsound
+                    winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+                except Exception:
+                    pass
+                print(f"Ash: Master, reminder ? {_n}.", flush=True)
+            try:
+                _ACTIVE_TIMERS.remove((_ev, _n))
+            except ValueError:
+                pass
+
+        threading.Thread(target=_run_timer, daemon=True).start()
+        return f"Timer set for {_num} {_unit}, Master: {_note}."
+
+    # Laptop Vitals: Battery, CPU load, and RAM usage
+    if re.search(r"\b(?:battery\s+status|check\s+battery|battery\s+level|system\s+stats|cpu\s+and\s+ram|ram\s+usage)\b", _low_nl):
+        _ps_vitals = (
+            "$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$os = Get-CimInstance Win32_OperatingSystem; "
+            "$cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; "
+            "$totRam = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1); "
+            "$usedRam = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1MB, 1); "
+            "$bat = if ($b) { $st = if ($b.BatteryStatus -eq 2) { 'charging' } else { 'on battery' }; \"$($b.EstimatedChargeRemaining)% ($st)\" } else { 'AC/unknown' }; "
+            "Write-Output \"Battery: $bat | CPU: $cpu% | RAM: $usedRam/$totRam GB\""
+        )
+        _rv = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_vitals],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _out = (_rv.stdout or "").strip()
+        if _out:
+            print(f"\n[Laptop Vitals] {_out}", flush=True)
+            return f"Master, {_out}."
+        return "Master, I couldn't read your laptop vitals right now."
 
     # One-command Status Briefing: Git + active task + VRAM + Disk + Ash Doctor
     if re.search(r"\b(?:status\s+briefing|ash\s+status|system\s+briefing|give\s+me\s+a\s+briefing)\b", _low_nl):

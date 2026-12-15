@@ -75,3 +75,27 @@ def test_router_action_hints_cover_casual_phrasings():
     text = _read_wake()
     for hint in ('"display"', '"wipe"', '"sleep"', '"logs"', '"monitor"'):
         assert hint in text, f"Missing router hint: {hint}"
+
+
+def test_timer_and_reminder_parsing():
+    pat = re.compile(
+        r"\b(?:set\s+(?:a\s+)?timer\s+for|timer\s+for|remind\s+me\s+in)\s+(\d+)\s*"
+        r"(sec|secs|seconds|s|min|mins|minutes|m|hr|hrs|hour|hours|h)\b(?:\s+(?:to|for|about)\s+(.+))?"
+    )
+    m = pat.search("remind me in 5 min to take a break")
+    assert m is not None
+    assert int(m.group(1)) == 5
+    assert m.group(2) == "min"
+    assert m.group(3) == "take a break"
+
+    m2 = pat.search("set a timer for 10 sec")
+    assert m2 is not None
+    assert int(m2.group(1)) == 10
+    assert m2.group(3) is None
+
+
+def test_timers_and_laptop_vitals_markers_present():
+    text = _read_wake()
+    assert "Background Timers & Reminders" in text
+    assert "Laptop Vitals: Battery, CPU load, and RAM usage" in text
+    assert "=== ASH STATUS BRIEFING ===" in text
