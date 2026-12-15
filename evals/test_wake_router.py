@@ -956,3 +956,20 @@ def test_roman_and_drive_regexes():
     assert mfr is not None and mfr.group(1) == "MMXXVI"
     assert re.search(r"\b(?:drive\s+letters|volumes|disk\s+drives|logical\s+disks)\b", "drive letters") is not None
     assert re.search(r"\b(?:drive\s+letters|volumes|disk\s+drives|logical\s+disks)\b", "volumes") is not None
+
+
+def test_case_converters_and_event_errors_present():
+    text = _read_wake()
+    assert "Clipboard Slugify / Snake / Camel Case Converter" in text
+    assert "Windows Recent System Event Errors Inspector" in text
+    assert "Get-WinEvent" in text
+
+
+def test_case_converters_and_event_errors_regexes():
+    ms = re.match(r"^slugify\s+(.+)$", "slugify ASH AI Step 60", re.I)
+    assert ms is not None and ms.group(1) == "ASH AI Step 60"
+    msn = re.match(r"^snake\s+case\s+(.+)$", "snake case ASH AI", re.I)
+    assert msn is not None and msn.group(1) == "ASH AI"
+    mc = re.match(r"^camel\s+case\s+(.+)$", "camel case ash ai", re.I)
+    assert mc is not None and mc.group(1) == "ash ai"
+    assert re.search(r"\b(?:recent\s+errors|system\s+errors|event\s+errors)\b", "recent errors") is not None

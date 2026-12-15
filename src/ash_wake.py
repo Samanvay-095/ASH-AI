@@ -1476,6 +1476,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  RGB & Temp     : 'rgb to hex 255 128 0' | 'hex to rgb #ff8000' | 'temp size'\n"
             "  CIDR & Svcs    : 'cidr /24' | 'subnet mask /28' | 'critical services' | 'service health'\n"
             "  Roman & Drives : 'to roman 2026' | 'from roman MMXXVI' | 'drive letters' | 'volumes'\n"
+            "  Case & Errors  : 'slugify <text>' | 'snake case <text>' | 'camel case <text>' | 'recent errors'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1635,6 +1636,54 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Slugify / Snake / Camel Case Converter
+    _m_slug = re.match(r"^slugify\s+(.+)$", command.strip(), re.I)
+    if _m_slug:
+        _sval = re.sub(r"[^a-z0-9]+", "-", _m_slug.group(1).strip().lower()).strip("-")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Slug] {_sval} (copied to clipboard)", flush=True)
+        return f"Slugified to '{_sval}' and copied to your clipboard, Master."
+
+    _m_snake = re.match(r"^snake\s+case\s+(.+)$", command.strip(), re.I)
+    if _m_snake:
+        _snval = re.sub(r"[^a-z0-9]+", "_", _m_snake.group(1).strip().lower()).strip("_")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _snval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Snake Case] {_snval} (copied to clipboard)", flush=True)
+        return f"Converted to '{_snval}' and copied to your clipboard, Master."
+
+    _m_camel = re.match(r"^camel\s+case\s+(.+)$", command.strip(), re.I)
+    if _m_camel:
+        _words_c = [w for w in re.split(r"[^A-Za-z0-9]+", _m_camel.group(1).strip()) if w]
+        _cmval = _words_c[0].lower() + "".join(w.capitalize() for w in _words_c[1:]) if _words_c else ""
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cmval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Camel Case] {_cmval} (copied to clipboard)", flush=True)
+        return f"Converted to '{_cmval}' and copied to your clipboard, Master."
+
+    # Windows Recent System Event Errors Inspector ("recent errors", "system errors", "event errors")
+    if re.search(r"\b(?:recent\s+errors|system\s+errors|event\s+errors)\b", _low_nl):
+        _ps_err = (
+            "Get-WinEvent -FilterHashtable @{LogName='System'; Level=2} -MaxEvents 10 -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.TimeCreated.ToString('MM-dd HH:mm')) [$($_.ProviderName)] $($_.Message.Split(\"`n\")[0])\" }"
+        )
+        _rerr = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_err],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _elist = [ln.strip() for ln in (_rerr.stdout or "").splitlines() if ln.strip()]
+        if _elist:
+            print(f"\n=== RECENT SYSTEM ERRORS ({len(_elist)}) ===\n  - " + "\n  - ".join(_elist), flush=True)
+            return f"Found {len(_elist)} recent System error event(s), Master. Printed them in the terminal."
+        return "No recent System error events found, Master."
 
     # Roman Numeral Converter ("to roman <1-3999>", "from roman <numeral>")
     _m_2rom = re.search(r"\bto\s+roman\s+(\d{1,4})\b", command.strip(), re.I)
