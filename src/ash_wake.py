@@ -1449,6 +1449,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Sec & Random    : 'security status' | 'firewall status' | 'flip a coin' | 'roll a d20' | 'pick between a, b, c'\n"
             "  Display & Case  : 'screen resolution' | 'refresh rate' | 'uppercase clipboard' | 'lowercase clipboard' | 'title case clipboard'\n"
             "  Git & Extract   : 'ash git status' | 'repo status' | 'extract urls' | 'extract emails'\n"
+            "  Svc & Lines     : 'check service <name>' | 'dedupe clipboard' | 'sort clipboard' | 'strip blank lines'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1608,6 +1609,55 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Windows Service Inspector ("check service <name>", "service status <name>")
+    _m_svc = re.match(r"^(?:check\s+service|service\s+status)\s+([a-z0-9_.\-]+)$", command.strip(), re.I)
+    if _m_svc:
+        _sname = _m_svc.group(1).strip()
+        _ps_svc = (
+            f"$s = Get-Service -Name '{_sname}' -ErrorAction SilentlyContinue; "
+            "if ($s) { Write-Output \"$($s.Name) ($($s.DisplayName)): $($s.Status)\" } else { Write-Output 'NOT_FOUND' }"
+        )
+        _rsvc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_svc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _svcout = (_rsvc.stdout or "").strip()
+        if _svcout == "NOT_FOUND":
+            return f"No Windows service named '{_sname}' was found, Master."
+        if _svcout:
+            print(f"\n[Service] {_svcout}", flush=True)
+            return f"Service status, Master: {_svcout}."
+        return f"Master, I couldn't inspect service '{_sname}' right now."
+
+    # Clipboard Line Cleaner ("dedupe clipboard", "sort clipboard", "strip blank lines")
+    _m_lclean = re.search(r"\b(dedupe|deduplicate|sort)\s+clipboard\b|\bstrip\s+blank\s+lines\b", _low_nl)
+    if _m_lclean:
+        _rlc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_lc = _rlc.stdout or ""
+        if not _raw_lc.strip():
+            return "Your clipboard is empty, Master."
+        _lines = _raw_lc.splitlines()
+        _act = (_m_lclean.group(1) or "strip").lower()
+        if _act in ("dedupe", "deduplicate"):
+            _res_lines = list(dict.fromkeys(_lines))
+            _desc = f"deduplicated ({len(_lines)} -> {len(_res_lines)} lines)"
+        elif _act == "sort":
+            _res_lines = sorted(_lines, key=lambda s: s.lower())
+            _desc = f"sorted ({len(_res_lines)} lines)"
+        else:
+            _res_lines = [ln for ln in _lines if ln.strip()]
+            _desc = f"stripped blank lines ({len(_lines)} -> {len(_res_lines)} lines)"
+        _out_lc = "\n".join(_res_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _out_lc],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Clipboard Clean] {_desc}", flush=True)
+        return f"Clipboard {_desc} and copied back, Master."
 
     # ASH Git Repo Inspector ("ash git status", "repo status", "latest ash commit")
     if re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status\s+ash|latest\s+ash\s+commit)\b", _low_nl):

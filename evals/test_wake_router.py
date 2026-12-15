@@ -555,3 +555,18 @@ def test_git_inspector_and_extractor_regexes():
     assert me is not None and me.group(1) == "urls"
     me2 = re.search(r"\bextract\s+(urls|links|emails)(?:\s+from\s+clipboard)?\b", "extract emails from clipboard")
     assert me2 is not None and me2.group(1) == "emails"
+
+
+def test_service_inspector_and_line_cleaner_present():
+    text = _read_wake()
+    assert "Windows Service Inspector" in text
+    assert "Clipboard Line Cleaner" in text
+    assert "Get-Service -Name" in text
+
+
+def test_service_and_line_cleaner_regexes():
+    ms = re.match(r"^(?:check\s+service|service\s+status)\s+([a-z0-9_.\-]+)$", "check service Spooler", re.I)
+    assert ms is not None and ms.group(1) == "Spooler"
+    assert re.search(r"\b(dedupe|deduplicate|sort)\s+clipboard\b|\bstrip\s+blank\s+lines\b", "dedupe clipboard") is not None
+    assert re.search(r"\b(dedupe|deduplicate|sort)\s+clipboard\b|\bstrip\s+blank\s+lines\b", "sort clipboard") is not None
+    assert re.search(r"\b(dedupe|deduplicate|sort)\s+clipboard\b|\bstrip\s+blank\s+lines\b", "strip blank lines") is not None
