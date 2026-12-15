@@ -1484,6 +1484,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Lines & DNS    : 'sort lines clipboard' | 'dedupe lines clipboard' | 'dns cache'\n"
             "  Trim & NICs    : 'trim lines clipboard' | 'clean whitespace clipboard' | 'network adapters'\n"
             "  Base & TCP     : 'to hex 255' | 'to bin 255' | 'tcp connections' | 'active connections'\n"
+            "  ASCII & ARP    : 'to ascii <text>' | 'from ascii <codes>' | 'arp table' | 'arp cache'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1643,6 +1644,48 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # ASCII Encoder & Decoder ("to ascii <text>", "from ascii <codes>")
+    _m_2asc = re.match(r"^to\s+ascii\s+(.+)$", command.strip(), re.I)
+    if _m_2asc:
+        _acodes = " ".join(str(ord(ch)) for ch in _m_2asc.group(1))
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _acodes],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[To ASCII] {_acodes} (copied to clipboard)", flush=True)
+        return "ASCII codes copied to your clipboard, Master."
+
+    _m_fmasc = re.match(r"^from\s+ascii\s+(.+)$", command.strip(), re.I)
+    if _m_fmasc:
+        try:
+            _atxt = "".join(chr(int(tok)) for tok in _m_fmasc.group(1).strip().split())
+        except Exception as _ae:
+            return f"Master, couldn't decode those ASCII codes ({type(_ae).__name__})."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _atxt],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[From ASCII] {_atxt} (copied to clipboard)", flush=True)
+        return f"Decoded '{_atxt}' and copied to your clipboard, Master."
+
+    # Windows ARP / Neighbor Table Inspector ("arp table", "arp cache", "neighbor table")
+    if re.search(r"\b(?:arp\s+table|arp\s+cache|neighbor\s+table)\b", _low_nl):
+        _ps_arp = (
+            "Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.LinkLayerAddress -and $_.State -ne 'Unreachable' } | "
+            "ForEach-Object { \"$($_.IPAddress) -> $($_.LinkLayerAddress) [$($_.State)]\" } | "
+            "Sort-Object -Unique | Select-Object -First 15"
+        )
+        _rarp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_arp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _arplist = [ln.strip() for ln in (_rarp.stdout or "").splitlines() if ln.strip()]
+        if _arplist:
+            print(f"\n=== ARP NEIGHBOR TABLE ({len(_arplist)}) ===\n  - " + "\n  - ".join(_arplist), flush=True)
+            return f"Found {len(_arplist)} active ARP neighbor(s), Master. Printed them in the terminal."
+        return "No active IPv4 ARP neighbors found right now, Master."
 
     # Integer Base Converter ("to hex <int>", "to bin <int>")
     _m_base = re.search(r"\bto\s+(hex|bin|binary)\s+(-?\d+)\b", command.strip(), re.I)

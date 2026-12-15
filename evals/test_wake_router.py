@@ -1078,3 +1078,19 @@ def test_base_converter_and_tcp_connections_regexes():
     assert mb2 is not None and mb2.group(1).lower() == "bin" and mb2.group(2) == "10"
     assert re.search(r"\b(?:tcp\s+connections|active\s+connections|established\s+tcp)\b", "tcp connections") is not None
     assert re.search(r"\b(?:tcp\s+connections|active\s+connections|established\s+tcp)\b", "active connections") is not None
+
+
+def test_ascii_codec_and_arp_table_present():
+    text = _read_wake()
+    assert "ASCII Encoder & Decoder" in text
+    assert "Windows ARP / Neighbor Table Inspector" in text
+    assert "Get-NetNeighbor" in text
+
+
+def test_ascii_codec_and_arp_table_regexes():
+    ma1 = re.match(r"^to\s+ascii\s+(.+)$", "to ascii ASH", re.I)
+    assert ma1 is not None and ma1.group(1) == "ASH"
+    ma2 = re.match(r"^from\s+ascii\s+(.+)$", "from ascii 65 83 72", re.I)
+    assert ma2 is not None and ma2.group(1) == "65 83 72"
+    assert re.search(r"\b(?:arp\s+table|arp\s+cache|neighbor\s+table)\b", "arp table") is not None
+    assert re.search(r"\b(?:arp\s+table|arp\s+cache|neighbor\s+table)\b", "arp cache") is not None
