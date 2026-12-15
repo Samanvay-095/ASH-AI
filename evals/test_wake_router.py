@@ -252,3 +252,19 @@ def test_time_and_clipboard_regexes():
     assert re.search(r"\b(?:what(?:'s|\s+is)?\s+(?:today(?:'s|s)?\s+)?date|today(?:'s|s)?\s+date|what\s+day\s+is\s+it)\b", "what is today's date") is not None
     assert re.search(r"\b(?:pc\s+uptime|system\s+uptime|how\s+long\s+has\s+(?:my\s+)?(?:pc|laptop)\s+been\s+on)\b", "pc uptime") is not None
     assert re.search(r"\b(?:clear|empty|wipe)\s+(?:my\s+)?clipboard\b", "clear clipboard") is not None
+
+
+def test_memory_and_ollama_vram_present():
+    text = _read_wake()
+    assert "Persistent Memory Manager" in text
+    assert "GPU VRAM & Ollama Manager" in text
+    assert "http://127.0.0.1:11434/api/ps" in text
+
+
+def test_memory_and_vram_regexes():
+    rem_pat = re.compile(r"^(?:remember\s+that|remember|save\s+memory)\s+(.+)$", re.I)
+    m = rem_pat.match("remember that my chess club meets Friday")
+    assert m is not None and m.group(1) == "my chess club meets Friday"
+
+    assert re.search(r"\b(?:free\s+vram|unload\s+ollama(?:\s+models?)?|clear\s+vram)\b", "free vram") is not None
+    assert re.search(r"\b(?:list\s+ollama\s+models|ollama\s+models|loaded\s+models)\b", "list ollama models") is not None

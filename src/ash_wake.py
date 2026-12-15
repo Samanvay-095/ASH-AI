@@ -1429,6 +1429,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Self-Dev        : 'ash git status' | 'run ash tests' | 'sync ash'\n"
             "  Calc & Power    : 'calc 25 * 48' | 'turn off display' | 'sleep pc'\n"
             "  Time & Clip     : 'what time is it' | 'todays date' | 'pc uptime' | 'whats in my clipboard' | 'clear clipboard'\n"
+            "  Memory & VRAM   : 'remember that <fact>' | 'what do you remember' | 'forget <term>' | 'list ollama models' | 'free vram'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1588,6 +1589,74 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Persistent Memory Manager (%LOCALAPPDATA%\ASH-AI\memory.json)
+    _mem_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ASH-AI" / "memory.json"
+    _m_rem = re.match(r"^(?:remember\s+that|remember|save\s+memory)\s+(.+)$", command.strip(), re.I)
+    if _m_rem and not re.search(r"\bwhat\s+do\s+you\s+remember\b", _low_nl):
+        _fact = _m_rem.group(1).strip(" .")
+        _mem_file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _items = json.loads(_mem_file.read_text(encoding="utf-8")) if _mem_file.exists() else []
+            if not isinstance(_items, list):
+                _items = []
+        except Exception:
+            _items = []
+        _items.append({"ts": time.strftime("%Y-%m-%d %H:%M"), "fact": _fact})
+        _mem_file.write_text(json.dumps(_items[-100:], indent=2), encoding="utf-8")
+        return f"Got it, Master. I'll remember: {_fact[:80]}."
+
+    if re.search(r"\b(?:what\s+do\s+you\s+remember|list\s+memories|show\s+memory)\b", _low_nl):
+        try:
+            _items = json.loads(_mem_file.read_text(encoding="utf-8")) if _mem_file.exists() else []
+        except Exception:
+            _items = []
+        if not _items:
+            return "I don't have any saved memories yet, Master."
+        _lines = [f"- [{x.get('ts', '')}] {x.get('fact', '')}" for x in _items[-10:]]
+        print("\n=== ASH MEMORY (latest 10) ===\n" + "\n".join(_lines), flush=True)
+        return f"I have {len(_items)} saved memory item(s), Master. Printed the latest in the terminal."
+
+    _m_fgt = re.match(r"^(?:forget\s+about|forget)\s+(.+)$", command.strip(), re.I)
+    if _m_fgt:
+        _term = _m_fgt.group(1).strip().lower()
+        try:
+            _items = json.loads(_mem_file.read_text(encoding="utf-8")) if _mem_file.exists() else []
+        except Exception:
+            _items = []
+        _kept = [x for x in _items if _term not in str(x.get("fact", "")).lower()]
+        _removed = len(_items) - len(_kept)
+        if _removed:
+            _mem_file.write_text(json.dumps(_kept, indent=2), encoding="utf-8")
+            return f"Forgot {_removed} memory item(s) matching '{_term}', Master."
+        return f"I didn't find any saved memory matching '{_term}', Master."
+
+    # GPU VRAM & Ollama Manager ("list ollama models", "free vram", "unload ollama")
+    if re.search(r"\b(?:list\s+ollama\s+models|ollama\s+models|loaded\s+models)\b", _low_nl):
+        try:
+            _ro = httpx.get("http://127.0.0.1:11434/api/ps", timeout=4.0)
+            _models = _ro.json().get("models", []) if _ro.status_code == 200 else []
+            if not _models:
+                return "No Ollama models are currently loaded in VRAM, Master."
+            _names = [f"{m.get('name', '?')} ({round(m.get('size_vram', 0) / (1024**2))} MiB)" for m in _models]
+            print("\n[Ollama VRAM] " + ", ".join(_names), flush=True)
+            return "Loaded in VRAM, Master: " + ", ".join(_names) + "."
+        except Exception:
+            return "Master, I couldn't reach the local Ollama API."
+
+    if re.search(r"\b(?:free\s+vram|unload\s+ollama(?:\s+models?)?|clear\s+vram)\b", _low_nl):
+        try:
+            _ro = httpx.get("http://127.0.0.1:11434/api/ps", timeout=4.0)
+            _models = _ro.json().get("models", []) if _ro.status_code == 200 else []
+            _unloaded = []
+            for _m in _models:
+                _nm = _m.get("name")
+                if _nm:
+                    httpx.post("http://127.0.0.1:11434/api/generate", json={"model": _nm, "keep_alive": 0}, timeout=6.0)
+                    _unloaded.append(_nm)
+            return f"Unloaded {len(_unloaded)} model(s) from VRAM ({', '.join(_unloaded)}), Master." if _unloaded else "VRAM is already clear ? no Ollama models were loaded, Master."
+        except Exception:
+            return "Master, I couldn't unload Ollama models right now."
 
     # Instant Time, Date & PC Uptime ("what time is it", "today's date", "pc uptime")
     if re.search(r"\b(?:what(?:'s|\s+is)?\s+(?:the\s+)?(?:current\s+)?time|time\s+now|tell\s+me\s+the\s+time)\b", _low_nl):
