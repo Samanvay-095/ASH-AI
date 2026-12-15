@@ -1110,3 +1110,19 @@ def test_rot13_caesar_and_listening_ports_regexes():
     assert mc is not None and mc.group(1) == "3" and mc.group(2) == "abc"
     assert re.search(r"\b(?:listening\s+ports|open\s+ports|bound\s+ports)\b", "listening ports") is not None
     assert re.search(r"\b(?:listening\s+ports|open\s+ports|bound\s+ports)\b", "open ports") is not None
+
+
+def test_morse_codec_and_env_inspector_present():
+    text = _read_wake()
+    assert "Morse Code Encoder & Decoder" in text
+    assert "Windows Environment & PATH Inspector" in text
+    assert "=== ENV SUMMARY ===" in text
+
+
+def test_morse_codec_and_env_inspector_regexes():
+    mm1 = re.match(r"^to\s+morse\s+(.+)$", "to morse ash", re.I)
+    assert mm1 is not None and mm1.group(1) == "ash"
+    mm2 = re.match(r"^from\s+morse\s+(.+)$", "from morse .- ... ....", re.I)
+    assert mm2 is not None and mm2.group(1) == ".- ... ...."
+    assert re.search(r"\b(?:env\s+vars|path\s+entries|environment\s+check)\b", "env vars") is not None
+    assert re.search(r"\b(?:env\s+vars|path\s+entries|environment\s+check)\b", "path entries") is not None
