@@ -310,3 +310,21 @@ def test_port_and_unit_converter_regexes():
     conv_pat = re.compile(r"\bconvert\s+(-?\d+(?:\.\d+)?)\s*([a-z]+)\s+(?:to|in)\s+([a-z]+)\b")
     mc = conv_pat.search("convert 100 f to c")
     assert mc is not None and mc.groups() == ("100", "f", "c")
+
+
+def test_file_finder_and_secret_generators_present():
+    text = _read_wake()
+    assert "Local File Finder" in text
+    assert "Secure Password & UUID Generator" in text
+    assert "uuid.uuid4()" in text
+
+
+def test_file_finder_and_password_regexes():
+    find_pat = re.compile(r"^(?:find\s+file|locate\s+file|locate|search\s+files\s+for)\s+(.+)$", re.I)
+    mf = find_pat.match("find file ash_wake.py")
+    assert mf is not None and mf.group(1) == "ash_wake.py"
+
+    pw_pat = re.compile(r"\b(?:generate|create|new)\s+(?:a\s+)?(?:(\d{1,2})\s*(?:char|character|digit)?\s+)?password\b")
+    assert pw_pat.search("generate password") is not None
+    assert pw_pat.search("generate 20 char password") is not None
+    assert re.search(r"\b(?:generate|create|new)\s+(?:a\s+)?uuid\b", "generate uuid") is not None

@@ -1432,6 +1432,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Memory & VRAM   : 'remember that <fact>' | 'what do you remember' | 'forget <term>' | 'list ollama models' | 'free vram'\n"
             "  Power & Desktop : 'power saver mode' | 'balanced power' | 'high performance mode' | 'show desktop' | 'minimize all'\n"
             "  Ports & Units   : 'check port 11434' | 'list listening ports' | 'convert 100 f to c' | 'convert 16 gb to mb'\n"
+            "  Files & Secrets : 'find file <name>' | 'generate password' | 'generate 20 char password' | 'generate uuid'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1591,6 +1592,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Local File Finder ("find file <name>", "locate <name>")
+    _m_find = re.match(r"^(?:find\s+file|locate\s+file|locate|search\s+files\s+for)\s+(.+)$", command.strip(), re.I)
+    if _m_find:
+        _needle = _m_find.group(1).strip().strip('"\'').lower()
+        _skip_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache"}
+        _roots = [
+            Path.home() / "Desktop",
+            Path.home() / "Downloads",
+            Path.home() / "Documents",
+            Path(r"C:\Users\krish\ASH-AI"),
+        ]
+        _hits = []
+        for _root in _roots:
+            if not _root.exists():
+                continue
+            for _dp, _dn, _fn in os.walk(_root):
+                _dn[:] = [d for d in _dn if d.lower() not in _skip_dirs]
+                for _f in _fn:
+                    if _needle in _f.lower():
+                        _hits.append(str(Path(_dp) / _f))
+                        if len(_hits) >= 8:
+                            break
+                if len(_hits) >= 8:
+                    break
+            if len(_hits) >= 8:
+                break
+        if _hits:
+            print(f"\n=== FILE MATCHES ({len(_hits)}) ===\n  - " + "\n  - ".join(_hits), flush=True)
+            return f"Found {len(_hits)} match(es) for '{_needle}', Master. Printed paths in the terminal."
+        return f"No files matching '{_needle}' found in Desktop, Downloads, Documents, or ASH-AI, Master."
+
+    # Secure Password & UUID Generator ("generate password", "generate 20 char password", "generate uuid")
+    if re.search(r"\b(?:generate|create|new)\s+(?:a\s+)?(?:(\d{1,2})\s*(?:char|character|digit)?\s+)?password\b", _low_nl):
+        import secrets as _secrets
+        import string as _string
+        _mp = re.search(r"\b(\d{1,2})\s*(?:char|character|digit)?\s+password\b", _low_nl)
+        _plen = max(8, min(64, int(_mp.group(1)))) if _mp else 16
+        _alphabet = _string.ascii_letters + _string.digits + "!@#$%^&*-_"
+        _pw = "".join(_secrets.choice(_alphabet) for _ in range(_plen))
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pw],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Password] {_pw} (copied to clipboard)", flush=True)
+        return f"Generated a {_plen}-character password and copied it to your clipboard, Master."
+
+    if re.search(r"\b(?:generate|create|new)\s+(?:a\s+)?uuid\b", _low_nl):
+        import uuid as _uuid
+        _u = str(_uuid.uuid4())
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _u],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[UUID] {_u} (copied to clipboard)", flush=True)
+        return f"Generated UUID {_u} and copied it to your clipboard, Master."
 
     # Dev Port Inspector ("check port 8000", "what's on port 11434", "list listening ports")
     _m_port = re.search(r"\b(?:check\s+port|what(?:'s|s|\s+is)\s+(?:on|using)\s+port|who\s+is\s+on\s+port)\s+(\d{2,5})\b", _low_nl)
