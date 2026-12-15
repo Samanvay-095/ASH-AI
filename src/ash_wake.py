@@ -1431,6 +1431,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Time & Clip     : 'what time is it' | 'todays date' | 'pc uptime' | 'whats in my clipboard' | 'clear clipboard'\n"
             "  Memory & VRAM   : 'remember that <fact>' | 'what do you remember' | 'forget <term>' | 'list ollama models' | 'free vram'\n"
             "  Power & Desktop : 'power saver mode' | 'balanced power' | 'high performance mode' | 'show desktop' | 'minimize all'\n"
+            "  Ports & Units   : 'check port 11434' | 'list listening ports' | 'convert 100 f to c' | 'convert 16 gb to mb'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1590,6 +1591,82 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Dev Port Inspector ("check port 8000", "what's on port 11434", "list listening ports")
+    _m_port = re.search(r"\b(?:check\s+port|what(?:'s|s|\s+is)\s+(?:on|using)\s+port|who\s+is\s+on\s+port)\s+(\d{2,5})\b", _low_nl)
+    if _m_port:
+        _pnum = int(_m_port.group(1))
+        _ps_port = (
+            f"$c = Get-NetTCPConnection -LocalPort {_pnum} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; "
+            "Write-Output \"$($p.ProcessName) (PID $($c.OwningProcess))\" } else { Write-Output 'FREE' }"
+        )
+        _rp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_port],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _pout = (_rp.stdout or "").strip()
+        if _pout == "FREE":
+            return f"Port {_pnum} is free, Master."
+        if _pout:
+            print(f"\n[Port {_pnum}] {_pout}", flush=True)
+            return f"Port {_pnum} is used by {_pout}, Master."
+        return f"Master, I couldn't inspect port {_pnum} right now."
+
+    if re.search(r"\b(?:list\s+listening\s+ports|open\s+ports|active\s+ports)\b", _low_nl):
+        _ps_lp = (
+            "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+            "Sort-Object LocalPort -Unique | Select-Object -First 10 | ForEach-Object { "
+            "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "\"$($_.LocalPort) -> $($p.ProcessName) (PID $($_.OwningProcess))\" }"
+        )
+        _rlp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_lp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _lplines = [ln.strip() for ln in (_rlp.stdout or "").splitlines() if ln.strip()]
+        if _lplines:
+            print("\n=== LISTENING PORTS (top 10) ===\n  - " + "\n  - ".join(_lplines), flush=True)
+            return f"Printed {len(_lplines)} listening ports in the terminal, Master."
+        return "No listening TCP ports found, Master."
+
+    # Offline Unit Converter ("convert 100 f to c", "convert 5 km to miles", "convert 16 gb to mb")
+    _m_conv = re.search(r"\bconvert\s+(-?\d+(?:\.\d+)?)\s*([a-z]+)\s+(?:to|in)\s+([a-z]+)\b", _low_nl)
+    if _m_conv:
+        _val = float(_m_conv.group(1))
+        _u1, _u2 = _m_conv.group(2).lower(), _m_conv.group(3).lower()
+        _alias = {
+            "celsius": "c", "fahrenheit": "f", "kelvin": "k",
+            "kilometer": "km", "kilometers": "km", "mile": "mi", "miles": "mi",
+            "meter": "m", "meters": "m", "foot": "ft", "feet": "ft", "inch": "in", "inches": "in", "cm": "cm",
+            "kilogram": "kg", "kilograms": "kg", "pound": "lb", "pounds": "lb", "lbs": "lb",
+            "gram": "g", "grams": "g", "ounce": "oz", "ounces": "oz",
+            "kb": "kb", "mb": "mb", "gb": "gb", "tb": "tb",
+        }
+        _a, _b = _alias.get(_u1, _u1), _alias.get(_u2, _u2)
+        _res = None
+        if _a == "c" and _b == "f":
+            _res = (_val * 9.0 / 5.0) + 32.0
+        elif _a == "f" and _b == "c":
+            _res = (_val - 32.0) * 5.0 / 9.0
+        elif _a == "c" and _b == "k":
+            _res = _val + 273.15
+        elif _a == "k" and _b == "c":
+            _res = _val - 273.15
+        else:
+            _groups = [
+                {"m": 1.0, "km": 1000.0, "cm": 0.01, "mi": 1609.344, "ft": 0.3048, "in": 0.0254},
+                {"g": 1.0, "kg": 1000.0, "lb": 453.59237, "oz": 28.349523},
+                {"kb": 1.0, "mb": 1024.0, "gb": 1048576.0, "tb": 1073741824.0},
+            ]
+            for _grp in _groups:
+                if _a in _grp and _b in _grp:
+                    _res = _val * _grp[_a] / _grp[_b]
+                    break
+        if _res is not None:
+            _fmt = str(int(_res)) if _res.is_integer() else f"{_res:.4g}"
+            print(f"\n[Convert] {_val:g} {_u1} = {_fmt} {_u2}", flush=True)
+            return f"{_val:g} {_u1} is {_fmt} {_u2}, Master."
 
     # Windows Power Plan Switcher ("power saver mode", "balanced power", "high performance mode")
     _m_pwr = re.search(r"\b(power\s+saver|balanced|high\s+performance|performance)\s*(?:power\s+)?(?:mode|plan|power)?\b", _low_nl)

@@ -291,3 +291,22 @@ def test_power_plan_and_desktop_regexes():
     desk_pat = re.compile(r"\b(?:minimize\s+all(?:\s+windows)?|show\s+(?:my\s+)?desktop|hide\s+all\s+windows)\b")
     assert desk_pat.search("minimize all windows") is not None
     assert desk_pat.search("show desktop") is not None
+
+
+def test_port_inspector_and_unit_converter_present():
+    text = _read_wake()
+    assert "Dev Port Inspector" in text
+    assert "Offline Unit Converter" in text
+    assert "Get-NetTCPConnection -LocalPort" in text
+
+
+def test_port_and_unit_converter_regexes():
+    port_pat = re.compile(r"\b(?:check\s+port|what(?:'s|s|\s+is)\s+(?:on|using)\s+port|who\s+is\s+on\s+port)\s+(\d{2,5})\b")
+    m1 = port_pat.search("check port 11434")
+    assert m1 is not None and m1.group(1) == "11434"
+    m2 = port_pat.search("what's on port 8000")
+    assert m2 is not None and m2.group(1) == "8000"
+
+    conv_pat = re.compile(r"\bconvert\s+(-?\d+(?:\.\d+)?)\s*([a-z]+)\s+(?:to|in)\s+([a-z]+)\b")
+    mc = conv_pat.search("convert 100 f to c")
+    assert mc is not None and mc.groups() == ("100", "f", "c")
