@@ -1451,6 +1451,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Git & Extract   : 'ash git status' | 'repo status' | 'extract urls' | 'extract emails'\n"
             "  Svc & Lines     : 'check service <name>' | 'dedupe clipboard' | 'sort clipboard' | 'strip blank lines'\n"
             "  Uptime & Epoch  : 'system uptime' | 'last boot' | 'unix timestamp' | 'convert epoch <ts>'\n"
+            "  USB & URL       : 'usb devices' | 'list usb' | 'url encode <text>' | 'url decode <text>'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1610,6 +1611,38 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Connected USB Peripherals Inspector ("usb devices", "list usb", "connected usb")
+    if re.search(r"\b(?:list\s+usb|usb\s+devices|connected\s+usb(?:\s+devices)?)\b", _low_nl):
+        _ps_usb = (
+            "Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.InstanceId -like 'USB*' -and $_.FriendlyName -and "
+            "$_.FriendlyName -notlike '*Root Hub*' -and $_.FriendlyName -notlike '*Composite Device*' -and "
+            "$_.FriendlyName -notlike '*Host Controller*' } | "
+            "Select-Object -ExpandProperty FriendlyName -Unique | Select-Object -First 12"
+        )
+        _rusb = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_usb],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _udevs = [ln.strip() for ln in (_rusb.stdout or "").splitlines() if ln.strip()]
+        if _udevs:
+            print(f"\n=== USB DEVICES ({len(_udevs)}) ===\n  - " + "\n  - ".join(_udevs), flush=True)
+            return f"Found {len(_udevs)} connected USB device(s): {', '.join(_udevs[:3])}, Master."
+        return "No external USB peripherals detected right now, Master."
+
+    # Offline URL Encoder & Decoder ("url encode <text>", "url decode <text>")
+    _m_urlc = re.match(r"^url\s+(encode|decode)\s+(.+)$", command.strip(), re.I)
+    if _m_urlc:
+        from urllib.parse import quote as _uquote, unquote as _uunquote
+        _umode, _upayload = _m_urlc.group(1).lower(), _m_urlc.group(2).strip()
+        _ures = _uquote(_upayload, safe="") if _umode == "encode" else _uunquote(_upayload)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ures],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[URL {_umode}] {_ures} (copied to clipboard)", flush=True)
+        return f"URL {_umode}d result copied to your clipboard, Master."
 
     # System Uptime & Last Boot Inspector ("system uptime", "last boot", "how long has my pc been on")
     if re.search(r"\b(?:system\s+uptime|pc\s+uptime|uptime|last\s+boot(?:\s+time)?|how\s+long\s+has\s+my\s+pc\s+been\s+on)\b", _low_nl):

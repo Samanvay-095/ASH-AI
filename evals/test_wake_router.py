@@ -584,3 +584,17 @@ def test_uptime_and_epoch_regexes():
     assert re.search(r"\b(?:unix\s+timestamp|current\s+epoch|epoch\s+time)\b", "unix timestamp") is not None
     me = re.match(r"^(?:convert\s+epoch|from\s+epoch|epoch)\s+(\d{9,13})$", "convert epoch 1700000000", re.I)
     assert me is not None and me.group(1) == "1700000000"
+
+
+def test_usb_inspector_and_url_codec_present():
+    text = _read_wake()
+    assert "Connected USB Peripherals Inspector" in text
+    assert "Offline URL Encoder & Decoder" in text
+    assert "=== USB DEVICES (" in text
+
+
+def test_usb_and_url_codec_regexes():
+    assert re.search(r"\b(?:list\s+usb|usb\s+devices|connected\s+usb(?:\s+devices)?)\b", "usb devices") is not None
+    assert re.search(r"\b(?:list\s+usb|usb\s+devices|connected\s+usb(?:\s+devices)?)\b", "list usb") is not None
+    mu = re.match(r"^url\s+(encode|decode)\s+(.+)$", "url encode hello world", re.I)
+    assert mu is not None and mu.group(1).lower() == "encode" and mu.group(2) == "hello world"
