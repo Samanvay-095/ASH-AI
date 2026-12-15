@@ -705,3 +705,17 @@ def test_cron_and_proxy_regexes():
     assert mc is not None and mc.group(1) == "*/15 * * * *"
     assert re.search(r"\b(?:proxy\s+status|check\s+proxy|system\s+proxy)\b", "proxy status") is not None
     assert re.search(r"\b(?:proxy\s+status|check\s+proxy|system\s+proxy)\b", "check proxy") is not None
+
+
+def test_csv_inspector_and_lock_pc_present():
+    text = _read_wake()
+    assert "Clipboard CSV / TSV Inspector" in text
+    assert "Windows Lock Workstation Trigger" in text
+    assert "LockWorkStation" in text
+
+
+def test_csv_and_lock_regexes():
+    assert re.search(r"\b(?:count\s+csv|inspect\s+csv|csv\s+stats|clipboard\s+table)\b", "count csv") is not None
+    assert re.search(r"\b(?:count\s+csv|inspect\s+csv|csv\s+stats|clipboard\s+table)\b", "inspect csv") is not None
+    assert re.search(r"\b(?:lock\s+pc|lock\s+screen|lock\s+workstation|lock\s+computer)\b", "lock pc") is not None
+    assert re.search(r"\b(?:lock\s+pc|lock\s+screen|lock\s+workstation|lock\s+computer)\b", "lock screen") is not None

@@ -1459,6 +1459,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  JWT & Hosts     : 'decode jwt' | 'inspect jwt' | 'show hosts' | 'hosts file'\n"
             "  Regex & Tasks   : 'test regex <pattern>' | 'scheduled tasks'\n"
             "  Cron & Proxy    : 'explain cron */15 * * * *' | 'proxy status' | 'check proxy'\n"
+            "  CSV & Lock      : 'count csv' | 'inspect csv' | 'lock pc' | 'lock screen'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1618,6 +1619,31 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard CSV / TSV Inspector ("count csv", "inspect csv", "clipboard table")
+    if re.search(r"\b(?:count\s+csv|inspect\s+csv|csv\s+stats|clipboard\s+table)\b", _low_nl):
+        import csv as _csv, io as _io
+        _rcsv = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_csv = (_rcsv.stdout or "").strip()
+        if not _raw_csv:
+            return "Your clipboard is empty, Master."
+        _delim = "\t" if "\t" in _raw_csv else ","
+        _rows = list(_csv.reader(_io.StringIO(_raw_csv), delimiter=_delim))
+        _ncols = max((len(r) for r in _rows), default=0)
+        _dname = "TAB" if _delim == "\t" else "COMMA"
+        print(f"\n[CSV Stats] {len(_rows)} row(s) x {_ncols} col(s) [delim={_dname}]", flush=True)
+        return f"Clipboard table has {len(_rows)} row(s) and up to {_ncols} column(s) ({_dname}-delimited), Master."
+
+    # Windows Lock Workstation Trigger ("lock pc", "lock screen", "lock workstation")
+    if re.search(r"\b(?:lock\s+pc|lock\s+screen|lock\s+workstation|lock\s+computer)\b", _low_nl):
+        subprocess.run(
+            ["rundll32.exe", "user32.dll,LockWorkStation"],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        return "Locking your Windows workstation now, Master."
 
     # Offline Cron Expression Explainer ("explain cron <5-field expr>")
     _m_cron = re.match(r"^(?:explain\s+cron|cron\s+explain)\s+(.+)$", command.strip(), re.I)
