@@ -416,3 +416,18 @@ def test_dev_versions_and_launch_regexes():
     assert re.search(r"\b(?:dev\s+versions|tool\s+versions|check\s+dev\s+tools|toolchain\s+versions)\b", "dev versions") is not None
     ml = re.match(r"^launch\s+([a-z0-9 ._-]+)$", "launch vs code", re.I)
     assert ml is not None and ml.group(1) == "vs code"
+
+
+def test_recycle_bin_and_window_audio_present():
+    text = _read_wake()
+    assert "Recycle Bin Manager" in text
+    assert "Active Window & Audio Device Inspector" in text
+    assert "Clear-RecycleBin -Force" in text
+    assert "Win32_SoundDevice" in text
+
+
+def test_recycle_bin_and_window_audio_regexes():
+    assert re.search(r"\b(?:recycle\s+bin\s+status|check\s+recycle\s+bin|trash\s+status)\b", "recycle bin status") is not None
+    assert re.search(r"\b(?:empty\s+recycle\s+bin|clear\s+recycle\s+bin|empty\s+trash)\b", "empty recycle bin") is not None
+    assert re.search(r"\b(?:active\s+window|what\s+window\s+is\s+open|current\s+window)\b", "active window") is not None
+    assert re.search(r"\b(?:audio\s+device|output\s+device|sound\s+devices|list\s+audio\s+devices)\b", "audio device") is not None

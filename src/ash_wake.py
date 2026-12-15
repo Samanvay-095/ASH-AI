@@ -1440,6 +1440,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Watch & Boot    : 'start stopwatch' | 'stopwatch lap' | 'stop stopwatch' | 'startup apps'\n"
             "  Disk & Clock    : 'disk space' | 'free space' | 'time in london' | 'time in tokyo' | 'time in utc'\n"
             "  Apps & Tools    : 'launch vs code' | 'launch terminal' | 'launch calculator' | 'dev versions'\n"
+            "  Bin & Audio     : 'recycle bin status' | 'empty recycle bin' | 'active window' | 'audio device'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1599,6 +1600,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Recycle Bin Manager ("recycle bin status", "empty recycle bin")
+    if re.search(r"\b(?:recycle\s+bin\s+status|check\s+recycle\s+bin|trash\s+status)\b", _low_nl):
+        _ps_rb = (
+            "$sh = New-Object -ComObject Shell.Application; "
+            "$items = $sh.NameSpace(0xA).Items(); "
+            "$cnt = $items.Count; "
+            "$sz = 0; foreach ($i in $items) { $sz += $i.Size }; "
+            "$mb = [math]::Round($sz / 1MB, 1); "
+            "Write-Output \"$cnt item(s), ${mb} MB\""
+        )
+        _rrb = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_rb],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _rbout = (_rrb.stdout or "").strip()
+        if _rbout:
+            print(f"\n[Recycle Bin] {_rbout}", flush=True)
+            return f"Your Recycle Bin has {_rbout}, Master."
+        return "Master, I couldn't inspect the Recycle Bin right now."
+
+    if re.search(r"\b(?:empty\s+recycle\s+bin|clear\s+recycle\s+bin|empty\s+trash)\b", _low_nl):
+        _rerb = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        return "Emptied the Windows Recycle Bin, Master." if _rerb.returncode == 0 else "Master, I couldn't empty the Recycle Bin."
+
+    # Active Window & Audio Device Inspector ("active window", "audio device", "output device")
+    if re.search(r"\b(?:active\s+window|what\s+window\s+is\s+open|current\s+window)\b", _low_nl):
+        _ps_aw = (
+            "Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; "
+            "public class Win { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); "
+            "[DllImport(\"user32.dll\")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n); }'; "
+            "$sb = New-Object System.Text.StringBuilder 256; "
+            "[void][Win]::GetWindowText([Win]::GetForegroundWindow(), $sb, 256); "
+            "Write-Output $sb.ToString()"
+        )
+        _raw = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_aw],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _wtitle = (_raw.stdout or "").strip()
+        if _wtitle:
+            print(f"\n[Active Window] {_wtitle}", flush=True)
+            return f"Active window is {_wtitle[:80]}, Master."
+        return "Master, I couldn't detect an active window title right now."
+
+    if re.search(r"\b(?:audio\s+device|output\s+device|sound\s+devices|list\s+audio\s+devices)\b", _low_nl):
+        _ps_aud = (
+            "Get-CimInstance Win32_SoundDevice | Where-Object { $_.Status -eq 'OK' } | "
+            "Select-Object -ExpandProperty Name"
+        )
+        _raud = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_aud],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _devs = [ln.strip() for ln in (_raud.stdout or "").splitlines() if ln.strip()]
+        if _devs:
+            print("\n=== AUDIO DEVICES ===\n  - " + "\n  - ".join(_devs), flush=True)
+            return f"Found {len(_devs)} active audio device(s): {', '.join(_devs[:3])}, Master."
+        return "Master, I couldn't list your audio devices right now."
 
     # Dev Toolchain Version Checker ("dev versions", "tool versions", "check dev tools")
     if re.search(r"\b(?:dev\s+versions|tool\s+versions|check\s+dev\s+tools|toolchain\s+versions)\b", _low_nl):
