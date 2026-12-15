@@ -431,3 +431,18 @@ def test_recycle_bin_and_window_audio_regexes():
     assert re.search(r"\b(?:empty\s+recycle\s+bin|clear\s+recycle\s+bin|empty\s+trash)\b", "empty recycle bin") is not None
     assert re.search(r"\b(?:active\s+window|what\s+window\s+is\s+open|current\s+window)\b", "active window") is not None
     assert re.search(r"\b(?:audio\s+device|output\s+device|sound\s+devices|list\s+audio\s+devices)\b", "audio device") is not None
+
+
+def test_battery_and_env_inspector_present():
+    text = _read_wake()
+    assert "Battery & Charging Inspector" in text
+    assert "Safe Env & PATH Inspector" in text
+    assert "Win32_Battery" in text
+    assert "=== PATH (" in text
+
+
+def test_battery_and_env_regexes():
+    assert re.search(r"\b(?:battery\s+status|battery\s+level|battery\s+percent|check\s+battery|am\s+i\s+charging)\b", "battery status") is not None
+    me = re.match(r"^(?:check\s+env|get\s+env|env)\s+([a-z0-9_]+)$", "check env USERNAME", re.I)
+    assert me is not None and me.group(1) == "USERNAME"
+    assert re.search(r"\b(?:show\s+path|list\s+path|env\s+path)\b", "show path") is not None

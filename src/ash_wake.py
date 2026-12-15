@@ -1441,6 +1441,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Disk & Clock    : 'disk space' | 'free space' | 'time in london' | 'time in tokyo' | 'time in utc'\n"
             "  Apps & Tools    : 'launch vs code' | 'launch terminal' | 'launch calculator' | 'dev versions'\n"
             "  Bin & Audio     : 'recycle bin status' | 'empty recycle bin' | 'active window' | 'audio device'\n"
+            "  Battery & Env   : 'battery status' | 'check env <VAR>' | 'show path'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1600,6 +1601,45 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Battery & Charging Inspector ("battery status", "battery level", "am i charging")
+    if re.search(r"\b(?:battery\s+status|battery\s+level|battery\s+percent|check\s+battery|am\s+i\s+charging)\b", _low_nl):
+        _ps_bat = (
+            "$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($b) { "
+            "$st = if ($b.BatteryStatus -eq 2) { 'Charging / AC' } elseif ($b.BatteryStatus -eq 1) { 'Discharging' } else { 'Plugged In' }; "
+            "$rem = if ($b.EstimatedRunTime -and $b.EstimatedRunTime -lt 70000) { \" (~$($b.EstimatedRunTime) min left)\" } else { '' }; "
+            "Write-Output \"$($b.EstimatedChargeRemaining)% - $st$rem\" "
+            "} else { Write-Output 'NO_BATTERY' }"
+        )
+        _rbat = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bat],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _bout = (_rbat.stdout or "").strip()
+        if _bout == "NO_BATTERY":
+            return "No battery detected (desktop or AC-only power), Master."
+        if _bout:
+            print(f"\n[Battery] {_bout}", flush=True)
+            return f"Battery is at {_bout}, Master."
+        return "Master, I couldn't read battery status right now."
+
+    # Safe Env & PATH Inspector ("check env <VAR>", "show path", "list path")
+    _m_env = re.match(r"^(?:check\s+env|get\s+env|env)\s+([a-z0-9_]+)$", command.strip(), re.I)
+    if _m_env:
+        _ekey = _m_env.group(1).strip()
+        _eval = os.environ.get(_ekey) or os.environ.get(_ekey.upper())
+        if _eval is None:
+            return f"Environment variable '{_ekey}' is not set, Master."
+        _sensitive = any(s in _ekey.upper() for s in ("KEY", "TOKEN", "SECRET", "PASS", "AUTH"))
+        _disp = f"{_eval[:4]}***{_eval[-2:]} (masked, {len(_eval)} chars)" if _sensitive and len(_eval) > 6 else _eval
+        print(f"\n[Env] {_ekey} = {_disp}", flush=True)
+        return f"{_ekey} is set ({_disp[:80]}), Master."
+
+    if re.search(r"\b(?:show\s+path|list\s+path|env\s+path)\b", _low_nl):
+        _pitems = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
+        print(f"\n=== PATH ({len(_pitems)} entries, showing first 12) ===\n  - " + "\n  - ".join(_pitems[:12]), flush=True)
+        return f"Your PATH has {len(_pitems)} entries, Master. Printed the first 12 in the terminal."
 
     # Recycle Bin Manager ("recycle bin status", "empty recycle bin")
     if re.search(r"\b(?:recycle\s+bin\s+status|check\s+recycle\s+bin|trash\s+status)\b", _low_nl):
