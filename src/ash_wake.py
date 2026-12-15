@@ -1454,6 +1454,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  USB & URL       : 'usb devices' | 'list usb' | 'url encode <text>' | 'url decode <text>'\n"
             "  Pkg & Color     : 'check package <name>' | 'hex to rgb #ff5733' | 'rgb to hex 255 87 51'\n"
             "  Base & DNS      : 'to hex 255' | 'to bin 42' | 'from hex ff' | 'dns lookup github.com'\n"
+            "  Net & Slug      : 'mac address' | 'network adapters' | 'slugify <text>' | 'reverse text <text>'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1613,6 +1614,44 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Network Adapter & MAC Address Inspector ("mac address", "network adapters", "list adapters")
+    if re.search(r"\b(?:mac\s+address|network\s+adapters|list\s+adapters|net\s+adapters)\b", _low_nl):
+        _ps_mac = (
+            "Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | "
+            "ForEach-Object { \"$($_.Name): $($_.MacAddress) ($($_.LinkSpeed))\" }"
+        )
+        _rmac = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_mac],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _mlines = [ln.strip() for ln in (_rmac.stdout or "").splitlines() if ln.strip()]
+        if _mlines:
+            print("\n=== NETWORK ADAPTERS ===\n  - " + "\n  - ".join(_mlines), flush=True)
+            return f"Found {len(_mlines)} active network adapter(s), Master. Printed details in the terminal."
+        return "No active network adapters found right now, Master."
+
+    # Offline Slugify & Reverse Text ("slugify <text>", "reverse text <text>")
+    _m_slug = re.match(r"^slugify\s+(.+)$", command.strip(), re.I)
+    if _m_slug:
+        _raw_s = _m_slug.group(1).strip().lower()
+        _slug = re.sub(r"[^a-z0-9]+", "-", _raw_s).strip("-")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _slug],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Slug] {_slug} (copied to clipboard)", flush=True)
+        return f"Slugified to {_slug} and copied to your clipboard, Master."
+
+    _m_rev = re.match(r"^reverse\s+text\s+(.+)$", command.strip(), re.I)
+    if _m_rev:
+        _rev = _m_rev.group(1)[::-1]
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rev],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Reversed] {_rev} (copied to clipboard)", flush=True)
+        return f"Reversed text copied to your clipboard, Master."
 
     # Offline Number Base Converter ("to hex <n>", "to bin <n>", "from hex <val>", "from bin <val>")
     _m_tobase = re.match(r"^(?:to|dec\s+to)\s+(hex|bin|binary)\s+(-?\d+)$", command.strip(), re.I)

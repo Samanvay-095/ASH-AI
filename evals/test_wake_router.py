@@ -630,3 +630,19 @@ def test_base_converter_and_dns_regexes():
     assert m2 is not None and m2.group(3) == "0xff"
     m3 = re.match(r"^(?:dns\s+lookup|resolve\s+dns|resolve)\s+([a-z0-9.\-]+)$", "dns lookup github.com", re.I)
     assert m3 is not None and m3.group(1) == "github.com"
+
+
+def test_mac_inspector_and_slug_reverse_present():
+    text = _read_wake()
+    assert "Network Adapter & MAC Address Inspector" in text
+    assert "Offline Slugify & Reverse Text" in text
+    assert "Get-NetAdapter" in text
+
+
+def test_mac_and_slug_reverse_regexes():
+    assert re.search(r"\b(?:mac\s+address|network\s+adapters|list\s+adapters|net\s+adapters)\b", "mac address") is not None
+    assert re.search(r"\b(?:mac\s+address|network\s+adapters|list\s+adapters|net\s+adapters)\b", "network adapters") is not None
+    ms = re.match(r"^slugify\s+(.+)$", "slugify Hello World 2026!", re.I)
+    assert ms is not None and ms.group(1) == "Hello World 2026!"
+    mr = re.match(r"^reverse\s+text\s+(.+)$", "reverse text ASH AI", re.I)
+    assert mr is not None and mr.group(1) == "ASH AI"
