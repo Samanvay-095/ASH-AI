@@ -1448,6 +1448,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  DL & Bluetooth  : 'recent downloads' | 'bluetooth devices'\n"
             "  Sec & Random    : 'security status' | 'firewall status' | 'flip a coin' | 'roll a d20' | 'pick between a, b, c'\n"
             "  Display & Case  : 'screen resolution' | 'refresh rate' | 'uppercase clipboard' | 'lowercase clipboard' | 'title case clipboard'\n"
+            "  Git & Extract   : 'ash git status' | 'repo status' | 'extract urls' | 'extract emails'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1607,6 +1608,52 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # ASH Git Repo Inspector ("ash git status", "repo status", "latest ash commit")
+    if re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status\s+ash|latest\s+ash\s+commit)\b", _low_nl):
+        _rgs = subprocess.run(
+            ["git", "-C", r"C:\Users\krish\ASH-AI", "status", "-sb"],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        _rgl = subprocess.run(
+            ["git", "-C", r"C:\Users\krish\ASH-AI", "log", "-1", "--oneline"],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        _st_lines = [ln.strip() for ln in (_rgs.stdout or "").splitlines() if ln.strip()]
+        _last_c = (_rgl.stdout or "").strip()
+        if _rgs.returncode == 0 and _st_lines:
+            _dirty = max(0, len(_st_lines) - 1)
+            print(f"\n=== ASH GIT STATUS ===\n" + "\n".join(_st_lines) + (f"\nLatest: {_last_c}" if _last_c else ""), flush=True)
+            _state_txt = "working tree clean" if _dirty == 0 else f"{_dirty} modified/untracked file(s)"
+            return f"ASH repo is on {_st_lines[0].replace('## ', '')} ({_state_txt}). Latest commit: {_last_c}, Master."
+        return "Master, I couldn't read the ASH-AI git status right now."
+
+    # Clipboard Link & Email Extractor ("extract urls", "extract links", "extract emails")
+    _m_ext = re.search(r"\bextract\s+(urls|links|emails)(?:\s+from\s+clipboard)?\b", _low_nl)
+    if _m_ext:
+        _emode = _m_ext.group(1).lower()
+        _rext = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_e = _rext.stdout or ""
+        if not _raw_e.strip():
+            return "Your clipboard is empty, Master."
+        if _emode in ("urls", "links"):
+            _found = list(dict.fromkeys(re.findall(r"https?://[^\s<>\"\')\]]+", _raw_e)))
+            _lbl = "URL"
+        else:
+            _found = list(dict.fromkeys(re.findall(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}", _raw_e)))
+            _lbl = "email"
+        if not _found:
+            return f"No {_lbl}s found in your clipboard, Master."
+        _joined = "\n".join(_found)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _joined],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== EXTRACTED {_lbl.upper()}S ({len(_found)}) ===\n  - " + "\n  - ".join(_found[:15]), flush=True)
+        return f"Extracted {len(_found)} unique {_lbl}(s) and copied them to your clipboard, Master."
 
     # Display Resolution & Refresh Rate Inspector ("screen resolution", "display info", "refresh rate")
     if re.search(r"\b(?:screen\s+resolution|display\s+info|display\s+resolution|refresh\s+rate)\b", _low_nl):

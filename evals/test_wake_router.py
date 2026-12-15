@@ -539,3 +539,19 @@ def test_display_and_case_regexes():
     assert re.search(r"\b(?:screen\s+resolution|display\s+info|display\s+resolution|refresh\s+rate)\b", "refresh rate") is not None
     mc = re.search(r"\b(uppercase|lowercase|title\s+case)\s+clipboard\b", "title case clipboard")
     assert mc is not None and mc.group(1) == "title case"
+
+
+def test_git_inspector_and_clipboard_extractor_present():
+    text = _read_wake()
+    assert "ASH Git Repo Inspector" in text
+    assert "Clipboard Link & Email Extractor" in text
+    assert "=== ASH GIT STATUS ===" in text
+
+
+def test_git_inspector_and_extractor_regexes():
+    assert re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status\s+ash|latest\s+ash\s+commit)\b", "ash git status") is not None
+    assert re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status\s+ash|latest\s+ash\s+commit)\b", "repo status") is not None
+    me = re.search(r"\bextract\s+(urls|links|emails)(?:\s+from\s+clipboard)?\b", "extract urls")
+    assert me is not None and me.group(1) == "urls"
+    me2 = re.search(r"\bextract\s+(urls|links|emails)(?:\s+from\s+clipboard)?\b", "extract emails from clipboard")
+    assert me2 is not None and me2.group(1) == "emails"
