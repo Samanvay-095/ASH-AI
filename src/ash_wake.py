@@ -1481,6 +1481,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Stats & Tasks  : 'count words' | 'clipboard stats' | 'scheduled tasks' | 'list tasks'\n"
             "  B64U & Startup : 'b64url encode <text>' | 'b64url decode <text>' | 'startup apps'\n"
             "  JSON & Firewll : 'pretty json clipboard' | 'minify json clipboard' | 'firewall status'\n"
+            "  Lines & DNS    : 'sort lines clipboard' | 'dedupe lines clipboard' | 'dns cache'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1640,6 +1641,53 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Line Sorter & Deduplicator ("sort lines clipboard", "dedupe lines clipboard")
+    _m_lmod = re.search(r"\b(sort|dedupe|unique)\s+lines(?:\s+clipboard)?\b", _low_nl)
+    if _m_lmod:
+        _lact = _m_lmod.group(1).lower()
+        _rlm = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_l = (_rlm.stdout or "").replace("\r\n", "\n")
+        if not _raw_l.strip():
+            return "Your clipboard is empty, Master."
+        _lines_in = _raw_l.splitlines()
+        if _lact == "sort":
+            _lines_out = sorted(_lines_in)
+        else:
+            _seen_l = set()
+            _lines_out = []
+            for _ln in _lines_in:
+                if _ln not in _seen_l:
+                    _seen_l.add(_ln)
+                    _lines_out.append(_ln)
+        _lout_str = "\n".join(_lines_out)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _lout_str],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Lines {_lact}] {len(_lines_in)} -> {len(_lines_out)} line(s) (copied to clipboard)", flush=True)
+        return f"Processed {len(_lines_in)} line(s) into {len(_lines_out)} and copied to clipboard, Master."
+
+    # Windows DNS Client Cache Inspector ("dns cache", "dns entries", "cached dns")
+    if re.search(r"\b(?:dns\s+cache|dns\s+entries|cached\s+dns)\b", _low_nl):
+        _ps_dns = (
+            "Get-DnsClientCache -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Entry -and $_.Status -eq 0 } | "
+            "ForEach-Object { \"$($_.Entry) -> $($_.Data)\" } | "
+            "Sort-Object -Unique | Select-Object -First 15"
+        )
+        _rdns = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dns],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dnslist = [ln.strip() for ln in (_rdns.stdout or "").splitlines() if ln.strip()]
+        if _dnslist:
+            print(f"\n=== DNS CLIENT CACHE ({len(_dnslist)}) ===\n  - " + "\n  - ".join(_dnslist), flush=True)
+            return f"Found {len(_dnslist)} cached DNS entry/entries, Master. Printed them in the terminal."
+        return "No active DNS client cache entries found right now, Master."
 
     # Clipboard JSON Pretty-Print & Minify ("pretty json clipboard", "minify json clipboard")
     _m_jfmt = re.search(r"\b(pretty|minify)\s+json(?:\s+clipboard)?\b", _low_nl)

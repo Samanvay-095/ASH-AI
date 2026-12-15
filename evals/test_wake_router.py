@@ -1033,3 +1033,18 @@ def test_json_formatter_and_firewall_regexes():
     mj2 = re.search(r"\b(pretty|minify)\s+json(?:\s+clipboard)?\b", "minify json", re.I)
     assert mj2 is not None and mj2.group(1).lower() == "minify"
     assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall)\b", "firewall status") is not None
+
+
+def test_line_ops_and_dns_cache_present():
+    text = _read_wake()
+    assert "Clipboard Line Sorter & Deduplicator" in text
+    assert "Windows DNS Client Cache Inspector" in text
+    assert "Get-DnsClientCache" in text
+
+
+def test_line_ops_and_dns_cache_regexes():
+    ml = re.search(r"\b(sort|dedupe|unique)\s+lines(?:\s+clipboard)?\b", "sort lines clipboard", re.I)
+    assert ml is not None and ml.group(1).lower() == "sort"
+    ml2 = re.search(r"\b(sort|dedupe|unique)\s+lines(?:\s+clipboard)?\b", "dedupe lines", re.I)
+    assert ml2 is not None and ml2.group(1).lower() == "dedupe"
+    assert re.search(r"\b(?:dns\s+cache|dns\s+entries|cached\s+dns)\b", "dns cache") is not None
