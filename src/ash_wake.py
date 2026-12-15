@@ -1485,6 +1485,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Trim & NICs    : 'trim lines clipboard' | 'clean whitespace clipboard' | 'network adapters'\n"
             "  Base & TCP     : 'to hex 255' | 'to bin 255' | 'tcp connections' | 'active connections'\n"
             "  ASCII & ARP    : 'to ascii <text>' | 'from ascii <codes>' | 'arp table' | 'arp cache'\n"
+            "  ROT13 & Ports  : 'rot13 <text>' | 'caesar 3 <text>' | 'listening ports' | 'open ports'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1644,6 +1645,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # ROT13 & Caesar Cipher ("rot13 <text>", "caesar <shift> <text>")
+    _m_rot = re.match(r"^rot13\s+(.+)$", command.strip(), re.I)
+    if _m_rot:
+        import codecs as _cd
+        _rres = _cd.encode(_m_rot.group(1), "rot_13")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rres],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[ROT13] {_rres} (copied to clipboard)", flush=True)
+        return "ROT13 output copied to your clipboard, Master."
+
+    _m_cae = re.match(r"^caesar\s+(-?\d+)\s+(.+)$", command.strip(), re.I)
+    if _m_cae:
+        _shf = int(_m_cae.group(1)) % 26
+        _ctxt = _m_cae.group(2)
+        _cres_chars = []
+        for _ch in _ctxt:
+            if "a" <= _ch <= "z":
+                _cres_chars.append(chr((ord(_ch) - 97 + _shf) % 26 + 97))
+            elif "A" <= _ch <= "Z":
+                _cres_chars.append(chr((ord(_ch) - 65 + _shf) % 26 + 65))
+            else:
+                _cres_chars.append(_ch)
+        _cres = "".join(_cres_chars)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cres],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Caesar +{_shf}] {_cres} (copied to clipboard)", flush=True)
+        return f"Caesar shift {_shf} copied to your clipboard, Master."
+
+    # Windows TCP Listening Ports Inspector ("listening ports", "open ports", "bound ports")
+    if re.search(r"\b(?:listening\s+ports|open\s+ports|bound\s+ports)\b", _low_nl):
+        _ps_lp = (
+            "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "$pname = if ($p) { $p.ProcessName } else { 'PID:' + $_.OwningProcess }; "
+            "\"$($_.LocalAddress):$($_.LocalPort) -> $pname\" "
+            "} | Sort-Object -Unique | Select-Object -First 20"
+        )
+        _rlp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_lp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _lplist = [ln.strip() for ln in (_rlp.stdout or "").splitlines() if ln.strip()]
+        if _lplist:
+            print(f"\n=== LISTENING TCP PORTS ({len(_lplist)}) ===\n  - " + "\n  - ".join(_lplist), flush=True)
+            return f"Found {len(_lplist)} listening TCP port(s), Master. Printed them in the terminal."
+        return "No listening TCP ports found right now, Master."
 
     # ASCII Encoder & Decoder ("to ascii <text>", "from ascii <codes>")
     _m_2asc = re.match(r"^to\s+ascii\s+(.+)$", command.strip(), re.I)

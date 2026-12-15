@@ -1094,3 +1094,19 @@ def test_ascii_codec_and_arp_table_regexes():
     assert ma2 is not None and ma2.group(1) == "65 83 72"
     assert re.search(r"\b(?:arp\s+table|arp\s+cache|neighbor\s+table)\b", "arp table") is not None
     assert re.search(r"\b(?:arp\s+table|arp\s+cache|neighbor\s+table)\b", "arp cache") is not None
+
+
+def test_rot13_caesar_and_listening_ports_present():
+    text = _read_wake()
+    assert "ROT13 & Caesar Cipher" in text
+    assert "Windows TCP Listening Ports Inspector" in text
+    assert "Get-NetTCPConnection -State Listen" in text
+
+
+def test_rot13_caesar_and_listening_ports_regexes():
+    mr = re.match(r"^rot13\s+(.+)$", "rot13 hello", re.I)
+    assert mr is not None and mr.group(1) == "hello"
+    mc = re.match(r"^caesar\s+(-?\d+)\s+(.+)$", "caesar 3 abc", re.I)
+    assert mc is not None and mc.group(1) == "3" and mc.group(2) == "abc"
+    assert re.search(r"\b(?:listening\s+ports|open\s+ports|bound\s+ports)\b", "listening ports") is not None
+    assert re.search(r"\b(?:listening\s+ports|open\s+ports|bound\s+ports)\b", "open ports") is not None
