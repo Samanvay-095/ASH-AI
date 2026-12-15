@@ -1062,3 +1062,19 @@ def test_trim_lines_and_network_adapters_regexes():
     assert re.search(r"\b(?:trim\s+lines|clean\s+whitespace|strip\s+lines)(?:\s+clipboard)?\b", "clean whitespace") is not None
     assert re.search(r"\b(?:network\s+adapters|list\s+adapters|nics)\b", "network adapters") is not None
     assert re.search(r"\b(?:network\s+adapters|list\s+adapters|nics)\b", "list adapters") is not None
+
+
+def test_base_converter_and_tcp_connections_present():
+    text = _read_wake()
+    assert "Integer Base Converter" in text
+    assert "Windows Active TCP Connections Inspector" in text
+    assert "Get-NetTCPConnection -State Established" in text
+
+
+def test_base_converter_and_tcp_connections_regexes():
+    mb1 = re.search(r"\bto\s+(hex|bin|binary)\s+(-?\d+)\b", "to hex 255", re.I)
+    assert mb1 is not None and mb1.group(1).lower() == "hex" and mb1.group(2) == "255"
+    mb2 = re.search(r"\bto\s+(hex|bin|binary)\s+(-?\d+)\b", "to bin 10", re.I)
+    assert mb2 is not None and mb2.group(1).lower() == "bin" and mb2.group(2) == "10"
+    assert re.search(r"\b(?:tcp\s+connections|active\s+connections|established\s+tcp)\b", "tcp connections") is not None
+    assert re.search(r"\b(?:tcp\s+connections|active\s+connections|established\s+tcp)\b", "active connections") is not None

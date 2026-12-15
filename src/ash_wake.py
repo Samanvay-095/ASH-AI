@@ -1483,6 +1483,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  JSON & Firewll : 'pretty json clipboard' | 'minify json clipboard' | 'firewall status'\n"
             "  Lines & DNS    : 'sort lines clipboard' | 'dedupe lines clipboard' | 'dns cache'\n"
             "  Trim & NICs    : 'trim lines clipboard' | 'clean whitespace clipboard' | 'network adapters'\n"
+            "  Base & TCP     : 'to hex 255' | 'to bin 255' | 'tcp connections' | 'active connections'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1642,6 +1643,42 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Integer Base Converter ("to hex <int>", "to bin <int>")
+    _m_base = re.search(r"\bto\s+(hex|bin|binary)\s+(-?\d+)\b", command.strip(), re.I)
+    if _m_base:
+        _bkind = _m_base.group(1).lower()
+        _nval = int(_m_base.group(2))
+        if _bkind == "hex":
+            _bres = hex(_nval)
+        else:
+            _bres = bin(_nval)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _bres],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Base {_bkind}] {_nval} -> {_bres} (copied to clipboard)", flush=True)
+        return f"{_nval} in {_bkind} is {_bres} (copied to clipboard), Master."
+
+    # Windows Active TCP Connections Inspector ("tcp connections", "active connections", "established tcp")
+    if re.search(r"\b(?:tcp\s+connections|active\s+connections|established\s+tcp)\b", _low_nl):
+        _ps_tcp = (
+            "Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "$pname = if ($p) { $p.ProcessName } else { 'PID:' + $_.OwningProcess }; "
+            "\"$pname ($($_.LocalAddress):$($_.LocalPort) -> $($_.RemoteAddress):$($_.RemotePort))\" "
+            "} | Sort-Object -Unique | Select-Object -First 20"
+        )
+        _rtcp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_tcp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tcplist = [ln.strip() for ln in (_rtcp.stdout or "").splitlines() if ln.strip()]
+        if _tcplist:
+            print(f"\n=== ESTABLISHED TCP CONNECTIONS ({len(_tcplist)}) ===\n  - " + "\n  - ".join(_tcplist), flush=True)
+            return f"Found {len(_tcplist)} established TCP connection(s), Master. Printed them in the terminal."
+        return "No established TCP connections found right now, Master."
 
     # Clipboard Line Trimmer & Whitespace Cleaner ("trim lines clipboard", "clean whitespace clipboard")
     if re.search(r"\b(?:trim\s+lines|clean\s+whitespace|strip\s+lines)(?:\s+clipboard)?\b", _low_nl):
