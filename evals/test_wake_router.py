@@ -852,3 +852,17 @@ def test_token_and_audio_regexes():
     assert re.search(r"\b(?:generate\s+token|new\s+token|hex\s+token)\b", "new token") is not None
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|check\s+audio|sound\s+status)\b", "audio devices") is not None
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|check\s+audio|sound\s+status)\b", "check audio") is not None
+
+
+def test_url_token_and_display_inspector_present():
+    text = _read_wake()
+    assert "Clipboard URL-Safe Token Generator" in text
+    assert "Windows Display / Monitor Inspector" in text
+    assert "Win32_VideoController" in text
+
+
+def test_url_token_and_display_regexes():
+    assert re.search(r"\b(?:url\s+token|safe\s+token|api\s+token)\b", "url token") is not None
+    assert re.search(r"\b(?:url\s+token|safe\s+token|api\s+token)\b", "safe token") is not None
+    assert re.search(r"\b(?:monitor\s+info|display\s+info|screen\s+info|screens)\b", "monitor info") is not None
+    assert re.search(r"\b(?:monitor\s+info|display\s+info|screen\s+info|screens)\b", "display info") is not None

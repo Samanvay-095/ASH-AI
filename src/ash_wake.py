@@ -1469,6 +1469,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  UUID & Battery  : 'generate uuid' | 'new uuid' | 'battery status' | 'power status'\n"
             "  Pass & Apps     : 'generate password' | 'new password' | 'installed apps' | 'list programs'\n"
             "  Token & Audio   : 'generate token' | 'new token' | 'audio devices' | 'check audio'\n"
+            "  SafeTok & Disp  : 'url token' | 'safe token' | 'monitor info' | 'display info'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1628,6 +1629,35 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard URL-Safe Token Generator ("url token", "safe token", "api token")
+    if re.search(r"\b(?:url\s+token|safe\s+token|api\s+token)\b", _low_nl):
+        import secrets as _sec
+        _utok = _sec.token_urlsafe(24)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _utok],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[URL-Safe Token] {_utok} (copied to clipboard)", flush=True)
+        return "Generated a URL-safe token and copied it to your clipboard, Master."
+
+    # Windows Display / Monitor Inspector ("monitor info", "display info", "screens")
+    if re.search(r"\b(?:monitor\s+info|display\s+info|screen\s+info|screens)\b", _low_nl):
+        _ps_disp = (
+            "Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.CurrentHorizontalResolution } | "
+            "ForEach-Object { \"$($_.Name): $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) @ $($_.CurrentRefreshRate)Hz\" } | "
+            "Select-Object -Unique | Select-Object -First 8"
+        )
+        _rdisp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_disp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist = [ln.strip() for ln in (_rdisp.stdout or "").splitlines() if ln.strip()]
+        if _dlist:
+            print(f"\n=== DISPLAY INFO ({len(_dlist)}) ===\n  - " + "\n  - ".join(_dlist), flush=True)
+            return f"Active display info: {'; '.join(_dlist[:2])}, Master."
+        return "Master, I couldn't read display resolution details right now."
 
     # Clipboard Hex Token Generator ("generate token", "new token", "hex token")
     if re.search(r"\b(?:generate\s+token|new\s+token|hex\s+token)\b", _low_nl):
