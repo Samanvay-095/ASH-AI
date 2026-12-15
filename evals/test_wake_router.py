@@ -268,3 +268,26 @@ def test_memory_and_vram_regexes():
 
     assert re.search(r"\b(?:free\s+vram|unload\s+ollama(?:\s+models?)?|clear\s+vram)\b", "free vram") is not None
     assert re.search(r"\b(?:list\s+ollama\s+models|ollama\s+models|loaded\s+models)\b", "list ollama models") is not None
+
+
+def test_power_plan_and_desktop_controls_present():
+    text = _read_wake()
+    assert "Windows Power Plan Switcher" in text
+    assert "Quick Desktop / Window Management" in text
+    assert "powercfg" in text
+    assert "MinimizeAll()" in text
+
+
+def test_power_plan_and_desktop_regexes():
+    pwr_pat = re.compile(r"\b(power\s+saver|balanced|high\s+performance|performance)\s*(?:power\s+)?(?:mode|plan|power)?\b")
+    for phrase, expected in [
+        ("power saver mode", "power saver"),
+        ("balanced power", "balanced"),
+        ("high performance mode", "high performance"),
+    ]:
+        m = pwr_pat.search(phrase)
+        assert m is not None and m.group(1) == expected
+
+    desk_pat = re.compile(r"\b(?:minimize\s+all(?:\s+windows)?|show\s+(?:my\s+)?desktop|hide\s+all\s+windows)\b")
+    assert desk_pat.search("minimize all windows") is not None
+    assert desk_pat.search("show desktop") is not None

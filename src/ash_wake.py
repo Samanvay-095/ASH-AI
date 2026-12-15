@@ -1430,6 +1430,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Calc & Power    : 'calc 25 * 48' | 'turn off display' | 'sleep pc'\n"
             "  Time & Clip     : 'what time is it' | 'todays date' | 'pc uptime' | 'whats in my clipboard' | 'clear clipboard'\n"
             "  Memory & VRAM   : 'remember that <fact>' | 'what do you remember' | 'forget <term>' | 'list ollama models' | 'free vram'\n"
+            "  Power & Desktop : 'power saver mode' | 'balanced power' | 'high performance mode' | 'show desktop' | 'minimize all'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1589,6 +1590,34 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Windows Power Plan Switcher ("power saver mode", "balanced power", "high performance mode")
+    _m_pwr = re.search(r"\b(power\s+saver|balanced|high\s+performance|performance)\s*(?:power\s+)?(?:mode|plan|power)?\b", _low_nl)
+    if _m_pwr and any(k in _low_nl for k in ("power", "performance", "balanced")):
+        _plan_key = _m_pwr.group(1).strip()
+        _guid_map = {
+            "power saver": ("a1841308-3541-4fab-bc81-f71556f20b4a", "Power Saver"),
+            "balanced": ("381b4222-f694-41f0-9685-ff5bb260df2e", "Balanced"),
+            "high performance": ("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "High Performance"),
+            "performance": ("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "High Performance"),
+        }
+        if _plan_key in _guid_map:
+            _guid, _label = _guid_map[_plan_key]
+            _rp = subprocess.run(
+                ["powercfg", "/setactive", _guid],
+                capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+            )
+            if _rp.returncode == 0:
+                return f"Switched Windows power plan to {_label}, Master."
+            return f"Master, your system doesn't expose the {_label} power plan GUID right now."
+
+    # Quick Desktop / Window Management ("minimize all", "show desktop")
+    if re.search(r"\b(?:minimize\s+all(?:\s+windows)?|show\s+(?:my\s+)?desktop|hide\s+all\s+windows)\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject Shell.Application).MinimizeAll()"],
+            capture_output=True, timeout=5, creationflags=0x08000000,
+        )
+        return "Minimized all windows to show your desktop, Master."
 
     # Persistent Memory Manager (%LOCALAPPDATA%\ASH-AI\memory.json)
     _mem_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ASH-AI" / "memory.json"
