@@ -990,3 +990,17 @@ def test_text_case_and_network_summary_regexes():
     ml = re.match(r"^lower\s+case\s+(.+)$", "lower case ASH", re.I)
     assert ml is not None and ml.group(1) == "ASH"
     assert re.search(r"\b(?:network\s+summary|ip\s+config|local\s+network)\b", "network summary") is not None
+
+
+def test_clipboard_stats_and_scheduled_tasks_present():
+    text = _read_wake()
+    assert "Clipboard Word / Line / Char Counter" in text
+    assert "Windows Scheduled Tasks Inspector" in text
+    assert "Get-ScheduledTask" in text
+
+
+def test_clipboard_stats_and_scheduled_tasks_regexes():
+    assert re.search(r"\b(?:count\s+words|count\s+lines|clipboard\s+stats|word\s+count)\b", "count words") is not None
+    assert re.search(r"\b(?:count\s+words|count\s+lines|clipboard\s+stats|word\s+count)\b", "clipboard stats") is not None
+    assert re.search(r"\b(?:scheduled\s+tasks|list\s+tasks|task\s+scheduler)\b", "scheduled tasks") is not None
+    assert re.search(r"\b(?:scheduled\s+tasks|list\s+tasks|task\s+scheduler)\b", "list tasks") is not None

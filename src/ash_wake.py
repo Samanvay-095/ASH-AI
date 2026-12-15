@@ -1478,6 +1478,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Roman & Drives : 'to roman 2026' | 'from roman MMXXVI' | 'drive letters' | 'volumes'\n"
             "  Case & Errors  : 'slugify <text>' | 'snake case <text>' | 'camel case <text>' | 'recent errors'\n"
             "  Text & Net     : 'title case <text>' | 'upper case <text>' | 'lower case <text>' | 'network summary'\n"
+            "  Stats & Tasks  : 'count words' | 'clipboard stats' | 'scheduled tasks' | 'list tasks'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1637,6 +1638,39 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Word / Line / Char Counter ("count words", "count lines", "clipboard stats")
+    if re.search(r"\b(?:count\s+words|count\s+lines|clipboard\s+stats|word\s+count)\b", _low_nl):
+        _rcnt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_c = (_rcnt.stdout or "").replace("\r\n", "\n")
+        if not _raw_c.strip():
+            return "Your clipboard is empty, Master."
+        _chars = len(_raw_c)
+        _words = len(_raw_c.split())
+        _lines = len(_raw_c.splitlines())
+        print(f"\n[Clipboard Stats] {_words} word(s) | {_lines} line(s) | {_chars} char(s)", flush=True)
+        return f"Clipboard has {_words} word(s), {_lines} line(s), and {_chars} character(s), Master."
+
+    # Windows Scheduled Tasks Inspector ("scheduled tasks", "list tasks", "task scheduler")
+    if re.search(r"\b(?:scheduled\s+tasks|list\s+tasks|task\s+scheduler)\b", _low_nl):
+        _ps_tsk = (
+            "Get-ScheduledTask -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.State -eq 'Ready' -and $_.TaskPath -notlike '\\Microsoft\\*' } | "
+            "ForEach-Object { \"$($_.TaskPath)$($_.TaskName) [$($_.State)]\" } | "
+            "Sort-Object -Unique | Select-Object -First 15"
+        )
+        _rtsk = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_tsk],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tlist = [ln.strip() for ln in (_rtsk.stdout or "").splitlines() if ln.strip()]
+        if _tlist:
+            print(f"\n=== CUSTOM READY SCHEDULED TASKS ({len(_tlist)}) ===\n  - " + "\n  - ".join(_tlist), flush=True)
+            return f"Found {len(_tlist)} ready custom scheduled task(s), Master. Printed them in the terminal."
+        return "No ready non-Microsoft scheduled tasks found right now, Master."
 
     # Clipboard Title / Upper / Lower Case Swapper
     _m_tcase = re.match(r"^title\s+case\s+(.+)$", command.strip(), re.I)
