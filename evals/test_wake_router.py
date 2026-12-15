@@ -866,3 +866,17 @@ def test_url_token_and_display_regexes():
     assert re.search(r"\b(?:url\s+token|safe\s+token|api\s+token)\b", "safe token") is not None
     assert re.search(r"\b(?:monitor\s+info|display\s+info|screen\s+info|screens)\b", "monitor info") is not None
     assert re.search(r"\b(?:monitor\s+info|display\s+info|screen\s+info|screens)\b", "display info") is not None
+
+
+def test_iso_timestamp_and_defender_inspector_present():
+    text = _read_wake()
+    assert "Clipboard ISO-8601 Timestamp Copy" in text
+    assert "Windows Defender Antivirus Inspector" in text
+    assert "Get-MpComputerStatus" in text
+
+
+def test_iso_timestamp_and_defender_regexes():
+    assert re.search(r"\b(?:copy\s+iso\s+time|copy\s+now|iso\s+timestamp|current\s+iso)\b", "copy iso time") is not None
+    assert re.search(r"\b(?:copy\s+iso\s+time|copy\s+now|iso\s+timestamp|current\s+iso)\b", "copy now") is not None
+    assert re.search(r"\b(?:defender\s+status|antivirus\s+status|av\s+status)\b", "defender status") is not None
+    assert re.search(r"\b(?:defender\s+status|antivirus\s+status|av\s+status)\b", "antivirus status") is not None

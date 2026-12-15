@@ -1470,6 +1470,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Pass & Apps     : 'generate password' | 'new password' | 'installed apps' | 'list programs'\n"
             "  Token & Audio   : 'generate token' | 'new token' | 'audio devices' | 'check audio'\n"
             "  SafeTok & Disp  : 'url token' | 'safe token' | 'monitor info' | 'display info'\n"
+            "  ISO & Defender: 'copy iso time' | 'copy now' | 'defender status' | 'antivirus status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1629,6 +1630,35 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard ISO-8601 Timestamp Copy ("copy iso time", "copy now", "iso timestamp")
+    if re.search(r"\b(?:copy\s+iso\s+time|copy\s+now|iso\s+timestamp|current\s+iso)\b", _low_nl):
+        from datetime import datetime as _dt, timezone as _tz
+        _iso_local = _dt.now().astimezone().isoformat(timespec="seconds")
+        _iso_utc = _dt.now(_tz.utc).isoformat(timespec="seconds")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _iso_local],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[ISO-8601] Local: {_iso_local} | UTC: {_iso_utc} (copied to clipboard)", flush=True)
+        return f"Copied {_iso_local} to your clipboard, Master."
+
+    # Windows Defender Antivirus Inspector ("defender status", "antivirus status", "security check")
+    if re.search(r"\b(?:defender\s+status|antivirus\s+status|av\s+status)\b", _low_nl):
+        _ps_def = (
+            "$s = Get-MpComputerStatus -ErrorAction SilentlyContinue; "
+            "if ($s) { Write-Output \"RealTime:$($s.RealTimeProtectionEnabled)|Antivirus:$($s.AntivirusEnabled)|Age:$($s.AntivirusSignatureAge)d\" } "
+            "else { Write-Output 'Unavailable' }"
+        )
+        _rdef = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_def],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dout = (_rdef.stdout or "").strip()
+        if _dout and _dout != "Unavailable":
+            print(f"\n[Defender] {_dout}", flush=True)
+            return f"Windows Defender status: {_dout}, Master."
+        return "Master, I couldn't read Windows Defender status right now."
 
     # Clipboard URL-Safe Token Generator ("url token", "safe token", "api token")
     if re.search(r"\b(?:url\s+token|safe\s+token|api\s+token)\b", _low_nl):
