@@ -1472,6 +1472,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  SafeTok & Disp  : 'url token' | 'safe token' | 'monitor info' | 'display info'\n"
             "  ISO & Defender: 'copy iso time' | 'copy now' | 'defender status' | 'antivirus status'\n"
             "  Epoch & PwrPlan: 'copy epoch' | 'unix time' | 'power plan' | 'active power plan'\n"
+            "  Contrast & Up  : 'contrast #fff #000' | 'uptime' | 'boot time'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1631,6 +1632,40 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # WCAG Contrast Ratio Checker ("contrast #hex1 #hex2")
+    _m_con = re.search(r"\b(?:check\s+)?contrast\s+#?([0-9a-fA-F]{6})\s+#?([0-9a-fA-F]{6})\b", command.strip(), re.I)
+    if _m_con:
+        def _rel_lum(hex6: str) -> float:
+            vals = []
+            for i in (0, 2, 4):
+                c = int(hex6[i:i+2], 16) / 255.0
+                vals.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+            return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2]
+        _h1, _h2 = _m_con.group(1).lower(), _m_con.group(2).lower()
+        _l1, _l2 = _rel_lum(_h1), _rel_lum(_h2)
+        _lighter, _darker = max(_l1, _l2), min(_l1, _l2)
+        _ratio = (_lighter + 0.05) / (_darker + 0.05)
+        _aa = "AA Pass" if _ratio >= 4.5 else ("AA Large Only" if _ratio >= 3.0 else "Fail")
+        print(f"\n[Contrast] #{_h1} vs #{_h2} -> {_ratio:.2f}:1 ({_aa})", flush=True)
+        return f"Contrast between #{_h1} and #{_h2} is {_ratio:.2f} to 1 ({_aa}), Master."
+
+    # Windows Uptime & Last Boot Inspector ("uptime", "system uptime", "boot time")
+    if re.search(r"\b(?:system\s+uptime|uptime|boot\s+time|last\s+boot)\b", _low_nl):
+        _ps_up = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+            "if ($os) { $up = (Get-Date) - $os.LastBootUpTime; "
+            "Write-Output \"Up $([int]$up.TotalDays)d $($up.Hours)h $($up.Minutes)m | Boot: $($os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm'))\" }"
+        )
+        _rup = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_up],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _uout = (_rup.stdout or "").strip()
+        if _uout:
+            print(f"\n[Uptime] {_uout}", flush=True)
+            return f"{_uout}, Master."
+        return "Master, I couldn't read system uptime right now."
 
     # Clipboard Epoch Timestamp Copy ("copy epoch", "unix time", "epoch now")
     if re.search(r"\b(?:copy\s+epoch|unix\s+time|epoch\s+now|current\s+epoch)\b", _low_nl):

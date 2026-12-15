@@ -894,3 +894,17 @@ def test_epoch_copy_and_power_plan_regexes():
     assert re.search(r"\b(?:copy\s+epoch|unix\s+time|epoch\s+now|current\s+epoch)\b", "unix time") is not None
     assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme)\b", "power plan") is not None
     assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme)\b", "active power plan") is not None
+
+
+def test_contrast_checker_and_uptime_inspector_present():
+    text = _read_wake()
+    assert "WCAG Contrast Ratio Checker" in text
+    assert "Windows Uptime & Last Boot Inspector" in text
+    assert "LastBootUpTime" in text
+
+
+def test_contrast_and_uptime_regexes():
+    mc = re.search(r"\b(?:check\s+)?contrast\s+#?([0-9a-fA-F]{6})\s+#?([0-9a-fA-F]{6})\b", "contrast #ffffff #000000", re.I)
+    assert mc is not None and mc.group(1).lower() == "ffffff" and mc.group(2).lower() == "000000"
+    assert re.search(r"\b(?:system\s+uptime|uptime|boot\s+time|last\s+boot)\b", "uptime") is not None
+    assert re.search(r"\b(?:system\s+uptime|uptime|boot\s+time|last\s+boot)\b", "boot time") is not None
