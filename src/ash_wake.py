@@ -588,6 +588,7 @@ WATCH_STOP_RE = re.compile(
 _WATCH_STOP = threading.Event()
 _WATCH_THREAD: threading.Thread | None = None
 _WATCH_CONTEXT: list[str] = []
+_WATCH_APPS: list[str] = []
 
 
 def _capture_screen_jpg(w: int = 960, h: int = 540) -> bytes | None:
@@ -653,29 +654,64 @@ def _watch_loop() -> None:
                     print(f"\n[Watch {ts}] {note}", flush=True)
             except Exception:
                 pass
-        _WATCH_STOP.wait(12.0)
+        # Poll foreground window every 0.5s for 12s so fast app/tab switches (e.g. Epic Games Store) are never missed
+        for _ in range(24):
+            if _WATCH_STOP.is_set():
+                break
+            try:
+                import ash_context as _ac
+                _wt, _wp = _ac.get_foreground_window()
+                if _wp or _wt:
+                    _entry = f"{_wp or 'app'}: {_wt[:90]}"
+                    if not _WATCH_APPS or _WATCH_APPS[-1] != _entry:
+                        _WATCH_APPS.append(_entry)
+                        del _WATCH_APPS[:-25]
+            except Exception:
+                pass
+            _WATCH_STOP.wait(0.5)
 
 
-def _start_watch_mode() -> str:
+def _start_watch_mode(duration_s: int = 0) -> str:
     global _WATCH_THREAD
     if _WATCH_THREAD and _WATCH_THREAD.is_alive():
         return "I'm already watching your screen, Master."
     _WATCH_STOP.clear()
     _WATCH_THREAD = threading.Thread(target=_watch_loop, daemon=True)
     _WATCH_THREAD.start()
+    if duration_s > 0:
+        def _auto_stop() -> None:
+            if not _WATCH_STOP.wait(duration_s):
+                msg = _stop_watch_mode()
+                print(f"\nAsh: {msg}", flush=True)
+        threading.Thread(target=_auto_stop, daemon=True).start()
+        return f"Watch mode started for {duration_s} seconds, Master. I'll auto-stop and report what you did."
     return "Watch mode started, Master. I'll keep track of your screen while you work."
 
 
 def _stop_watch_mode() -> str:
     _WATCH_STOP.set()
+    summary_apps = list(_WATCH_APPS)
     _WATCH_CONTEXT.clear()
+    _WATCH_APPS.clear()
+    if summary_apps:
+        seen = []
+        for a in summary_apps:
+            if a not in seen:
+                seen.append(a)
+        print("\n[Watch Activity Log]\n  - " + "\n  - ".join(seen[-10:]))
+        return f"Watch mode stopped, Master. I logged {len(seen)} window switches: " + "; ".join(seen[-5:]) + "."
     return "Watch mode stopped, Master."
 
 
 def _watch_context_prompt() -> str:
-    if not _WATCH_CONTEXT:
+    parts = []
+    if _WATCH_APPS:
+        parts.append("Windows/apps visited: " + " -> ".join(_WATCH_APPS[-8:]))
+    if _WATCH_CONTEXT:
+        parts.append("Visual snapshots: " + " | ".join(_WATCH_CONTEXT[-3:]))
+    if not parts:
         return ""
-    return " Live screen watch context: " + " | ".join(_WATCH_CONTEXT[-3:]) + "."
+    return " Live screen watch context: " + " ; ".join(parts) + "."
 
 
 def _describe_screen(command: str) -> str:
@@ -1272,6 +1308,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
     except Exception as exc:
         print(f"[AshMCP error: {exc}]")
 
+    # Natural-language actions: close open apps/windows (with "except <name>") & self-shutdown
+    _low_nl = command.strip().lower().strip(" .!?")
+    _want_close_tabs = bool(re.search(r"\bclose\s+(?:all\s+)?(?:open\s+)?(?:browser\s+)?(?:tabs?|browsers?|windows?|apps?)\b", _low_nl))
+    _want_self_shutdown = bool(re.search(r"\b(?:shut\s*d[ow]+n|close|exit|turn\s+off|stop)\s+(?:yourself|ash|this\s+app)\b", _low_nl))
+    if _want_close_tabs or _want_self_shutdown:
+        _acts = []
+        if _want_close_tabs:
+            _keep: list[str] = []
+            _m_ex = re.search(r"\b(?:except|ecept|expect|keep|excluding)\s+([a-z0-9 ,.&_-]+?)(?:\s+and\s+(?:shut|close|exit|turn|stop)|$)", _low_nl)
+            if _m_ex:
+                _keep = [x.strip() for x in re.split(r"\s*(?:,|\band\b)\s*", _m_ex.group(1)) if x.strip()]
+            try:
+                _keep_ps = ",".join(f"'{k.replace(chr(39), '')}'" for k in _keep)
+                _ps_close = (
+                    "$skip = @('explorer','windowsterminal','powershell','pwsh','cmd','conhost','python','pythonw','applicationframehost','textinputhost','searchhost','shellexperiencehost','systemsettings','lockapp'); "
+                    f"$keep = @({_keep_ps}); "
+                    "$closed = @(); "
+                    "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -ne '' } | ForEach-Object { "
+                    "  $n = $_.ProcessName.ToLower(); $ti = $_.MainWindowTitle.ToLower(); "
+                    "  if ($skip -contains $n) { return } "
+                    "  foreach ($k in $keep) { if ($k -and ($n.Contains($k) -or $ti.Contains($k))) { return } } "
+                    "  if ($_.CloseMainWindow()) { $closed += $_.ProcessName } "
+                    "}; "
+                    "$closed -join ', '"
+                )
+                _res_c = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", _ps_close],
+                    capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+                )
+                _closed_str = (_res_c.stdout or "").strip()
+                if _closed_str:
+                    _acts.append(f"closed {_closed_str}" + (f" (kept {', '.join(_keep)})" if _keep else ""))
+                else:
+                    _acts.append("found no other open app windows to close" + (f" besides {', '.join(_keep)}" if _keep else ""))
+            except Exception as _ce:
+                _acts.append(f"tried closing windows ({_ce})")
+        if _want_self_shutdown:
+            _acts.append("shutting down now")
+            print("Ash: Master, " + " and ".join(_acts) + ". Goodbye.", flush=True)
+            set_hud_state("quit")
+            os._exit(0)
+        return "Master, I " + " and ".join(_acts) + "."
+
+    # Broader natural phrasing for "what am I doing right now" -> instant desktop snapshot
+    if re.search(r"\b(?:what\s+am\s*i\s+doing|what\s+ami\s+doing|what'?s\s+on\s+my\s+screen\s+rn|what\s+am\s+i\s+working\s+on)\b", _low_nl):
+        try:
+            import ash_context as _ac
+            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+            print("\n" + _ac.format_for_prompt(_snap) + f"\n[Context {_snap.capture_ms:.1f} ms]")
+            _parts = [f"you're in {_snap.process_name or 'an app'} ({_snap.window_title[:60]})"]
+            if _snap.vscode_file:
+                _parts.append(f"editing {_snap.vscode_file} in {_snap.vscode_folder}")
+            return "Master, right now " + ", ".join(_parts) + "."
+        except Exception as _ce:
+            print(f"[AshContext error: {_ce}]")
+
     ephemeral_ctx: str | None = None
     try:
         import ash_context as _ac
@@ -1369,7 +1461,12 @@ def _try_fast_action(command: str) -> str | None:
     if WATCH_STOP_RE.search(low):
         return _stop_watch_mode()
     if WATCH_START_RE.search(low):
-        return _start_watch_mode()
+        _m_dur = re.search(r"\bfor\s+(\d+)\s*(sec|secs|seconds|s|min|mins|minutes)\b", low)
+        _dur_s = 0
+        if _m_dur:
+            _val = int(_m_dur.group(1))
+            _dur_s = _val * 60 if _m_dur.group(2).startswith("m") else _val
+        return _start_watch_mode(duration_s=_dur_s)
     if SCREEN_OCR_RE.search(command):
         return _ocr_screen_to_clipboard(command)
     if SCREEN_RE.search(command):
