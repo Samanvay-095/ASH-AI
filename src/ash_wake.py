@@ -1482,6 +1482,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  B64U & Startup : 'b64url encode <text>' | 'b64url decode <text>' | 'startup apps'\n"
             "  JSON & Firewll : 'pretty json clipboard' | 'minify json clipboard' | 'firewall status'\n"
             "  Lines & DNS    : 'sort lines clipboard' | 'dedupe lines clipboard' | 'dns cache'\n"
+            "  Trim & NICs    : 'trim lines clipboard' | 'clean whitespace clipboard' | 'network adapters'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1641,6 +1642,41 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Line Trimmer & Whitespace Cleaner ("trim lines clipboard", "clean whitespace clipboard")
+    if re.search(r"\b(?:trim\s+lines|clean\s+whitespace|strip\s+lines)(?:\s+clipboard)?\b", _low_nl):
+        _rtr = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_t = (_rtr.stdout or "").replace("\r\n", "\n")
+        if not _raw_t.strip():
+            return "Your clipboard is empty, Master."
+        _tlines = [ln.strip() for ln in _raw_t.splitlines() if ln.strip()]
+        _tout_str = "\n".join(_tlines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tout_str],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Trim Lines] {len(_tlines)} non-empty line(s) (copied to clipboard)", flush=True)
+        return f"Trimmed to {len(_tlines)} non-empty line(s) and copied to clipboard, Master."
+
+    # Windows Network Adapters Inspector ("network adapters", "list adapters", "nics")
+    if re.search(r"\b(?:network\s+adapters|list\s+adapters|nics)\b", _low_nl):
+        _ps_nic = (
+            "Get-NetAdapter -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name) [$($_.Status)] - $($_.LinkSpeed)\" } | "
+            "Select-Object -First 12"
+        )
+        _rnic = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_nic],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _niclist = [ln.strip() for ln in (_rnic.stdout or "").splitlines() if ln.strip()]
+        if _niclist:
+            print(f"\n=== NETWORK ADAPTERS ({len(_niclist)}) ===\n  - " + "\n  - ".join(_niclist), flush=True)
+            return f"Found {len(_niclist)} network adapter(s), Master. Printed them in the terminal."
+        return "Master, I couldn't list network adapters right now."
 
     # Clipboard Line Sorter & Deduplicator ("sort lines clipboard", "dedupe lines clipboard")
     _m_lmod = re.search(r"\b(sort|dedupe|unique)\s+lines(?:\s+clipboard)?\b", _low_nl)

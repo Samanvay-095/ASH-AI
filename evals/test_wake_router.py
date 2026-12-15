@@ -1048,3 +1048,17 @@ def test_line_ops_and_dns_cache_regexes():
     ml2 = re.search(r"\b(sort|dedupe|unique)\s+lines(?:\s+clipboard)?\b", "dedupe lines", re.I)
     assert ml2 is not None and ml2.group(1).lower() == "dedupe"
     assert re.search(r"\b(?:dns\s+cache|dns\s+entries|cached\s+dns)\b", "dns cache") is not None
+
+
+def test_trim_lines_and_network_adapters_present():
+    text = _read_wake()
+    assert "Clipboard Line Trimmer & Whitespace Cleaner" in text
+    assert "Windows Network Adapters Inspector" in text
+    assert "Get-NetAdapter" in text
+
+
+def test_trim_lines_and_network_adapters_regexes():
+    assert re.search(r"\b(?:trim\s+lines|clean\s+whitespace|strip\s+lines)(?:\s+clipboard)?\b", "trim lines clipboard") is not None
+    assert re.search(r"\b(?:trim\s+lines|clean\s+whitespace|strip\s+lines)(?:\s+clipboard)?\b", "clean whitespace") is not None
+    assert re.search(r"\b(?:network\s+adapters|list\s+adapters|nics)\b", "network adapters") is not None
+    assert re.search(r"\b(?:network\s+adapters|list\s+adapters|nics)\b", "list adapters") is not None
