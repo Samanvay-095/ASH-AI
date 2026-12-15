@@ -372,3 +372,18 @@ def test_kill_and_dns_ip_regexes():
     assert mk is not None and mk.group(1) == "chrome"
     assert re.search(r"\b(?:flush\s+dns|clear\s+dns(?:\s+cache)?)\b", "flush dns") is not None
     assert re.search(r"\b(?:what(?:'s|s|\s+is)\s+my\s+ip|my\s+ip(?:\s+address)?|public\s+ip)\b", "what's my ip") is not None
+
+
+def test_stopwatch_and_startup_apps_present():
+    text = _read_wake()
+    assert "Quick Stopwatch" in text
+    assert "Startup Apps Inspector" in text
+    assert "_STOPWATCH_START:" in text
+    assert "=== STARTUP APPS" in text
+
+
+def test_stopwatch_and_startup_regexes():
+    assert re.search(r"\bstart\s+(?:a\s+)?stopwatch\b", "start stopwatch") is not None
+    assert re.search(r"\b(?:stopwatch\s+lap|lap\s+time|check\s+stopwatch)\b", "stopwatch lap") is not None
+    assert re.search(r"\bstop\s+(?:the\s+)?stopwatch\b", "stop stopwatch") is not None
+    assert re.search(r"\b(?:list\s+)?(?:startup\s+apps|boot\s+apps|startup\s+programs)\b", "list startup apps") is not None

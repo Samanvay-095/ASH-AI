@@ -592,6 +592,7 @@ _WATCH_APPS: list[str] = []
 _LAST_WATCH_APPS: list[str] = []
 _LAST_WATCH_CONTEXT: list[str] = []
 _ACTIVE_TIMERS: list[tuple[threading.Event, str]] = []
+_STOPWATCH_START: float | None = None
 
 
 def _capture_screen_jpg(w: int = 960, h: int = 540) -> bytes | None:
@@ -1436,6 +1437,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Dev Transforms  : 'sha256 <text>' | 'base64 encode/decode <text>' | 'format json clipboard' | 'word count clipboard'\n"
             "  Specs & Backup  : 'pc specs' | 'hardware info' | 'backup ash data'\n"
             "  Proc & Net Fix  : 'kill <app>' | 'force close <app>' | 'flush dns' | 'whats my ip'\n"
+            "  Watch & Boot    : 'start stopwatch' | 'stopwatch lap' | 'stop stopwatch' | 'startup apps'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1595,6 +1597,50 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Quick Stopwatch ("start stopwatch", "stopwatch lap", "stop stopwatch")
+    if re.search(r"\bstart\s+(?:a\s+)?stopwatch\b", _low_nl):
+        global _STOPWATCH_START
+        _STOPWATCH_START = time.monotonic()
+        return "Stopwatch started, Master."
+
+    if re.search(r"\b(?:stopwatch\s+lap|lap\s+time|check\s+stopwatch)\b", _low_nl):
+        if _STOPWATCH_START is None:
+            return "No stopwatch is running right now, Master."
+        _el = time.monotonic() - _STOPWATCH_START
+        _m, _s = divmod(_el, 60)
+        _fmt = f"{int(_m)}m {_s:.1f}s" if _m >= 1 else f"{_s:.1f}s"
+        print(f"\n[Stopwatch Lap] {_fmt}", flush=True)
+        return f"Stopwatch is at {_fmt}, Master."
+
+    if re.search(r"\bstop\s+(?:the\s+)?stopwatch\b", _low_nl):
+        if _STOPWATCH_START is None:
+            return "No stopwatch is running right now, Master."
+        _el = time.monotonic() - _STOPWATCH_START
+        _STOPWATCH_START = None
+        _m, _s = divmod(_el, 60)
+        _fmt = f"{int(_m)}m {_s:.1f}s" if _m >= 1 else f"{_s:.1f}s"
+        print(f"\n[Stopwatch Stopped] {_fmt}", flush=True)
+        return f"Stopwatch stopped at {_fmt}, Master."
+
+    # Startup Apps Inspector ("startup apps", "list startup apps", "boot apps")
+    if re.search(r"\b(?:list\s+)?(?:startup\s+apps|boot\s+apps|startup\s+programs)\b", _low_nl):
+        _ps_su = (
+            "$items = @(); "
+            r"foreach ($p in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\Microsoft\Windows\CurrentVersion\Run') { "
+            "if (Test-Path $p) { $props = (Get-ItemProperty $p).PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }; "
+            "foreach ($pr in $props) { $items += $pr.Name } } }; "
+            "$items | Sort-Object -Unique | Select-Object -First 15"
+        )
+        _rsu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_su],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _apps = [ln.strip() for ln in (_rsu.stdout or "").splitlines() if ln.strip()]
+        if _apps:
+            print(f"\n=== STARTUP APPS ({len(_apps)}) ===\n  - " + "\n  - ".join(_apps), flush=True)
+            return f"Found {len(_apps)} Windows startup app(s), Master. Printed them in the terminal."
+        return "No user or machine startup apps found in Run registry keys, Master."
 
     # Safe App Killer ("kill <app>", "force close <app>")
     _m_kill = re.match(r"^(?:kill|force\s+close|terminate)\s+([a-z0-9_.\- ]+)$", command.strip(), re.I)
