@@ -1463,6 +1463,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  MD & Ollama     : 'make markdown link' | 'clipboard to markdown table' | 'ollama models' | 'check ollama'\n"
             "  Plain & Runtime : 'plain text clipboard' | 'clean clipboard' | 'ash runtime' | 'openjarvis status'\n"
             "  HTML & Stats    : 'escape html clipboard' | 'unescape html clipboard' | 'ash summary' | 'project stats'\n"
+            "  B32 & EnvVar    : 'base32 encode <text>' | 'base32 decode <text>' | 'env var <NAME>'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1622,6 +1623,43 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Base32 Encoder & Decoder ("base32 encode <text>", "base32 decode <text>")
+    _m_b32 = re.match(r"^base32\s+(encode|decode)\s+(.+)$", command.strip(), re.I)
+    if _m_b32:
+        import base64 as _b32
+        _bact, _bpay = _m_b32.group(1).lower(), _m_b32.group(2).strip()
+        try:
+            if _bact == "encode":
+                _bres = _b32.b32encode(_bpay.encode("utf-8")).decode("ascii")
+            else:
+                _pad = "=" * (-len(_bpay) % 8)
+                _bres = _b32.b32decode((_bpay + _pad).upper().encode("ascii")).decode("utf-8")
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _bres],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[Base32 {_bact}] {_bres} (copied to clipboard)", flush=True)
+            return f"Base32 {_bact}d result copied to your clipboard, Master."
+        except Exception as _be:
+            return f"Master, I couldn't { _bact } that Base32 value ({type(_be).__name__})."
+
+    # Windows Environment Variable Inspector ("env var <NAME>", "print env <NAME>")
+    _m_envv = re.match(r"^(?:env\s+var|print\s+env|get\s+env)\s+([A-Za-z0-9_]+)$", command.strip(), re.I)
+    if _m_envv:
+        _vname = _m_envv.group(1).strip()
+        _vval = os.environ.get(_vname)
+        if _vval is None:
+            _ps_ev = f"[Environment]::GetEnvironmentVariable('{_vname}', 'User'); if (-not $_) {{ [Environment]::GetEnvironmentVariable('{_vname}', 'Machine') }}"
+            _revv = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", _ps_ev],
+                capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+            )
+            _vval = (_revv.stdout or "").strip() or None
+        if _vval is not None:
+            print(f"\n[Env {_vname}] {_vval}", flush=True)
+            return f"Printed {_vname} in the terminal, Master."
+        return f"Environment variable '{_vname}' is not set, Master."
 
     # Clipboard HTML Escape & Unescape ("escape html clipboard", "unescape html clipboard")
     _m_html = re.search(r"\b(escape|unescape)\s+html(?:\s+clipboard)?\b", _low_nl)

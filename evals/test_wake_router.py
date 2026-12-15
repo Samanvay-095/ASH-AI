@@ -763,3 +763,17 @@ def test_html_codec_and_repo_summary_regexes():
     assert mh2 is not None and mh2.group(1) == "unescape"
     assert re.search(r"\b(?:ash\s+summary|project\s+stats|repo\s+stats)\b", "ash summary") is not None
     assert re.search(r"\b(?:ash\s+summary|project\s+stats|repo\s+stats)\b", "project stats") is not None
+
+
+def test_base32_and_env_var_inspector_present():
+    text = _read_wake()
+    assert "Clipboard Base32 Encoder & Decoder" in text
+    assert "Windows Environment Variable Inspector" in text
+    assert "b32encode" in text
+
+
+def test_base32_and_env_var_regexes():
+    mb = re.match(r"^base32\s+(encode|decode)\s+(.+)$", "base32 encode ash", re.I)
+    assert mb is not None and mb.group(1).lower() == "encode" and mb.group(2) == "ash"
+    mev = re.match(r"^(?:env\s+var|print\s+env|get\s+env)\s+([A-Za-z0-9_]+)$", "env var PATH", re.I)
+    assert mev is not None and mev.group(1) == "PATH"
