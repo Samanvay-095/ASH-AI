@@ -136,3 +136,22 @@ def test_media_and_screenshot_regexes():
     assert media_pat.search("pause music") is not None
     assert media_pat.search("resume playback") is not None
     assert media_pat.search("play blinding lights") is None
+
+
+def test_brightness_and_network_markers_present():
+    text = _read_wake()
+    assert "Display Brightness Controls" in text
+    assert "Network & Wi-Fi Diagnostics" in text
+    assert "WmiMonitorBrightnessMethods" in text
+
+
+def test_brightness_level_regex():
+    pat = re.compile(r"\b(?:set\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*%?\b")
+    for phrase, expected in [
+        ("set brightness to 70%", 70),
+        ("brightness 45", 45),
+        ("set brightness 100%", 100),
+    ]:
+        m = pat.search(phrase)
+        assert m is not None, f"Failed to match: {phrase}"
+        assert int(m.group(1)) == expected

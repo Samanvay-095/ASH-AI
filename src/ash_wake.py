@@ -1422,6 +1422,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Timers & Notes  : 'set a timer for 5 min' | 'remind me in 10 sec to ...' | 'note <text>' | 'save clipboard' | 'read notes'\n"
             "  Cleanup & AI    : 'clean temp files' | 'organize downloads' | 'empty recycle bin' | 'open ai history' | 'ash doctor'\n"
             "  Media & Capture : 'pause music' | 'next track' | 'previous track' | 'take a screenshot'\n"
+            "  Display & Net   : 'set brightness to 70%' | 'brightness up/down' | 'wifi status' | 'check internet'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1581,6 +1582,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Display Brightness Controls ("set brightness to 70%", "brightness up", "brightness down")
+    _m_bri = re.search(r"\b(?:set\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*%?\b", _low_nl)
+    if _m_bri:
+        _lvl = max(5, min(100, int(_m_bri.group(1))))
+        _ps_bri = f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1, {_lvl})"
+        _rb = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bri],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        return f"Set screen brightness to {_lvl}%, Master." if _rb.returncode == 0 else "Master, I couldn't adjust screen brightness on this display."
+
+    if re.search(r"\b(?:brightness\s+up|increase\s+brightness|brighter\s+screen)\b", _low_nl):
+        _ps_up = (
+            "$cur = (Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightness).CurrentBrightness; "
+            "$nxt = [math]::Min(100, $cur + 15); "
+            "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1, $nxt); "
+            "Write-Output $nxt"
+        )
+        _ru = subprocess.run(["powershell", "-NoProfile", "-Command", _ps_up], capture_output=True, text=True, timeout=6, creationflags=0x08000000)
+        _val = (_ru.stdout or "").strip()
+        return f"Increased brightness to {_val}%, Master." if _val else "Master, I couldn't adjust screen brightness."
+
+    if re.search(r"\b(?:brightness\s+down|decrease\s+brightness|lower\s+brightness|dim\s+screen)\b", _low_nl):
+        _ps_dn = (
+            "$cur = (Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightness).CurrentBrightness; "
+            "$nxt = [math]::Max(5, $cur - 15); "
+            "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1, $nxt); "
+            "Write-Output $nxt"
+        )
+        _rd = subprocess.run(["powershell", "-NoProfile", "-Command", _ps_dn], capture_output=True, text=True, timeout=6, creationflags=0x08000000)
+        _val = (_rd.stdout or "").strip()
+        return f"Lowered brightness to {_val}%, Master." if _val else "Master, I couldn't adjust screen brightness."
+
+    # Network & Wi-Fi Diagnostics ("wifi status", "check internet", "network status")
+    if re.search(r"\b(?:wifi\s+status|wi-fi\s+status|check\s+internet|network\s+status|ping\s+test)\b", _low_nl):
+        _ps_net = (
+            "$w = netsh wlan show interfaces; "
+            "$ssid = ($w | Select-String '^\s*SSID\s*:' | Select-Object -First 1) -replace '^\s*SSID\s*:\s*', ''; "
+            "$sig = ($w | Select-String '^\s*Signal\s*:' | Select-Object -First 1) -replace '^\s*Signal\s*:\s*', ''; "
+            "$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress; "
+            "$ping = Test-Connection 1.1.1.1 -Count 1 -Quiet -ErrorAction SilentlyContinue; "
+            "$net = if ($ping) { 'Online' } else { 'Offline' }; "
+            "Write-Output \"Internet: $net | Wi-Fi: $($ssid.Trim()) ($($sig.Trim())) | IP: $ip\""
+        )
+        _rn = subprocess.run(["powershell", "-NoProfile", "-Command", _ps_net], capture_output=True, text=True, timeout=8, creationflags=0x08000000)
+        _nout = (_rn.stdout or "").strip()
+        if _nout:
+            print(f"\n[Network] {_nout}", flush=True)
+            return f"Master, {_nout}."
+        return "Master, I couldn't check network status right now."
 
     # Instant Screenshot Capture (%USERPROFILE%\Pictures\ASH-Screenshots)
     if re.search(r"\b(?:take\s+(?:a\s+)?screenshot|capture\s+(?:my\s+)?screen|save\s+screenshot)\b", _low_nl):
