@@ -1442,6 +1442,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Apps & Tools    : 'launch vs code' | 'launch terminal' | 'launch calculator' | 'dev versions'\n"
             "  Bin & Audio     : 'recycle bin status' | 'empty recycle bin' | 'active window' | 'audio device'\n"
             "  Battery & Env   : 'battery status' | 'check env <VAR>' | 'show path'\n"
+            "  GPU & Ping      : 'gpu status' | 'gpu temp' | 'vram usage' | 'ping <host>'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1601,6 +1602,46 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # NVIDIA GPU Telemetry ("gpu status", "gpu temp", "vram usage")
+    if re.search(r"\b(?:gpu\s+status|gpu\s+temp|gpu\s+temperature|vram\s+usage|check\s+gpu)\b", _low_nl):
+        try:
+            _rgpu = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+            )
+            _gline = ((_rgpu.stdout or "").strip().splitlines() or [""])[0]
+            if _rgpu.returncode == 0 and _gline:
+                _parts = [p.strip() for p in _gline.split(",")]
+                if len(_parts) >= 5:
+                    _gname, _gtemp, _gutil, _vused, _vtot = _parts[:5]
+                    _gmsg = f"{_gname}: {_gtemp}C, {_gutil}% load, {_vused}/{_vtot} MiB VRAM"
+                    print(f"\n[GPU] {_gmsg}", flush=True)
+                    return f"GPU status, Master: {_gmsg}."
+        except Exception:
+            pass
+        return "Master, I couldn't read NVIDIA GPU telemetry via nvidia-smi right now."
+
+    # Quick Ping & Latency Check ("ping google.com", "ping 1.1.1.1")
+    _m_ping = re.match(r"^ping\s+([a-z0-9.\-]+)$", command.strip(), re.I)
+    if _m_ping:
+        _host = _m_ping.group(1).strip()
+        _rping = subprocess.run(
+            ["ping", "-n", "2", "-w", "1500", _host],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _pout = _rping.stdout or ""
+        _m_avg = re.search(r"Average\s*=\s*(\d+ms)", _pout, re.I)
+        _m_loss = re.search(r"\((\d+%\s+loss)\)", _pout, re.I)
+        if _rping.returncode == 0 and _m_avg:
+            _loss = _m_loss.group(1) if _m_loss else "0% loss"
+            print(f"\n[Ping {_host}] avg {_m_avg.group(1)} ({_loss})", flush=True)
+            return f"Ping to {_host}: average {_m_avg.group(1)} with {_loss}, Master."
+        return f"Master, {_host} did not respond to ping."
 
     # Battery & Charging Inspector ("battery status", "battery level", "am i charging")
     if re.search(r"\b(?:battery\s+status|battery\s+level|battery\s+percent|check\s+battery|am\s+i\s+charging)\b", _low_nl):

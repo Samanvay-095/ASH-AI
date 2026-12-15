@@ -446,3 +446,19 @@ def test_battery_and_env_regexes():
     me = re.match(r"^(?:check\s+env|get\s+env|env)\s+([a-z0-9_]+)$", "check env USERNAME", re.I)
     assert me is not None and me.group(1) == "USERNAME"
     assert re.search(r"\b(?:show\s+path|list\s+path|env\s+path)\b", "show path") is not None
+
+
+def test_gpu_telemetry_and_ping_present():
+    text = _read_wake()
+    assert "NVIDIA GPU Telemetry" in text
+    assert "Quick Ping & Latency Check" in text
+    assert "nvidia-smi" in text
+    assert '"-n", "2"' in text
+
+
+def test_gpu_and_ping_regexes():
+    assert re.search(r"\b(?:gpu\s+status|gpu\s+temp|gpu\s+temperature|vram\s+usage|check\s+gpu)\b", "gpu status") is not None
+    assert re.search(r"\b(?:gpu\s+status|gpu\s+temp|gpu\s+temperature|vram\s+usage|check\s+gpu)\b", "vram usage") is not None
+    mp = re.match(r"^ping\s+([a-z0-9.\-]+)$", "ping 1.1.1.1", re.I)
+    assert mp is not None and mp.group(1) == "1.1.1.1"
+    assert re.match(r"^ping\s+([a-z0-9.\-]+)$", "ping google.com & calc", re.I) is None
