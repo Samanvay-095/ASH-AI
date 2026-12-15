@@ -1458,6 +1458,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  JSON & Count    : 'format json' | 'minify json' | 'validate json' | 'word count' | 'clipboard stats'\n"
             "  JWT & Hosts     : 'decode jwt' | 'inspect jwt' | 'show hosts' | 'hosts file'\n"
             "  Regex & Tasks   : 'test regex <pattern>' | 'scheduled tasks'\n"
+            "  Cron & Proxy    : 'explain cron */15 * * * *' | 'proxy status' | 'check proxy'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1617,6 +1618,43 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Cron Expression Explainer ("explain cron <5-field expr>")
+    _m_cron = re.match(r"^(?:explain\s+cron|cron\s+explain)\s+(.+)$", command.strip(), re.I)
+    if _m_cron:
+        _cexpr = _m_cron.group(1).strip()
+        _cparts = _cexpr.split()
+        if len(_cparts) != 5:
+            return "Master, please provide a standard 5-field cron expression (minute hour day month weekday)."
+        _cmin, _chr, _cdom, _cmon, _cdow = _cparts
+        def _cfield(val: str, unit: str) -> str:
+            if val == "*":
+                return f"every {unit}"
+            if val.startswith("*/"):
+                return f"every {val[2:]} {unit}(s)"
+            return f"{unit} {val}"
+        _summary = (
+            f"{_cfield(_cmin, 'minute')}, {_cfield(_chr, 'hour')}, "
+            f"{_cfield(_cdom, 'day-of-month')}, {_cfield(_cmon, 'month')}, {_cfield(_cdow, 'weekday')}"
+        )
+        print(f"\n[Cron] {_cexpr} -> {_summary}", flush=True)
+        return f"Cron '{_cexpr}' runs at {_summary}, Master."
+
+    # Windows System Proxy Inspector ("proxy status", "check proxy", "system proxy")
+    if re.search(r"\b(?:proxy\s+status|check\s+proxy|system\s+proxy)\b", _low_nl):
+        _ps_px = (
+            r"$p = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue; "
+            "if ($p -and $p.ProxyEnable -eq 1) { Write-Output \"Enabled: $($p.ProxyServer)\" } else { Write-Output 'Disabled (direct connection)' }"
+        )
+        _rpx = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_px],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _pxout = (_rpx.stdout or "").strip()
+        if _pxout:
+            print(f"\n[System Proxy] {_pxout}", flush=True)
+            return f"Windows system proxy is {_pxout}, Master."
+        return "Master, I couldn't read Windows proxy settings right now."
 
     # Offline Clipboard Regex Tester ("test regex <pattern>", "match regex <pattern>")
     _m_rx = re.match(r"^(?:test|match)\s+regex\s+(.+)$", command.strip(), re.I)

@@ -691,3 +691,17 @@ def test_regex_tester_and_scheduled_tasks_regexes():
     assert mr is not None and mr.group(1) == r"\d+"
     assert re.search(r"\b(?:list\s+)?scheduled\s+tasks\b", "scheduled tasks") is not None
     assert re.search(r"\b(?:list\s+)?scheduled\s+tasks\b", "list scheduled tasks") is not None
+
+
+def test_cron_explainer_and_proxy_inspector_present():
+    text = _read_wake()
+    assert "Offline Cron Expression Explainer" in text
+    assert "Windows System Proxy Inspector" in text
+    assert "ProxyEnable" in text
+
+
+def test_cron_and_proxy_regexes():
+    mc = re.match(r"^(?:explain\s+cron|cron\s+explain)\s+(.+)$", "explain cron */15 * * * *", re.I)
+    assert mc is not None and mc.group(1) == "*/15 * * * *"
+    assert re.search(r"\b(?:proxy\s+status|check\s+proxy|system\s+proxy)\b", "proxy status") is not None
+    assert re.search(r"\b(?:proxy\s+status|check\s+proxy|system\s+proxy)\b", "check proxy") is not None
