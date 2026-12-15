@@ -1466,6 +1466,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  B32 & EnvVar    : 'base32 encode <text>' | 'base32 decode <text>' | 'env var <NAME>'\n"
             "  Cipher & Ports  : 'rot13 <text>' | 'caesar 3 <text>' | 'listening ports' | 'open ports'\n"
             "  Morse & Sleep   : 'morse encode <text>' | 'morse decode <code...>' | 'shutdown in 15' | 'cancel shutdown'\n"
+            "  UUID & Battery  : 'generate uuid' | 'new uuid' | 'battery status' | 'power status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1625,6 +1626,36 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard UUID Generator ("generate uuid", "new uuid", "uuid")
+    if re.search(r"\b(?:generate\s+uuid|new\s+uuid|uuid)\b", _low_nl):
+        import uuid as _uuid
+        _uid = str(_uuid.uuid4())
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _uid],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[UUIDv4] {_uid} (copied to clipboard)", flush=True)
+        return f"Generated UUID {_uid} and copied it to your clipboard, Master."
+
+    # Windows Battery & AC Power Inspector ("battery status", "power status", "charging status")
+    if re.search(r"\b(?:battery\s+status|power\s+status|charging\s+status|battery\s+level)\b", _low_nl):
+        _ps_bat = (
+            "$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($b) { "
+            "$st = switch ($b.BatteryStatus) { 1 {'Discharging'} 2 {'AC / Charging'} 3 {'Fully Charged'} 4 {'Low'} 5 {'Critical'} default {'Status ' + $b.BatteryStatus} }; "
+            "Write-Output \"$($b.EstimatedChargeRemaining)% ($st)\" "
+            "} else { Write-Output 'No battery detected (desktop/AC)' }"
+        )
+        _rbat = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bat],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _bout = (_rbat.stdout or "").strip()
+        if _bout:
+            print(f"\n[Battery] {_bout}", flush=True)
+            return f"Battery status is {_bout}, Master."
+        return "Master, I couldn't read battery status right now."
 
     # Offline Morse Code Encoder & Decoder ("morse encode <text>", "morse decode <code>")
     _morse_map = {

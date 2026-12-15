@@ -810,3 +810,17 @@ def test_morse_and_shutdown_regexes():
     ms = re.search(r"\bshutdown\s+(?:in|after)\s+(\d{1,4})\s*(?:min|mins|minute|minutes)?\b", "shutdown in 15")
     assert ms is not None and ms.group(1) == "15"
     assert re.search(r"\b(?:cancel\s+shutdown|abort\s+shutdown)\b", "cancel shutdown") is not None
+
+
+def test_uuid_generator_and_battery_inspector_present():
+    text = _read_wake()
+    assert "Clipboard UUID Generator" in text
+    assert "Windows Battery & AC Power Inspector" in text
+    assert "Win32_Battery" in text
+
+
+def test_uuid_and_battery_regexes():
+    assert re.search(r"\b(?:generate\s+uuid|new\s+uuid|uuid)\b", "generate uuid") is not None
+    assert re.search(r"\b(?:generate\s+uuid|new\s+uuid|uuid)\b", "new uuid") is not None
+    assert re.search(r"\b(?:battery\s+status|power\s+status|charging\s+status|battery\s+level)\b", "battery status") is not None
+    assert re.search(r"\b(?:battery\s+status|power\s+status|charging\s+status|battery\s+level)\b", "power status") is not None
