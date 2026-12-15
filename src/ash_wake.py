@@ -1461,6 +1461,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Cron & Proxy    : 'explain cron */15 * * * *' | 'proxy status' | 'check proxy'\n"
             "  CSV & Lock      : 'count csv' | 'inspect csv' | 'lock pc' | 'lock screen'\n"
             "  MD & Ollama     : 'make markdown link' | 'clipboard to markdown table' | 'ollama models' | 'check ollama'\n"
+            "  Plain & Runtime : 'plain text clipboard' | 'clean clipboard' | 'ash runtime' | 'openjarvis status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1620,6 +1621,33 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Plain-Text Stripper ("plain text clipboard", "clean clipboard", "paste as plain text")
+    if re.search(r"\b(?:plain\s+text\s+clipboard|clean\s+clipboard|paste\s+as\s+plain\s+text|sanitize\s+clipboard)\b", _low_nl):
+        _rp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_p = _rp.stdout or ""
+        if not _raw_p.strip():
+            return "Your clipboard is empty, Master."
+        _clean_p = "\n".join(ln.rstrip() for ln in _raw_p.replace("\r\n", "\n").replace("\r", "\n").splitlines()).strip()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _clean_p],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Plain Clipboard] {len(_clean_p)} chars cleaned (copied to clipboard)", flush=True)
+        return f"Cleaned clipboard to {len(_clean_p)} characters of plain text, Master."
+
+    # ASH Runtime & Log Inspector ("ash runtime", "openjarvis status", "ash logs")
+    if re.search(r"\b(?:ash\s+runtime|openjarvis\s+status|ash\s+logs|runtime\s+status)\b", _low_nl):
+        _rt_dir = Path.home() / ".openjarvis"
+        _rt_wake = _rt_dir / "ash_wake.py"
+        _src_wake = Path(r"C:\Users\krish\ASH-AI\src\ash_wake.py")
+        _synced = _rt_wake.exists() and _src_wake.exists() and (_rt_wake.read_text(encoding="utf-8", errors="ignore") == _src_wake.read_text(encoding="utf-8", errors="ignore"))
+        _rt_files = sorted(p.name for p in _rt_dir.iterdir() if p.is_file()) if _rt_dir.exists() else []
+        print(f"\n=== ASH RUNTIME ===\n  - Dir: {_rt_dir}\n  - Wake synced: {_synced}\n  - Files ({len(_rt_files)}): {', '.join(_rt_files[:12])}", flush=True)
+        return f"ASH runtime is {'synced' if _synced else 'out of sync'} with {len(_rt_files)} file(s) in .openjarvis, Master."
 
     # Clipboard Markdown Link / Table Builder ("make markdown link", "clipboard to markdown table")
     if re.search(r"\b(?:make\s+markdown\s+link|clipboard\s+to\s+markdown\s+table|to\s+markdown\s+table)\b", _low_nl):

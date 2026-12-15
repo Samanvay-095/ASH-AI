@@ -733,3 +733,17 @@ def test_markdown_builder_and_ollama_regexes():
     assert re.search(r"\b(?:make\s+markdown\s+link|clipboard\s+to\s+markdown\s+table|to\s+markdown\s+table)\b", "clipboard to markdown table") is not None
     assert re.search(r"\b(?:ollama\s+models|list\s+ollama\s+models|check\s+ollama|ollama\s+status)\b", "ollama models") is not None
     assert re.search(r"\b(?:ollama\s+models|list\s+ollama\s+models|check\s+ollama|ollama\s+status)\b", "check ollama") is not None
+
+
+def test_plain_clipboard_and_runtime_inspector_present():
+    text = _read_wake()
+    assert "Clipboard Plain-Text Stripper" in text
+    assert "ASH Runtime & Log Inspector" in text
+    assert "=== ASH RUNTIME ===" in text
+
+
+def test_plain_clipboard_and_runtime_regexes():
+    assert re.search(r"\b(?:plain\s+text\s+clipboard|clean\s+clipboard|paste\s+as\s+plain\s+text|sanitize\s+clipboard)\b", "clean clipboard") is not None
+    assert re.search(r"\b(?:plain\s+text\s+clipboard|clean\s+clipboard|paste\s+as\s+plain\s+text|sanitize\s+clipboard)\b", "plain text clipboard") is not None
+    assert re.search(r"\b(?:ash\s+runtime|openjarvis\s+status|ash\s+logs|runtime\s+status)\b", "ash runtime") is not None
+    assert re.search(r"\b(?:ash\s+runtime|openjarvis\s+status|ash\s+logs|runtime\s+status)\b", "openjarvis status") is not None
