@@ -1443,6 +1443,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Bin & Audio     : 'recycle bin status' | 'empty recycle bin' | 'active window' | 'audio device'\n"
             "  Battery & Env   : 'battery status' | 'check env <VAR>' | 'show path'\n"
             "  GPU & Ping      : 'gpu status' | 'gpu temp' | 'vram usage' | 'ping <host>'\n"
+            "  HTTP & Theme    : 'check url <url>' | 'is <host> up' | 'dark mode' | 'light mode'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1602,6 +1603,37 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Quick URL / Endpoint Health Check ("check url <url>", "is <host> up")
+    _m_url = re.match(r"^(?:check\s+url|http\s+status|is)\s+([a-z0-9.:/_\-]+)(?:\s+up\??)?$", command.strip(), re.I)
+    if _m_url and ("check url" in _low_nl or "http status" in _low_nl or _low_nl.endswith(" up") or _low_nl.endswith(" up?")):
+        _raw_u = _m_url.group(1).strip()
+        _target_u = _raw_u if re.match(r"^https?://", _raw_u, re.I) else f"https://{_raw_u}"
+        try:
+            _t0 = time.monotonic()
+            _ru = httpx.get(_target_u, timeout=5.0, follow_redirects=True)
+            _ms = int((time.monotonic() - _t0) * 1000)
+            print(f"\n[HTTP] {_target_u} -> {_ru.status_code} ({_ms} ms)", flush=True)
+            return f"{_raw_u} responded with HTTP {_ru.status_code} in {_ms} milliseconds, Master."
+        except Exception as _ue:
+            return f"Master, {_raw_u} is unreachable right now ({type(_ue).__name__})."
+
+    # Windows Dark / Light Mode Switcher ("dark mode", "light mode")
+    _m_thm = re.search(r"\b(?:switch\s+to\s+|enable\s+|set\s+)?(dark|light)\s+mode\b", _low_nl)
+    if _m_thm:
+        _is_light = 1 if _m_thm.group(1) == "light" else 0
+        _ps_thm = (
+            r"$p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'; "
+            f"Set-ItemProperty -Path $p -Name AppsUseLightTheme -Value {_is_light}; "
+            f"Set-ItemProperty -Path $p -Name SystemUsesLightTheme -Value {_is_light}"
+        )
+        _rthm = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_thm],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        if _rthm.returncode == 0:
+            return f"Switched Windows to {_m_thm.group(1)} mode, Master."
+        return "Master, I couldn't update the Windows theme right now."
 
     # NVIDIA GPU Telemetry ("gpu status", "gpu temp", "vram usage")
     if re.search(r"\b(?:gpu\s+status|gpu\s+temp|gpu\s+temperature|vram\s+usage|check\s+gpu)\b", _low_nl):

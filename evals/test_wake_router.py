@@ -462,3 +462,20 @@ def test_gpu_and_ping_regexes():
     mp = re.match(r"^ping\s+([a-z0-9.\-]+)$", "ping 1.1.1.1", re.I)
     assert mp is not None and mp.group(1) == "1.1.1.1"
     assert re.match(r"^ping\s+([a-z0-9.\-]+)$", "ping google.com & calc", re.I) is None
+
+
+def test_http_check_and_theme_switcher_present():
+    text = _read_wake()
+    assert "Quick URL / Endpoint Health Check" in text
+    assert "Windows Dark / Light Mode Switcher" in text
+    assert "AppsUseLightTheme" in text
+
+
+def test_http_check_and_theme_regexes():
+    mu = re.match(r"^(?:check\s+url|http\s+status|is)\s+([a-z0-9.:/_\-]+)(?:\s+up\??)?$", "check url github.com", re.I)
+    assert mu is not None and mu.group(1) == "github.com"
+    mu2 = re.match(r"^(?:check\s+url|http\s+status|is)\s+([a-z0-9.:/_\-]+)(?:\s+up\??)?$", "is localhost:8000 up", re.I)
+    assert mu2 is not None and mu2.group(1) == "localhost:8000"
+
+    mt = re.search(r"\b(?:switch\s+to\s+|enable\s+|set\s+)?(dark|light)\s+mode\b", "switch to dark mode")
+    assert mt is not None and mt.group(1) == "dark"
