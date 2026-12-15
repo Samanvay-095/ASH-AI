@@ -1457,6 +1457,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Net & Slug      : 'mac address' | 'network adapters' | 'slugify <text>' | 'reverse text <text>'\n"
             "  JSON & Count    : 'format json' | 'minify json' | 'validate json' | 'word count' | 'clipboard stats'\n"
             "  JWT & Hosts     : 'decode jwt' | 'inspect jwt' | 'show hosts' | 'hosts file'\n"
+            "  Regex & Tasks   : 'test regex <pattern>' | 'scheduled tasks'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1616,6 +1617,44 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Clipboard Regex Tester ("test regex <pattern>", "match regex <pattern>")
+    _m_rx = re.match(r"^(?:test|match)\s+regex\s+(.+)$", command.strip(), re.I)
+    if _m_rx:
+        _pat = _m_rx.group(1).strip()
+        _rrx = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _cb_txt = _rrx.stdout or ""
+        if not _cb_txt.strip():
+            return "Your clipboard is empty, Master."
+        try:
+            _matches = re.findall(_pat, _cb_txt)
+        except re.error as _re_err:
+            return f"Invalid regex pattern: {_re_err}, Master."
+        if not _matches:
+            return f"No matches found for pattern '{_pat}' in your clipboard, Master."
+        _flat = [str(m) for m in _matches[:15]]
+        print(f"\n=== REGEX MATCHES ({len(_matches)}) ===\n  - " + "\n  - ".join(_flat), flush=True)
+        return f"Found {len(_matches)} regex match(es) in your clipboard, Master. Printed them in the terminal."
+
+    # Scheduled Tasks Inspector ("scheduled tasks", "list scheduled tasks")
+    if re.search(r"\b(?:list\s+)?scheduled\s+tasks\b", _low_nl):
+        _ps_st = (
+            "Get-ScheduledTask -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\\Microsoft\\*' } | "
+            "Select-Object -ExpandProperty TaskName -Unique | Select-Object -First 15"
+        )
+        _rst = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_st],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tlist = [ln.strip() for ln in (_rst.stdout or "").splitlines() if ln.strip()]
+        if _tlist:
+            print(f"\n=== SCHEDULED TASKS ({len(_tlist)}) ===\n  - " + "\n  - ".join(_tlist), flush=True)
+            return f"Found {len(_tlist)} enabled custom scheduled task(s), Master. Printed them in the terminal."
+        return "No enabled non-Microsoft scheduled tasks found, Master."
 
     # Offline JWT Decoder ("decode jwt", "inspect jwt")
     if re.search(r"\b(?:decode|inspect)\s+jwt\b", _low_nl):

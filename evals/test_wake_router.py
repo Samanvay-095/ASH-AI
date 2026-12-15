@@ -677,3 +677,17 @@ def test_jwt_and_hosts_regexes():
     assert re.search(r"\b(?:decode|inspect)\s+jwt\b", "inspect jwt") is not None
     assert re.search(r"\b(?:show\s+hosts|hosts\s+file|check\s+hosts|list\s+hosts)\b", "show hosts") is not None
     assert re.search(r"\b(?:show\s+hosts|hosts\s+file|check\s+hosts|list\s+hosts)\b", "hosts file") is not None
+
+
+def test_regex_tester_and_scheduled_tasks_present():
+    text = _read_wake()
+    assert "Offline Clipboard Regex Tester" in text
+    assert "Scheduled Tasks Inspector" in text
+    assert "Get-ScheduledTask" in text
+
+
+def test_regex_tester_and_scheduled_tasks_regexes():
+    mr = re.match(r"^(?:test|match)\s+regex\s+(.+)$", r"test regex \d+", re.I)
+    assert mr is not None and mr.group(1) == r"\d+"
+    assert re.search(r"\b(?:list\s+)?scheduled\s+tasks\b", "scheduled tasks") is not None
+    assert re.search(r"\b(?:list\s+)?scheduled\s+tasks\b", "list scheduled tasks") is not None
