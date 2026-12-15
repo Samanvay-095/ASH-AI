@@ -173,3 +173,19 @@ def test_top_processes_and_focus_regexes():
     focus_pat = re.compile(r"\b(?:start\s+)?(?:focus\s+mode|pomodoro(?:\s+timer)?)\b")
     assert focus_pat.search("focus mode") is not None
     assert focus_pat.search("start pomodoro") is not None
+
+
+def test_quick_open_launchers_present():
+    text = _read_wake()
+    assert "Quick Folder & Windows Settings Launchers" in text
+    assert "ms-settings:bluetooth" in text
+    assert "ms-settings:storagesense" in text
+    assert "taskmgr.exe" in text
+
+
+def test_quick_open_regexes():
+    settings_pat = re.compile(r"\bopen\s+(?:bluetooth|display|storage|wifi|wi-fi|sound|audio)\s*(?:settings?)?\b")
+    for phrase in ("open bluetooth", "open display settings", "open storage settings", "open sound"):
+        assert settings_pat.search(phrase) is not None, f"Failed to match: {phrase}"
+
+    assert re.search(r"\bopen\s+task\s+manager\b", "open task manager") is not None

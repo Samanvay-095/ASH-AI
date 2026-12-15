@@ -1424,6 +1424,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Media & Capture : 'pause music' | 'next track' | 'previous track' | 'take a screenshot'\n"
             "  Display & Net   : 'set brightness to 70%' | 'brightness up/down' | 'wifi status' | 'check internet'\n"
             "  Focus & Procs   : 'focus mode' | 'start pomodoro' | 'top processes' | 'whats using ram'\n"
+            "  Quick Open      : 'open screenshots' | 'open downloads' | 'open notes' | 'open bluetooth' | 'open task manager'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1583,6 +1584,44 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Quick Folder & Windows Settings Launchers
+    if re.search(r"\bopen\s+(?:my\s+)?screenshots?\b", _low_nl):
+        _ss_dir = Path.home() / "Pictures" / "ASH-Screenshots"
+        _ss_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["explorer.exe", str(_ss_dir)], creationflags=0x08000000)
+        return "Opened your ASH Screenshots folder, Master."
+
+    if re.search(r"\bopen\s+(?:my\s+)?downloads?\b", _low_nl):
+        subprocess.Popen(["explorer.exe", str(Path.home() / "Downloads")], creationflags=0x08000000)
+        return "Opened your Downloads folder, Master."
+
+    if re.search(r"\bopen\s+(?:my\s+)?notes?(?:\s+file)?\b", _low_nl):
+        _nf_path = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ASH-AI" / "notes.md"
+        _nf_path.parent.mkdir(parents=True, exist_ok=True)
+        if not _nf_path.exists():
+            _nf_path.write_text("# ASH AI Notes\n", encoding="utf-8")
+        subprocess.Popen(["notepad.exe", str(_nf_path)], creationflags=0x08000000)
+        return "Opened your ASH notes in Notepad, Master."
+
+    if re.search(r"\bopen\s+(?:bluetooth|display|storage|wifi|wi-fi|sound|audio)\s*(?:settings?)?\b", _low_nl):
+        _uri_map = {
+            "bluetooth": "ms-settings:bluetooth",
+            "display": "ms-settings:display",
+            "storage": "ms-settings:storagesense",
+            "wifi": "ms-settings:network-wifi",
+            "wi-fi": "ms-settings:network-wifi",
+            "sound": "ms-settings:sound",
+            "audio": "ms-settings:sound",
+        }
+        for _k, _u in _uri_map.items():
+            if _k in _low_nl:
+                subprocess.Popen(["cmd", "/c", "start", "", _u], creationflags=0x08000000)
+                return f"Opened Windows {_k} settings, Master."
+
+    if re.search(r"\bopen\s+task\s+manager\b", _low_nl):
+        subprocess.Popen(["taskmgr.exe"], creationflags=0x08000000)
+        return "Opened Task Manager, Master."
 
     # Top Resource Hogs ("top processes", "what's using ram", "what's using cpu")
     if re.search(r"\b(?:top\s+processes|heavy\s+apps|what(?:'s|s|\s+is)\s+using\s+(?:ram|memory|cpu))\b", _low_nl):
