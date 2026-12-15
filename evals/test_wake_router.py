@@ -598,3 +598,19 @@ def test_usb_and_url_codec_regexes():
     assert re.search(r"\b(?:list\s+usb|usb\s+devices|connected\s+usb(?:\s+devices)?)\b", "list usb") is not None
     mu = re.match(r"^url\s+(encode|decode)\s+(.+)$", "url encode hello world", re.I)
     assert mu is not None and mu.group(1).lower() == "encode" and mu.group(2) == "hello world"
+
+
+def test_package_inspector_and_color_converter_present():
+    text = _read_wake()
+    assert "Python Package Inspector" in text
+    assert "Offline Color Hex/RGB Converter" in text
+    assert "importlib" in text
+
+
+def test_package_and_color_regexes():
+    mp = re.match(r"^(?:check\s+package|pip\s+version|package\s+version)\s+([a-z0-9_.\-]+)$", "check package httpx", re.I)
+    assert mp is not None and mp.group(1) == "httpx"
+    mh = re.match(r"^hex\s+to\s+rgb\s+#?([0-9a-f]{6})$", "hex to rgb #ff5733", re.I)
+    assert mh is not None and mh.group(1) == "ff5733"
+    mr = re.match(r"^rgb\s+to\s+hex\s+(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})$", "rgb to hex 255, 87, 51", re.I)
+    assert mr is not None and (mr.group(1), mr.group(2), mr.group(3)) == ("255", "87", "51")

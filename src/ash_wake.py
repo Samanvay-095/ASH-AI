@@ -1452,6 +1452,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Svc & Lines     : 'check service <name>' | 'dedupe clipboard' | 'sort clipboard' | 'strip blank lines'\n"
             "  Uptime & Epoch  : 'system uptime' | 'last boot' | 'unix timestamp' | 'convert epoch <ts>'\n"
             "  USB & URL       : 'usb devices' | 'list usb' | 'url encode <text>' | 'url decode <text>'\n"
+            "  Pkg & Color     : 'check package <name>' | 'hex to rgb #ff5733' | 'rgb to hex 255 87 51'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1611,6 +1612,43 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Python Package Inspector ("check package <name>", "pip version <name>")
+    _m_pkg = re.match(r"^(?:check\s+package|pip\s+version|package\s+version)\s+([a-z0-9_.\-]+)$", command.strip(), re.I)
+    if _m_pkg:
+        from importlib import metadata as _imeta
+        _pname = _m_pkg.group(1).strip()
+        try:
+            _pver = _imeta.version(_pname)
+            print(f"\n[Python Package] {_pname} == {_pver}", flush=True)
+            return f"{_pname} version {_pver} is installed, Master."
+        except _imeta.PackageNotFoundError:
+            return f"Python package '{_pname}' is not installed in this environment, Master."
+
+    # Offline Color Hex/RGB Converter ("hex to rgb #ff5733", "rgb to hex 255 87 51")
+    _m_h2r = re.match(r"^hex\s+to\s+rgb\s+#?([0-9a-f]{6})$", command.strip(), re.I)
+    if _m_h2r:
+        _hx = _m_h2r.group(1).lower()
+        _rgb_str = f"rgb({int(_hx[0:2], 16)}, {int(_hx[2:4], 16)}, {int(_hx[4:6], 16)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rgb_str],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Color] #{_hx} -> {_rgb_str} (copied to clipboard)", flush=True)
+        return f"#{_hx} is {_rgb_str}, copied to your clipboard, Master."
+
+    _m_r2h = re.match(r"^rgb\s+to\s+hex\s+(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})$", command.strip(), re.I)
+    if _m_r2h:
+        _r, _g, _b = (int(_m_r2h.group(i)) for i in (1, 2, 3))
+        if all(0 <= _c <= 255 for _c in (_r, _g, _b)):
+            _hex_str = f"#{_r:02x}{_g:02x}{_b:02x}"
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hex_str],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[Color] rgb({_r}, {_g}, {_b}) -> {_hex_str} (copied to clipboard)", flush=True)
+            return f"rgb({_r}, {_g}, {_b}) is {_hex_str}, copied to your clipboard, Master."
+        return "Master, RGB values must each be between 0 and 255."
 
     # Connected USB Peripherals Inspector ("usb devices", "list usb", "connected usb")
     if re.search(r"\b(?:list\s+usb|usb\s+devices|connected\s+usb(?:\s+devices)?)\b", _low_nl):
