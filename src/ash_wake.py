@@ -703,6 +703,59 @@ def _stop_watch_mode() -> str:
     return "Watch mode stopped, Master."
 
 
+
+def _route_intent_llm(command: str) -> dict | None:
+    """Fallback local JSON intent router for natural phrasing/typos."""
+    low = command.strip().lower()
+    if len(low) < 4 or len(low) > 220:
+        return None
+    # Fast guard: only invoke router if the phrasing hints at an action/state check
+    action_hints = (
+        "close", "shut", "exit", "stop", "quit", "watch", "screen", "doing",
+        "tab", "window", "app", "history", "gemini", "chatgpt", "task",
+        "doctor", "health", "status", "kill", "bye", "sleep", "turn off",
+    )
+    if not any(h in low for h in action_hints):
+        return None
+    sys_msg = (
+        "Classify the user command into ONE JSON object only (no markdown, no prose). "
+        "Valid intents: "
+        '{"intent":"context_snapshot"} | '
+        '{"intent":"watch_start","duration_s":0} | '
+        '{"intent":"watch_stop"} | '
+        '{"intent":"close_windows","keep":[]} | '
+        '{"intent":"self_shutdown"} | '
+        '{"intent":"open_ai_history"} | '
+        '{"intent":"task_status"} | '
+        '{"intent":"ash_doctor"} | '
+        '{"intent":"chat"}. '
+        "Use chat if it is a general question or conversation."
+    )
+    try:
+        r = httpx.post(
+            "http://127.0.0.1:11434/api/chat",
+            json={
+                "model": "qwen3.5:4b",
+                "stream": False,
+                "think": False,
+                "format": "json",
+                "options": {"temperature": 0.0, "num_predict": 64, "num_ctx": 4096},
+                "messages": [
+                    {"role": "system", "content": sys_msg},
+                    {"role": "user", "content": command.strip()},
+                ],
+            },
+            timeout=6.0,
+        )
+        if r.status_code != 200:
+            return None
+        content = ((r.json().get("message") or {}).get("content") or "").strip()
+        data = json.loads(content)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
 def _watch_context_prompt() -> str:
     parts = []
     if _WATCH_APPS:
@@ -1322,7 +1375,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             try:
                 _keep_ps = ",".join(f"'{k.replace(chr(39), '')}'" for k in _keep)
                 _ps_close = (
-                    "$skip = @('explorer','windowsterminal','powershell','pwsh','cmd','conhost','python','pythonw','applicationframehost','textinputhost','searchhost','shellexperiencehost','systemsettings','lockapp'); "
+                    "$skip = @('explorer','windowsterminal','powershell','pwsh','cmd','conhost','python','pythonw','applicationframehost','textinputhost','searchhost','shellexperiencehost','systemsettings','lockapp','ashotplugctrl','asmonitorcontrol'); "
                     f"$keep = @({_keep_ps}); "
                     "$closed = @(); "
                     "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -ne '' } | ForEach-Object { "
@@ -1370,6 +1423,60 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return "Master, right now " + ", ".join(_parts) + "."
         except Exception as _ce:
             print(f"[AshContext error: {_ce}]")
+
+    # Local qwen3.5:4b JSON Intent Router fallback (handles typos & natural phrasing)
+    _routed = _route_intent_llm(command)
+    if _routed:
+        _ri = str(_routed.get("intent", "chat")).strip().lower()
+        if _ri == "context_snapshot":
+            try:
+                import ash_context as _ac
+                _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+                print("\n" + _ac.format_for_prompt(_snap) + f"\n[Context {_snap.capture_ms:.1f} ms]")
+                return f"Master, right now you're in {_snap.process_name or 'an app'} ({_snap.window_title[:60]})."
+            except Exception:
+                pass
+        elif _ri == "watch_start":
+            _ds = int(_routed.get("duration_s") or 0)
+            return _start_watch_mode(duration_s=max(0, min(_ds, 600)))
+        elif _ri == "watch_stop":
+            return _stop_watch_mode()
+        elif _ri == "open_ai_history":
+            import webbrowser
+            webbrowser.open("https://myactivity.google.com/product/gemini")
+            webbrowser.open("https://chatgpt.com/#settings/DataControls")
+            return "Master, I opened your Gemini Activity and ChatGPT Data Controls pages."
+        elif _ri == "task_status":
+            import ash_tasks as _at
+            _t = _at.get_task()
+            return f"Master, active task {_t['id']} is {_t['status']}: {_t['goal']}." if _t else "Master, you have no active tasks right now."
+        elif _ri == "ash_doctor":
+            import ash_policy as _ap
+            _ok, _rep = _ap.run_doctor()
+            print(_rep)
+            return "Ash Doctor finished: all checks GREEN, Master." if _ok else "Ash Doctor finished with warnings or failures, Master."
+        elif _ri == "self_shutdown":
+            print("Ash: Master, shutting down now. Goodbye.", flush=True)
+            set_hud_state("quit")
+            os._exit(0)
+        elif _ri == "close_windows":
+            _keep = [str(k).strip().lower() for k in (_routed.get("keep") or []) if str(k).strip()]
+            _keep_ps = ",".join(f"'{k.replace(chr(39), '')}'" for k in _keep)
+            _ps_close = (
+                "$skip = @('explorer','windowsterminal','powershell','pwsh','cmd','conhost','python','pythonw','applicationframehost','textinputhost','searchhost','shellexperiencehost','systemsettings','lockapp','ashotplugctrl','asmonitorcontrol'); "
+                f"$keep = @({_keep_ps}); "
+                "$closed = @(); "
+                "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -ne '' } | ForEach-Object { "
+                "  $n = $_.ProcessName.ToLower(); $ti = $_.MainWindowTitle.ToLower(); "
+                "  if ($skip -contains $n) { return } "
+                "  foreach ($k in $keep) { if ($k -and ($n.Contains($k) -or $ti.Contains($k))) { return } } "
+                "  if ($_.CloseMainWindow()) { $closed += $_.ProcessName } "
+                "}; "
+                "$closed -join ', '"
+            )
+            _res_c = subprocess.run(["powershell", "-NoProfile", "-Command", _ps_close], capture_output=True, text=True, timeout=8, creationflags=0x08000000)
+            _closed_str = (_res_c.stdout or "").strip()
+            return f"Master, I closed {_closed_str}." if _closed_str else "Master, I found no other open app windows to close."
 
     ephemeral_ctx: str | None = None
     try:
