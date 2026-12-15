@@ -1004,3 +1004,17 @@ def test_clipboard_stats_and_scheduled_tasks_regexes():
     assert re.search(r"\b(?:count\s+words|count\s+lines|clipboard\s+stats|word\s+count)\b", "clipboard stats") is not None
     assert re.search(r"\b(?:scheduled\s+tasks|list\s+tasks|task\s+scheduler)\b", "scheduled tasks") is not None
     assert re.search(r"\b(?:scheduled\s+tasks|list\s+tasks|task\s+scheduler)\b", "list tasks") is not None
+
+
+def test_b64url_and_startup_apps_present():
+    text = _read_wake()
+    assert "URL-Safe Base64 Encoder & Decoder" in text
+    assert "Windows Startup Apps Inspector" in text
+    assert "urlsafe_b64encode" in text
+
+
+def test_b64url_and_startup_apps_regexes():
+    mu = re.match(r"^b64url\s+(encode|decode)\s+(.+)$", "b64url encode ash ai", re.I)
+    assert mu is not None and mu.group(1).lower() == "encode" and mu.group(2) == "ash ai"
+    assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps)\b", "startup apps") is not None
+    assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps)\b", "startup programs") is not None

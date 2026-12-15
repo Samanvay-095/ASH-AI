@@ -1479,6 +1479,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Case & Errors  : 'slugify <text>' | 'snake case <text>' | 'camel case <text>' | 'recent errors'\n"
             "  Text & Net     : 'title case <text>' | 'upper case <text>' | 'lower case <text>' | 'network summary'\n"
             "  Stats & Tasks  : 'count words' | 'clipboard stats' | 'scheduled tasks' | 'list tasks'\n"
+            "  B64U & Startup : 'b64url encode <text>' | 'b64url decode <text>' | 'startup apps'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1638,6 +1639,48 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # URL-Safe Base64 Encoder & Decoder ("b64url encode <text>", "b64url decode <text>")
+    _m_b64u = re.match(r"^b64url\s+(encode|decode)\s+(.+)$", command.strip(), re.I)
+    if _m_b64u:
+        import base64 as _b64u
+        _uact, _upay = _m_b64u.group(1).lower(), _m_b64u.group(2).strip()
+        try:
+            if _uact == "encode":
+                _ures = _b64u.urlsafe_b64encode(_upay.encode("utf-8")).decode("ascii")
+            else:
+                _upad = "=" * (-len(_upay) % 4)
+                _ures = _b64u.urlsafe_b64decode((_upay + _upad).encode("ascii")).decode("utf-8")
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ures],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[B64URL {_uact}] {_ures} (copied to clipboard)", flush=True)
+            return f"URL-safe Base64 {_uact}d result copied to your clipboard, Master."
+        except Exception as _ue:
+            return f"Master, I couldn't {_uact} that URL-safe Base64 value ({type(_ue).__name__})."
+
+    # Windows Startup Apps Inspector ("startup apps", "startup programs", "boot apps")
+    if re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps)\b", _low_nl):
+        _ps_st = (
+            "$runs = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'); "
+            "$items = foreach ($rk in $runs) { "
+            "$p = Get-ItemProperty -Path $rk -ErrorAction SilentlyContinue; "
+            "if ($p) { $p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { \"$($_.Name) -> $($_.Value)\" } } "
+            "}; "
+            "$sf = Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Startup'; "
+            "if (Test-Path $sf) { Get-ChildItem -Path $sf -ErrorAction SilentlyContinue | ForEach-Object { \"StartupFolder: $($_.Name)\" } }; "
+            "$items | Sort-Object -Unique | Select-Object -First 20"
+        )
+        _rst = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_st],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _slist = [ln.strip() for ln in (_rst.stdout or "").splitlines() if ln.strip()]
+        if _slist:
+            print(f"\n=== STARTUP APPS ({len(_slist)}) ===\n  - " + "\n  - ".join(_slist), flush=True)
+            return f"Found {len(_slist)} startup item(s), Master. Printed them in the terminal."
+        return "No startup entries found in Run keys or Startup folder, Master."
 
     # Clipboard Word / Line / Char Counter ("count words", "count lines", "clipboard stats")
     if re.search(r"\b(?:count\s+words|count\s+lines|clipboard\s+stats|word\s+count)\b", _low_nl):
