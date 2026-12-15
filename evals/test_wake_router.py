@@ -924,3 +924,19 @@ def test_rgb_hex_and_temp_size_regexes():
     assert mh is not None and mh.group(1) == "ff8000"
     assert re.search(r"\b(?:temp\s+size|cache\s+size|check\s+temp|tmp\s+size)\b", "temp size") is not None
     assert re.search(r"\b(?:temp\s+size|cache\s+size|check\s+temp|tmp\s+size)\b", "cache size") is not None
+
+
+def test_cidr_calculator_and_service_health_present():
+    text = _read_wake()
+    assert "IPv4 CIDR / Subnet Mask Calculator" in text
+    assert "Windows Key Services Health Check" in text
+    assert "=== KEY SERVICES ===" in text
+
+
+def test_cidr_and_service_health_regexes():
+    mc = re.search(r"\b(?:cidr|subnet\s+mask)\s+/(\d{1,2})\b", "cidr /24", re.I)
+    assert mc is not None and mc.group(1) == "24"
+    ms = re.search(r"\b(?:cidr|subnet\s+mask)\s+/(\d{1,2})\b", "subnet mask /28", re.I)
+    assert ms is not None and ms.group(1) == "28"
+    assert re.search(r"\b(?:critical\s+services|service\s+health|check\s+services)\b", "critical services") is not None
+    assert re.search(r"\b(?:critical\s+services|service\s+health|check\s+services)\b", "service health") is not None

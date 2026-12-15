@@ -1474,6 +1474,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Epoch & PwrPlan: 'copy epoch' | 'unix time' | 'power plan' | 'active power plan'\n"
             "  Contrast & Up  : 'contrast #fff #000' | 'uptime' | 'boot time'\n"
             "  RGB & Temp     : 'rgb to hex 255 128 0' | 'hex to rgb #ff8000' | 'temp size'\n"
+            "  CIDR & Svcs    : 'cidr /24' | 'subnet mask /28' | 'critical services' | 'service health'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1633,6 +1634,43 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # IPv4 CIDR / Subnet Mask Calculator ("cidr /24", "subnet mask /28")
+    _m_cidr = re.search(r"\b(?:cidr|subnet\s+mask)\s+/(\d{1,2})\b", command.strip(), re.I)
+    if _m_cidr:
+        _pfx = int(_m_cidr.group(1))
+        if not (0 <= _pfx <= 32):
+            return "CIDR prefix must be between /0 and /32, Master."
+        _mask_int = (0xFFFFFFFF << (32 - _pfx)) & 0xFFFFFFFF if _pfx > 0 else 0
+        _wild_int = (~_mask_int) & 0xFFFFFFFF
+        _mask_str = ".".join(str((_mask_int >> s) & 0xFF) for s in (24, 16, 8, 0))
+        _wild_str = ".".join(str((_wild_int >> s) & 0xFF) for s in (24, 16, 8, 0))
+        _total_ip = 2 ** (32 - _pfx)
+        _usable = max(0, _total_ip - 2) if _pfx <= 30 else (2 if _pfx == 31 else 1)
+        _csum = f"/{_pfx} | Mask: {_mask_str} | Wildcard: {_wild_str} | Usable hosts: {_usable}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _csum],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[CIDR] {_csum} (copied to clipboard)", flush=True)
+        return f"/{_pfx} mask is {_mask_str} with {_usable} usable host(s) (copied to clipboard), Master."
+
+    # Windows Key Services Health Check ("critical services", "service health", "check services")
+    if re.search(r"\b(?:critical\s+services|service\s+health|check\s+services)\b", _low_nl):
+        _ps_svc = (
+            "$names = @('Spooler','WlanSvc','WinDefend','Dhcp','Dnscache'); "
+            "Get-Service -Name $names -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name): $($_.Status)\" }"
+        )
+        _rsvc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_svc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _svclist = [ln.strip() for ln in (_rsvc.stdout or "").splitlines() if ln.strip()]
+        if _svclist:
+            print(f"\n=== KEY SERVICES ===\n  - " + "\n  - ".join(_svclist), flush=True)
+            return f"Checked {len(_svclist)} service(s): {', '.join(_svclist)}, Master."
+        return "Master, I couldn't query Windows services right now."
 
     # RGB <-> Hex Color Converter ("rgb to hex <r> <g> <b>", "hex to rgb <#rrggbb>")
     _m_r2h = re.search(r"\brgb\s+to\s+hex\s+(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})\b", command.strip(), re.I)
