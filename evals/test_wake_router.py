@@ -793,3 +793,20 @@ def test_cipher_and_listening_ports_regexes():
     assert mc is not None and mc.group(1) == "3" and mc.group(2) == "abc"
     assert re.search(r"\b(?:listening\s+ports|open\s+ports|local\s+listeners|tcp\s+listeners)\b", "listening ports") is not None
     assert re.search(r"\b(?:listening\s+ports|open\s+ports|local\s+listeners|tcp\s+listeners)\b", "open ports") is not None
+
+
+def test_morse_and_shutdown_timer_present():
+    text = _read_wake()
+    assert "Offline Morse Code Encoder & Decoder" in text
+    assert "Windows Shutdown Timer" in text
+    assert "shutdown" in text
+
+
+def test_morse_and_shutdown_regexes():
+    me = re.match(r"^morse\s+encode\s+(.+)$", "morse encode SOS", re.I)
+    assert me is not None and me.group(1) == "SOS"
+    md = re.match(r"^morse\s+decode\s+(.+)$", "morse decode ... --- ...", re.I)
+    assert md is not None and md.group(1) == "... --- ..."
+    ms = re.search(r"\bshutdown\s+(?:in|after)\s+(\d{1,4})\s*(?:min|mins|minute|minutes)?\b", "shutdown in 15")
+    assert ms is not None and ms.group(1) == "15"
+    assert re.search(r"\b(?:cancel\s+shutdown|abort\s+shutdown)\b", "cancel shutdown") is not None

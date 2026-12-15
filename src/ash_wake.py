@@ -1465,6 +1465,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  HTML & Stats    : 'escape html clipboard' | 'unescape html clipboard' | 'ash summary' | 'project stats'\n"
             "  B32 & EnvVar    : 'base32 encode <text>' | 'base32 decode <text>' | 'env var <NAME>'\n"
             "  Cipher & Ports  : 'rot13 <text>' | 'caesar 3 <text>' | 'listening ports' | 'open ports'\n"
+            "  Morse & Sleep   : 'morse encode <text>' | 'morse decode <code...>' | 'shutdown in 15' | 'cancel shutdown'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1624,6 +1625,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Morse Code Encoder & Decoder ("morse encode <text>", "morse decode <code>")
+    _morse_map = {
+        "A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.",
+        "G": "--.", "H": "....", "I": "..", "J": ".---", "K": "-.-", "L": ".-..",
+        "M": "--", "N": "-.", "O": "---", "P": ".--.", "Q": "--.-", "R": ".-.",
+        "S": "...", "T": "-", "U": "..-", "V": "...-", "W": ".--", "X": "-..-",
+        "Y": "-.--", "Z": "--..", "0": "-----", "1": ".----", "2": "..---",
+        "3": "...--", "4": "....-", "5": ".....", "6": "-....", "7": "--...",
+        "8": "---..", "9": "----.",
+    }
+    _morse_rev = {v: k for k, v in _morse_map.items()}
+
+    _m_menc = re.match(r"^morse\s+encode\s+(.+)$", command.strip(), re.I)
+    if _m_menc:
+        _words_m = []
+        for _w in _m_menc.group(1).strip().upper().split():
+            _letters = [_morse_map[ch] for ch in _w if ch in _morse_map]
+            if _letters:
+                _words_m.append(" ".join(_letters))
+        _mres = " / ".join(_words_m)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mres],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Morse Encode] {_mres} (copied to clipboard)", flush=True)
+        return f"Morse code copied to your clipboard, Master."
+
+    _m_mdec = re.match(r"^morse\s+decode\s+(.+)$", command.strip(), re.I)
+    if _m_mdec:
+        _w_chunks = [w.strip() for w in re.split(r"\s*/\s*|\s{3,}", _m_mdec.group(1).strip()) if w.strip()]
+        _dwords = ["".join(_morse_rev.get(tok, "?") for tok in wc.split()) for wc in _w_chunks]
+        _dres = " ".join(_dwords)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _dres],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Morse Decode] {_dres} (copied to clipboard)", flush=True)
+        return f"Decoded Morse to '{_dres}' and copied to your clipboard, Master."
+
+    # Windows Shutdown Timer ("shutdown in <minutes>", "cancel shutdown")
+    if re.search(r"\b(?:cancel\s+shutdown|abort\s+shutdown)\b", _low_nl):
+        _rshc = subprocess.run(
+            ["shutdown", "/a"],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        if _rshc.returncode == 0:
+            return "Pending Windows shutdown cancelled, Master."
+        return "No pending Windows shutdown was scheduled, Master."
+
+    _m_shd = re.search(r"\bshutdown\s+(?:in|after)\s+(\d{1,4})\s*(?:min|mins|minute|minutes)?\b", _low_nl)
+    if _m_shd:
+        _mins = max(1, min(1440, int(_m_shd.group(1))))
+        _secs = _mins * 60
+        _rsh = subprocess.run(
+            ["shutdown", "/s", "/t", str(_secs)],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        if _rsh.returncode == 0:
+            print(f"\n[Shutdown] Scheduled in {_mins} min ({_secs}s)", flush=True)
+            return f"Windows shutdown scheduled in {_mins} minute(s), Master."
+        return "Master, I couldn't schedule Windows shutdown right now."
 
     # Offline Rot13 / Caesar Cipher ("rot13 <text>", "caesar <shift> <text>")
     def _caesar_shift(txt: str, shift: int) -> str:
