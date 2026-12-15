@@ -1464,6 +1464,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Plain & Runtime : 'plain text clipboard' | 'clean clipboard' | 'ash runtime' | 'openjarvis status'\n"
             "  HTML & Stats    : 'escape html clipboard' | 'unescape html clipboard' | 'ash summary' | 'project stats'\n"
             "  B32 & EnvVar    : 'base32 encode <text>' | 'base32 decode <text>' | 'env var <NAME>'\n"
+            "  Cipher & Ports  : 'rot13 <text>' | 'caesar 3 <text>' | 'listening ports' | 'open ports'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1623,6 +1624,59 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Rot13 / Caesar Cipher ("rot13 <text>", "caesar <shift> <text>")
+    def _caesar_shift(txt: str, shift: int) -> str:
+        out = []
+        for ch in txt:
+            if "a" <= ch <= "z":
+                out.append(chr((ord(ch) - 97 + shift) % 26 + 97))
+            elif "A" <= ch <= "Z":
+                out.append(chr((ord(ch) - 65 + shift) % 26 + 65))
+            else:
+                out.append(ch)
+        return "".join(out)
+
+    _m_rot = re.match(r"^rot13\s+(.+)$", command.strip(), re.I)
+    if _m_rot:
+        _rres = _caesar_shift(_m_rot.group(1), 13)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rres],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[ROT13] {_rres} (copied to clipboard)", flush=True)
+        return f"ROT13 result copied to your clipboard, Master."
+
+    _m_caesar = re.match(r"^caesar\s+(-?\d+)\s+(.+)$", command.strip(), re.I)
+    if _m_caesar:
+        _sh = int(_m_caesar.group(1)) % 26
+        _cres = _caesar_shift(_m_caesar.group(2), _sh)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cres],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Caesar {_sh}] {_cres} (copied to clipboard)", flush=True)
+        return f"Caesar shift {_sh} result copied to your clipboard, Master."
+
+    # Active TCP Listening Ports Inspector ("listening ports", "open ports", "local listeners")
+    if re.search(r"\b(?:listening\s+ports|open\s+ports|local\s+listeners|tcp\s+listeners)\b", _low_nl):
+        _ps_lp = (
+            "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "$pname = if ($p) { $p.ProcessName } else { 'PID:' + $_.OwningProcess }; "
+            "\"$($_.LocalPort) -> $pname ($($_.LocalAddress))\" "
+            "} | Sort-Object -Unique | Select-Object -First 20"
+        )
+        _rlp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_lp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _lplines = [ln.strip() for ln in (_rlp.stdout or "").splitlines() if ln.strip()]
+        if _lplines:
+            print(f"\n=== TCP LISTENING PORTS ({len(_lplines)}) ===\n  - " + "\n  - ".join(_lplines), flush=True)
+            return f"Found {len(_lplines)} TCP listening port(s), Master. Printed them in the terminal."
+        return "No active TCP listening ports found right now, Master."
 
     # Clipboard Base32 Encoder & Decoder ("base32 encode <text>", "base32 decode <text>")
     _m_b32 = re.match(r"^base32\s+(encode|decode)\s+(.+)$", command.strip(), re.I)

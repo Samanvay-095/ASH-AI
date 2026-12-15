@@ -777,3 +777,19 @@ def test_base32_and_env_var_regexes():
     assert mb is not None and mb.group(1).lower() == "encode" and mb.group(2) == "ash"
     mev = re.match(r"^(?:env\s+var|print\s+env|get\s+env)\s+([A-Za-z0-9_]+)$", "env var PATH", re.I)
     assert mev is not None and mev.group(1) == "PATH"
+
+
+def test_cipher_and_listening_ports_present():
+    text = _read_wake()
+    assert "Offline Rot13 / Caesar Cipher" in text
+    assert "Active TCP Listening Ports Inspector" in text
+    assert "Get-NetTCPConnection -State Listen" in text
+
+
+def test_cipher_and_listening_ports_regexes():
+    mr = re.match(r"^rot13\s+(.+)$", "rot13 hello", re.I)
+    assert mr is not None and mr.group(1) == "hello"
+    mc = re.match(r"^caesar\s+(-?\d+)\s+(.+)$", "caesar 3 abc", re.I)
+    assert mc is not None and mc.group(1) == "3" and mc.group(2) == "abc"
+    assert re.search(r"\b(?:listening\s+ports|open\s+ports|local\s+listeners|tcp\s+listeners)\b", "listening ports") is not None
+    assert re.search(r"\b(?:listening\s+ports|open\s+ports|local\s+listeners|tcp\s+listeners)\b", "open ports") is not None
