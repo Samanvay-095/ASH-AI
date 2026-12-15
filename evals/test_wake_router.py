@@ -1,0 +1,77 @@
+import ast
+import re
+from pathlib import Path
+
+WAKE_SRC = Path(r"C:\Users\krish\ASH-AI\src\ash_wake.py")
+WAKE_RT = Path.home() / ".openjarvis" / "ash_wake.py"
+
+
+def _read_wake() -> str:
+    return WAKE_SRC.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+
+
+def test_wake_syntax_and_runtime_sync():
+    src_text = _read_wake()
+    ast.parse(src_text)
+    if WAKE_RT.exists():
+        rt_text = WAKE_RT.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        assert src_text == rt_text, "src/ash_wake.py and ~/.openjarvis/ash_wake.py are out of sync"
+
+
+def test_asus_tuf_utilities_protected_in_skip_list():
+    text = _read_wake()
+    assert "'ashotplugctrl'" in text
+    assert "'asmonitorcontrol'" in text
+
+
+def test_watch_log_filters_program_manager_noise():
+    text = _read_wake()
+    assert '!= "program manager"' in text
+    assert "_LAST_WATCH_APPS[:] = list(_WATCH_APPS)" in text
+
+
+def test_close_windows_except_parsing():
+    pat = re.compile(
+        r"\b(?:except|ecept|expect|keep|excluding)\s+([a-z0-9 ,.&_-]+?)"
+        r"(?:\s+and\s+(?:shut|close|exit|turn|stop)|$)"
+    )
+    m = pat.search("close all open tabs ecept gemini and shut down yourself")
+    assert m is not None
+    keep = [x.strip() for x in re.split(r"\s*(?:,|\band\b)\s*", m.group(1)) if x.strip()]
+    assert keep == ["gemini"]
+
+    m2 = pat.search("close all open apps except gemini, vs code")
+    assert m2 is not None
+    keep2 = [x.strip() for x in re.split(r"\s*(?:,|\band\b)\s*", m2.group(1)) if x.strip()]
+    assert keep2 == ["gemini", "vs code"]
+
+
+def test_watch_duration_parsing():
+    pat = re.compile(r"\bfor\s+(\d+)\s*(sec|secs|seconds|s|min|mins|minutes)\b")
+    for phrase, expected in [
+        ("watch my screen for 5 sec", 5),
+        ("keep an eye on my display for 10 seconds", 10),
+        ("monitor my screen for 2 mins", 120),
+    ]:
+        m = pat.search(phrase)
+        assert m is not None, f"Failed to match: {phrase}"
+        val = int(m.group(1))
+        dur = val * 60 if m.group(2).startswith("m") else val
+        assert dur == expected
+
+
+def test_workspace_modes_and_quick_controls_present():
+    text = _read_wake()
+    for marker in (
+        "Workspace Modes: Coding Mode & Gaming Mode",
+        "Quick System Controls: mute/unmute, volume up/down, lock PC",
+        "myactivity.google.com/product/gemini",
+        "chatgpt.com/#settings/DataControls",
+    ):
+        assert marker in text, f"Missing feature marker: {marker}"
+
+
+def test_router_action_hints_cover_casual_phrasings():
+    text = _read_wake()
+    for hint in ('"display"', '"wipe"', '"sleep"', '"logs"', '"monitor"'):
+        assert hint in text, f"Missing router hint: {hint}"

@@ -663,8 +663,8 @@ def _watch_loop() -> None:
             try:
                 import ash_context as _ac
                 _wt, _wp = _ac.get_foreground_window()
-                if _wp or _wt:
-                    _entry = f"{_wp or 'app'}: {_wt[:90]}"
+                if _wt and _wt.strip() and _wt.strip().lower() != "program manager":
+                    _entry = f"{_wp or 'app'}: {_wt.strip()[:90]}"
                     if not _WATCH_APPS or _WATCH_APPS[-1] != _entry:
                         _WATCH_APPS.append(_entry)
                         del _WATCH_APPS[:-25]
@@ -717,9 +717,10 @@ def _route_intent_llm(command: str) -> dict | None:
         return None
     # Fast guard: only invoke router if the phrasing hints at an action/state check
     action_hints = (
-        "close", "shut", "exit", "stop", "quit", "watch", "screen", "doing",
-        "tab", "window", "app", "history", "gemini", "chatgpt", "task",
-        "doctor", "health", "status", "kill", "bye", "sleep", "turn off",
+        "close", "shut", "exit", "stop", "quit", "watch", "screen", "display",
+        "monitor", "eye", "doing", "tab", "window", "app", "history", "logs",
+        "wipe", "clear", "delete", "gemini", "chatgpt", "task", "doctor",
+        "health", "status", "briefing", "kill", "bye", "sleep", "turn off",
     )
     if not any(h in low for h in action_hints):
         return None
@@ -1409,6 +1410,109 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             set_hud_state("quit")
             os._exit(0)
         return "Master, I " + " and ".join(_acts) + "."
+
+    # One-command Status Briefing: Git + active task + VRAM + Disk + Ash Doctor
+    if re.search(r"\b(?:status\s+briefing|ash\s+status|system\s+briefing|give\s+me\s+a\s+briefing)\b", _low_nl):
+        import shutil as _shutil
+        _lines = ["=== ASH STATUS BRIEFING ==="]
+        _spoken = []
+        try:
+            import ash_policy as _ap
+            _ok, _ = _ap.run_doctor()
+            _health = "GREEN" if _ok else "WARN"
+            _lines.append(f"Doctor: {_health}")
+            _spoken.append(f"health is {_health}")
+        except Exception as _e:
+            _lines.append(f"Doctor: error ({_e})")
+        try:
+            _du = _shutil.disk_usage("C:\\")
+            _free_gb = _du.free / (1024 ** 3)
+            _lines.append(f"Disk C:\\: {_free_gb:.1f} GB free")
+            _spoken.append(f"{_free_gb:.1f} gigabytes free on C")
+        except Exception:
+            pass
+        try:
+            _nv = subprocess.run(
+                ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            if _nv.returncode == 0 and _nv.stdout.strip():
+                _used, _tot = [x.strip() for x in _nv.stdout.strip().splitlines()[0].split(",")]
+                _lines.append(f"GPU VRAM: {_used}/{_tot} MiB")
+                _spoken.append(f"VRAM at {_used} of {_tot} megabytes")
+        except Exception:
+            pass
+        try:
+            _g = subprocess.run(
+                ["git", "-C", r"C:\Users\krish\ASH-AI", "status", "-sb"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            if _g.returncode == 0:
+                _gl = [ln for ln in _g.stdout.strip().splitlines() if ln.strip()]
+                _branch = _gl[0] if _gl else "unknown"
+                _dirty = max(0, len(_gl) - 1)
+                _lines.append(f"Git: {_branch} ({_dirty} modified)")
+                _spoken.append(f"git has {_dirty} uncommitted changes")
+        except Exception:
+            pass
+        try:
+            import ash_tasks as _at
+            _tk = _at.get_task()
+            if _tk:
+                _lines.append(f"Active Task: {_tk['id']} [{_tk['status']}] {_tk['goal']}")
+                _spoken.append(f"active task is {_tk['status']}")
+            else:
+                _lines.append("Active Task: none")
+        except Exception:
+            pass
+        print("\n" + "\n".join(_lines), flush=True)
+        return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Quick System Controls: mute/unmute, volume up/down, lock PC
+    if re.search(r"\b(?:mute|unmute)\s*(?:audio|sound|volume|pc|laptop)?\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).SendKeys([char]173)"],
+            capture_output=True, timeout=5, creationflags=0x08000000,
+        )
+        return "Toggled audio mute, Master."
+    if re.search(r"\b(?:volume\s+up|increase\s+volume|louder)\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "$w = New-Object -ComObject WScript.Shell; 1..5 | ForEach-Object { $w.SendKeys([char]175) }"],
+            capture_output=True, timeout=5, creationflags=0x08000000,
+        )
+        return "Turned volume up, Master."
+    if re.search(r"\b(?:volume\s+down|decrease\s+volume|lower\s+volume|quieter)\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "$w = New-Object -ComObject WScript.Shell; 1..5 | ForEach-Object { $w.SendKeys([char]174) }"],
+            capture_output=True, timeout=5, creationflags=0x08000000,
+        )
+        return "Turned volume down, Master."
+    if re.search(r"\b(?:lock\s+(?:my\s+)?(?:pc|laptop|screen|computer|windows))\b", _low_nl):
+        subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"], creationflags=0x08000000)
+        return "Locking your PC now, Master."
+
+    # Workspace Modes: Coding Mode & Gaming Mode
+    if re.search(r"\b(?:start|enable|activate|switch\s+to)?\s*coding\s+mode\b", _low_nl):
+        _ps_code = (
+            "Get-Process EpicGamesLauncher,steam -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.CloseMainWindow() | Out-Null }"
+        )
+        subprocess.run(["powershell", "-NoProfile", "-Command", _ps_code], capture_output=True, timeout=6, creationflags=0x08000000)
+        try:
+            subprocess.Popen(["cmd", "/c", "code", r"C:\Users\krish\ASH-AI"], creationflags=0x08000000)
+        except Exception:
+            pass
+        return "Coding mode active, Master. Closed game launchers and opened VS Code on ASH-AI."
+
+    if re.search(r"\b(?:start|enable|activate|switch\s+to)?\s*gaming\s+mode\b", _low_nl):
+        _launched = []
+        for _name, _uri in (("Steam", "steam://open/main"), ("Epic Games", "com.epicgames.launcher://")):
+            try:
+                subprocess.Popen(["cmd", "/c", "start", "", _uri], creationflags=0x08000000)
+                _launched.append(_name)
+            except Exception:
+                pass
+        return f"Gaming mode active, Master. Launching {', '.join(_launched) or 'your game launchers'}."
 
     # Open AI chat history pages (Gemini + ChatGPT) in default browser
     if re.search(r"\b(?:open|clear|delete|clean|manage)\s+(?:my\s+)?(?:ai|gemini|chatgpt)\s+history\b", _low_nl):
