@@ -614,3 +614,19 @@ def test_package_and_color_regexes():
     assert mh is not None and mh.group(1) == "ff5733"
     mr = re.match(r"^rgb\s+to\s+hex\s+(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})$", "rgb to hex 255, 87, 51", re.I)
     assert mr is not None and (mr.group(1), mr.group(2), mr.group(3)) == ("255", "87", "51")
+
+
+def test_base_converter_and_dns_resolver_present():
+    text = _read_wake()
+    assert "Offline Number Base Converter" in text
+    assert "Quick DNS Resolver" in text
+    assert "getaddrinfo" in text
+
+
+def test_base_converter_and_dns_regexes():
+    m1 = re.match(r"^(?:to|dec\s+to)\s+(hex|bin|binary)\s+(-?\d+)$", "to hex 255", re.I)
+    assert m1 is not None and m1.group(1).lower() == "hex" and m1.group(2) == "255"
+    m2 = re.match(r"^(?:from\s+(hex|bin|binary)|(hex|bin)\s+to\s+dec)\s+([0-9a-fx_]+)$", "from hex 0xff", re.I)
+    assert m2 is not None and m2.group(3) == "0xff"
+    m3 = re.match(r"^(?:dns\s+lookup|resolve\s+dns|resolve)\s+([a-z0-9.\-]+)$", "dns lookup github.com", re.I)
+    assert m3 is not None and m3.group(1) == "github.com"

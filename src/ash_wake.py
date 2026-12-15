@@ -1453,6 +1453,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Uptime & Epoch  : 'system uptime' | 'last boot' | 'unix timestamp' | 'convert epoch <ts>'\n"
             "  USB & URL       : 'usb devices' | 'list usb' | 'url encode <text>' | 'url decode <text>'\n"
             "  Pkg & Color     : 'check package <name>' | 'hex to rgb #ff5733' | 'rgb to hex 255 87 51'\n"
+            "  Base & DNS      : 'to hex 255' | 'to bin 42' | 'from hex ff' | 'dns lookup github.com'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1612,6 +1613,49 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Number Base Converter ("to hex <n>", "to bin <n>", "from hex <val>", "from bin <val>")
+    _m_tobase = re.match(r"^(?:to|dec\s+to)\s+(hex|bin|binary)\s+(-?\d+)$", command.strip(), re.I)
+    if _m_tobase:
+        _bkind = _m_tobase.group(1).lower()
+        _num = int(_m_tobase.group(2))
+        _res = hex(_num) if _bkind == "hex" else bin(_num)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _res],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Base Convert] {_num} -> {_res} (copied to clipboard)", flush=True)
+        return f"{_num} in {_bkind} is {_res}, copied to your clipboard, Master."
+
+    _m_frombase = re.match(r"^(?:from\s+(hex|bin|binary)|(hex|bin)\s+to\s+dec)\s+([0-9a-fx_]+)$", command.strip(), re.I)
+    if _m_frombase:
+        _bkind = (_m_frombase.group(1) or _m_frombase.group(2)).lower()
+        _raw_v = _m_frombase.group(3).strip()
+        try:
+            _dec = int(_raw_v, 16 if _bkind == "hex" else 2)
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", str(_dec)],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[Base Convert] {_raw_v} ({_bkind}) -> {_dec} (copied to clipboard)", flush=True)
+            return f"{_raw_v} in decimal is {_dec}, copied to your clipboard, Master."
+        except ValueError:
+            return f"Master, '{_raw_v}' is not a valid {_bkind} value."
+
+    # Quick DNS Resolver ("dns lookup <domain>", "resolve <domain>")
+    _m_dns = re.match(r"^(?:dns\s+lookup|resolve\s+dns|resolve)\s+([a-z0-9.\-]+)$", command.strip(), re.I)
+    if _m_dns:
+        import socket as _socket
+        _dom = _m_dns.group(1).strip()
+        try:
+            _infos = _socket.getaddrinfo(_dom, None, _socket.AF_INET)
+            _ips = list(dict.fromkeys(info[4][0] for info in _infos))
+            if _ips:
+                print(f"\n[DNS {_dom}] {', '.join(_ips)}", flush=True)
+                return f"{_dom} resolves to {', '.join(_ips[:4])}, Master."
+        except Exception:
+            pass
+        return f"Master, I couldn't resolve DNS for '{_dom}'."
 
     # Python Package Inspector ("check package <name>", "pip version <name>")
     _m_pkg = re.match(r"^(?:check\s+package|pip\s+version|package\s+version)\s+([a-z0-9_.\-]+)$", command.strip(), re.I)
