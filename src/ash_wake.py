@@ -1647,6 +1647,18 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Environment & PATH Inspector ("env vars", "path entries", "environment check")
+    if re.search(r"\b(?:env\s+vars|path\s+entries|environment\s+check)\b", _low_nl):
+        _path_items = [p for p in os.environ.get("PATH", "").split(";") if p.strip()]
+        _ollama_h = os.environ.get("OLLAMA_HOST", "(default 127.0.0.1:11434)")
+        _temp_p = os.environ.get("TEMP", "(unset)")
+        print(
+            f"\n=== ENV SUMMARY ===\n  OLLAMA_HOST : {_ollama_h}\n  TEMP        : {_temp_p}\n  PATH ({len(_path_items)} entries):\n    - "
+            + "\n    - ".join(_path_items[:15]),
+            flush=True,
+        )
+        return f"Found {len(_path_items)} PATH entries; OLLAMA_HOST is {_ollama_h}, Master."
+
     # ROT13 & Caesar Cipher ("rot13 <text>", "caesar <shift> <text>")
     _m_rot = re.match(r"^rot13\s+(.+)$", command.strip(), re.I)
     if _m_rot:
