@@ -118,3 +118,21 @@ def test_note_capture_regex():
         m = pat.match(phrase)
         assert m is not None, f"Failed to match: {phrase}"
         assert m.group(1) == expected
+
+
+def test_screenshot_and_media_controls_present():
+    text = _read_wake()
+    assert "Instant Screenshot Capture" in text
+    assert "Media Playback Controls: play/pause, next track, previous track" in text
+    assert "ASH-Screenshots" in text
+
+
+def test_media_and_screenshot_regexes():
+    ss_pat = re.compile(r"\b(?:take\s+(?:a\s+)?screenshot|capture\s+(?:my\s+)?screen|save\s+screenshot)\b")
+    assert ss_pat.search("take a screenshot") is not None
+    assert ss_pat.search("capture my screen") is not None
+
+    media_pat = re.compile(r"\b(?:pause|resume|toggle)\s+(?:music|media|song|video|playback)\b")
+    assert media_pat.search("pause music") is not None
+    assert media_pat.search("resume playback") is not None
+    assert media_pat.search("play blinding lights") is None

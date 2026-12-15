@@ -1421,6 +1421,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  System & Vitals : 'status briefing' | 'battery status' | 'system stats' | 'mute' | 'volume up/down' | 'lock pc'\n"
             "  Timers & Notes  : 'set a timer for 5 min' | 'remind me in 10 sec to ...' | 'note <text>' | 'save clipboard' | 'read notes'\n"
             "  Cleanup & AI    : 'clean temp files' | 'organize downloads' | 'empty recycle bin' | 'open ai history' | 'ash doctor'\n"
+            "  Media & Capture : 'pause music' | 'next track' | 'previous track' | 'take a screenshot'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1580,6 +1581,49 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Instant Screenshot Capture (%USERPROFILE%\Pictures\ASH-Screenshots)
+    if re.search(r"\b(?:take\s+(?:a\s+)?screenshot|capture\s+(?:my\s+)?screen|save\s+screenshot)\b", _low_nl):
+        _ss_dir = Path.home() / "Pictures" / "ASH-Screenshots"
+        _ss_dir.mkdir(parents=True, exist_ok=True)
+        _ss_path = _ss_dir / f"ash_{time.strftime('%Y%m%d_%H%M%S')}.png"
+        _ps_ss = (
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+            "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; "
+            "$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; "
+            "$g = [System.Drawing.Graphics]::FromImage($bmp); "
+            "$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
+            f"$bmp.Save('{str(_ss_path)}', [System.Drawing.Imaging.ImageFormat]::Png); "
+            "$g.Dispose(); $bmp.Dispose()"
+        )
+        _rss = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ss],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        if _rss.returncode == 0 and _ss_path.exists():
+            print(f"\n[Screenshot] Saved to {_ss_path}", flush=True)
+            return f"Screenshot saved as {_ss_path.name}, Master."
+        return "Master, I couldn't capture the screenshot right now."
+
+    # Media Playback Controls: play/pause, next track, previous track
+    if re.search(r"\b(?:pause|resume|toggle)\s+(?:music|media|song|video|playback)\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).SendKeys([char]179)"],
+            capture_output=True, timeout=5, creationflags=0x08000000,
+        )
+        return "Toggled media playback, Master."
+    if re.search(r"\b(?:next|skip)\s+(?:song|track)\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).SendKeys([char]176)"],
+            capture_output=True, timeout=5, creationflags=0x08000000,
+        )
+        return "Skipped to the next track, Master."
+    if re.search(r"\b(?:previous|prev|last)\s+(?:song|track)\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).SendKeys([char]177)"],
+            capture_output=True, timeout=5, creationflags=0x08000000,
+        )
+        return "Went back to the previous track, Master."
 
     # Quick System Controls: mute/unmute, volume up/down, lock PC
     if re.search(r"\b(?:mute|unmute)\s*(?:audio|sound|volume|pc|laptop)?\b", _low_nl):
