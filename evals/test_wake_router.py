@@ -940,3 +940,19 @@ def test_cidr_and_service_health_regexes():
     assert ms is not None and ms.group(1) == "28"
     assert re.search(r"\b(?:critical\s+services|service\s+health|check\s+services)\b", "critical services") is not None
     assert re.search(r"\b(?:critical\s+services|service\s+health|check\s+services)\b", "service health") is not None
+
+
+def test_roman_converter_and_drive_inspector_present():
+    text = _read_wake()
+    assert "Roman Numeral Converter" in text
+    assert "Windows Logical Disk / Drive Inspector" in text
+    assert "Win32_LogicalDisk" in text
+
+
+def test_roman_and_drive_regexes():
+    mr2 = re.search(r"\bto\s+roman\s+(\d{1,4})\b", "to roman 2026", re.I)
+    assert mr2 is not None and mr2.group(1) == "2026"
+    mfr = re.search(r"\bfrom\s+roman\s+([IVXLCDMivxlcdm]+)\b", "from roman MMXXVI")
+    assert mfr is not None and mfr.group(1) == "MMXXVI"
+    assert re.search(r"\b(?:drive\s+letters|volumes|disk\s+drives|logical\s+disks)\b", "drive letters") is not None
+    assert re.search(r"\b(?:drive\s+letters|volumes|disk\s+drives|logical\s+disks)\b", "volumes") is not None

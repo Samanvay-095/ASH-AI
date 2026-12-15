@@ -1475,6 +1475,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Contrast & Up  : 'contrast #fff #000' | 'uptime' | 'boot time'\n"
             "  RGB & Temp     : 'rgb to hex 255 128 0' | 'hex to rgb #ff8000' | 'temp size'\n"
             "  CIDR & Svcs    : 'cidr /24' | 'subnet mask /28' | 'critical services' | 'service health'\n"
+            "  Roman & Drives : 'to roman 2026' | 'from roman MMXXVI' | 'drive letters' | 'volumes'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1634,6 +1635,66 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Roman Numeral Converter ("to roman <1-3999>", "from roman <numeral>")
+    _m_2rom = re.search(r"\bto\s+roman\s+(\d{1,4})\b", command.strip(), re.I)
+    if _m_2rom:
+        _nrom = int(_m_2rom.group(1))
+        if not (1 <= _nrom <= 3999):
+            return "Roman numeral conversion supports integers from 1 to 3999, Master."
+        _rom_pairs = [
+            (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+            (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+            (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+        ]
+        _rem, _rout = _nrom, []
+        for _val, _sym in _rom_pairs:
+            _cnt, _rem = divmod(_rem, _val)
+            _rout.append(_sym * _cnt)
+        _rstr = "".join(_rout)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rstr],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[To Roman] {_nrom} -> {_rstr} (copied to clipboard)", flush=True)
+        return f"{_nrom} in Roman numerals is {_rstr} (copied to clipboard), Master."
+
+    _m_fromrom = re.search(r"\bfrom\s+roman\s+([IVXLCDMivxlcdm]+)\b", command.strip())
+    if _m_fromrom:
+        _rmap = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+        _rseq = [_rmap[ch] for ch in _m_fromrom.group(1).upper()]
+        _total_r = 0
+        for _i, _v in enumerate(_rseq):
+            if _i + 1 < len(_rseq) and _v < _rseq[_i + 1]:
+                _total_r -= _v
+            else:
+                _total_r += _v
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", str(_total_r)],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[From Roman] {_m_fromrom.group(1).upper()} -> {_total_r} (copied to clipboard)", flush=True)
+        return f"{_m_fromrom.group(1).upper()} equals {_total_r} (copied to clipboard), Master."
+
+    # Windows Logical Disk / Drive Inspector ("drive letters", "volumes", "disk drives")
+    if re.search(r"\b(?:drive\s+letters|volumes|disk\s+drives|logical\s+disks)\b", _low_nl):
+        _ps_drv = (
+            "Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$free = [math]::Round($_.FreeSpace / 1GB, 1); "
+            "$tot = [math]::Round($_.Size / 1GB, 1); "
+            "\"$($_.DeviceID) [$($_.FileSystem)] $free GB free / $tot GB\" "
+            "}"
+        )
+        _rdrv = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_drv],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist = [ln.strip() for ln in (_rdrv.stdout or "").splitlines() if ln.strip()]
+        if _dlist:
+            print(f"\n=== LOGICAL DRIVES ===\n  - " + "\n  - ".join(_dlist), flush=True)
+            return f"Found {len(_dlist)} volume(s): {'; '.join(_dlist)}, Master."
+        return "Master, I couldn't read logical disk drives right now."
 
     # IPv4 CIDR / Subnet Mask Calculator ("cidr /24", "subnet mask /28")
     _m_cidr = re.search(r"\b(?:cidr|subnet\s+mask)\s+/(\d{1,2})\b", command.strip(), re.I)
