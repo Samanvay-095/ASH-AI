@@ -1467,6 +1467,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Cipher & Ports  : 'rot13 <text>' | 'caesar 3 <text>' | 'listening ports' | 'open ports'\n"
             "  Morse & Sleep   : 'morse encode <text>' | 'morse decode <code...>' | 'shutdown in 15' | 'cancel shutdown'\n"
             "  UUID & Battery  : 'generate uuid' | 'new uuid' | 'battery status' | 'power status'\n"
+            "  Pass & Apps     : 'generate password' | 'new password' | 'installed apps' | 'list programs'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1626,6 +1627,39 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Password / Token Generator ("generate password", "new password", "random password")
+    if re.search(r"\b(?:generate\s+password|new\s+password|random\s+password)\b", _low_nl):
+        import secrets as _sec, string as _str
+        _alphabet = _str.ascii_letters + _str.digits + "!@#$%^&*()-_=+"
+        _pw = "".join(_sec.choice(_alphabet) for _ in range(20))
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pw],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Password] {_pw} (copied to clipboard)", flush=True)
+        return "Generated a 20-character password and copied it to your clipboard, Master."
+
+    # Windows Installed Programs Inspector ("installed apps", "list programs", "installed software")
+    if re.search(r"\b(?:installed\s+apps|list\s+programs|installed\s+software|installed\s+programs)\b", _low_nl):
+        _ps_apps = (
+            "$paths = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', "
+            "'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', "
+            "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); "
+            "Get-ItemProperty $paths -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.DisplayName } | "
+            "ForEach-Object { if ($_.DisplayVersion) { \"$($_.DisplayName) ($($_.DisplayVersion))\" } else { $_.DisplayName } } | "
+            "Sort-Object -Unique | Select-Object -First 25"
+        )
+        _rapps = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_apps],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _applist = [ln.strip() for ln in (_rapps.stdout or "").splitlines() if ln.strip()]
+        if _applist:
+            print(f"\n=== INSTALLED APPS ({len(_applist)}) ===\n  - " + "\n  - ".join(_applist), flush=True)
+            return f"Found {len(_applist)} installed application(s), Master. Printed them in the terminal."
+        return "Master, I couldn't read installed programs from the registry right now."
 
     # Clipboard UUID Generator ("generate uuid", "new uuid", "uuid")
     if re.search(r"\b(?:generate\s+uuid|new\s+uuid|uuid)\b", _low_nl):

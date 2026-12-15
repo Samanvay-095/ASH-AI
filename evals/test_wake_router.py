@@ -824,3 +824,17 @@ def test_uuid_and_battery_regexes():
     assert re.search(r"\b(?:generate\s+uuid|new\s+uuid|uuid)\b", "new uuid") is not None
     assert re.search(r"\b(?:battery\s+status|power\s+status|charging\s+status|battery\s+level)\b", "battery status") is not None
     assert re.search(r"\b(?:battery\s+status|power\s+status|charging\s+status|battery\s+level)\b", "power status") is not None
+
+
+def test_password_generator_and_installed_apps_present():
+    text = _read_wake()
+    assert "Clipboard Password / Token Generator" in text
+    assert "Windows Installed Programs Inspector" in text
+    assert "=== INSTALLED APPS (" in text
+
+
+def test_password_and_installed_apps_regexes():
+    assert re.search(r"\b(?:generate\s+password|new\s+password|random\s+password)\b", "generate password") is not None
+    assert re.search(r"\b(?:generate\s+password|new\s+password|random\s+password)\b", "new password") is not None
+    assert re.search(r"\b(?:installed\s+apps|list\s+programs|installed\s+software|installed\s+programs)\b", "installed apps") is not None
+    assert re.search(r"\b(?:installed\s+apps|list\s+programs|installed\s+software|installed\s+programs)\b", "list programs") is not None
