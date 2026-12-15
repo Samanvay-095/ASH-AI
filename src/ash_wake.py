@@ -1487,6 +1487,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  ASCII & ARP    : 'to ascii <text>' | 'from ascii <codes>' | 'arp table' | 'arp cache'\n"
             "  ROT13 & Ports  : 'rot13 <text>' | 'caesar 3 <text>' | 'listening ports' | 'open ports'\n"
             "  Morse & Env    : 'to morse <text>' | 'from morse <code...>' | 'env vars' | 'path entries'\n"
+            "  B32 & DiskHlth : 'b32 encode <text>' | 'b32 decode <text>' | 'disk health' | 'smart status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)

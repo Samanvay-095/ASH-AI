@@ -1126,3 +1126,17 @@ def test_morse_codec_and_env_inspector_regexes():
     assert mm2 is not None and mm2.group(1) == ".- ... ...."
     assert re.search(r"\b(?:env\s+vars|path\s+entries|environment\s+check)\b", "env vars") is not None
     assert re.search(r"\b(?:env\s+vars|path\s+entries|environment\s+check)\b", "path entries") is not None
+
+
+def test_b32_codec_and_disk_health_present():
+    text = _read_wake()
+    assert "Base32 Encoder & Decoder" in text
+    assert "Windows Physical Disk Health Inspector" in text
+    assert "Get-PhysicalDisk" in text
+
+
+def test_b32_codec_and_disk_health_regexes():
+    mb = re.match(r"^b32\s+(encode|decode)\s+(.+)$", "b32 encode ash ai", re.I)
+    assert mb is not None and mb.group(1).lower() == "encode" and mb.group(2) == "ash ai"
+    assert re.search(r"\b(?:disk\s+health|smart\s+status|physical\s+disks)\b", "disk health") is not None
+    assert re.search(r"\b(?:disk\s+health|smart\s+status|physical\s+disks)\b", "smart status") is not None
