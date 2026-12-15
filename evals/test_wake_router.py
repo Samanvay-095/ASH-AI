@@ -719,3 +719,17 @@ def test_csv_and_lock_regexes():
     assert re.search(r"\b(?:count\s+csv|inspect\s+csv|csv\s+stats|clipboard\s+table)\b", "inspect csv") is not None
     assert re.search(r"\b(?:lock\s+pc|lock\s+screen|lock\s+workstation|lock\s+computer)\b", "lock pc") is not None
     assert re.search(r"\b(?:lock\s+pc|lock\s+screen|lock\s+workstation|lock\s+computer)\b", "lock screen") is not None
+
+
+def test_markdown_builder_and_ollama_inspector_present():
+    text = _read_wake()
+    assert "Clipboard Markdown Link / Table Builder" in text
+    assert "Local Ollama Model Inspector" in text
+    assert "127.0.0.1:11434/api/tags" in text
+
+
+def test_markdown_builder_and_ollama_regexes():
+    assert re.search(r"\b(?:make\s+markdown\s+link|clipboard\s+to\s+markdown\s+table|to\s+markdown\s+table)\b", "make markdown link") is not None
+    assert re.search(r"\b(?:make\s+markdown\s+link|clipboard\s+to\s+markdown\s+table|to\s+markdown\s+table)\b", "clipboard to markdown table") is not None
+    assert re.search(r"\b(?:ollama\s+models|list\s+ollama\s+models|check\s+ollama|ollama\s+status)\b", "ollama models") is not None
+    assert re.search(r"\b(?:ollama\s+models|list\s+ollama\s+models|check\s+ollama|ollama\s+status)\b", "check ollama") is not None

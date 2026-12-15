@@ -1460,6 +1460,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Regex & Tasks   : 'test regex <pattern>' | 'scheduled tasks'\n"
             "  Cron & Proxy    : 'explain cron */15 * * * *' | 'proxy status' | 'check proxy'\n"
             "  CSV & Lock      : 'count csv' | 'inspect csv' | 'lock pc' | 'lock screen'\n"
+            "  MD & Ollama     : 'make markdown link' | 'clipboard to markdown table' | 'ollama models' | 'check ollama'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1619,6 +1620,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Markdown Link / Table Builder ("make markdown link", "clipboard to markdown table")
+    if re.search(r"\b(?:make\s+markdown\s+link|clipboard\s+to\s+markdown\s+table|to\s+markdown\s+table)\b", _low_nl):
+        import csv as _csv, io as _io
+        _rmd = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_md = (_rmd.stdout or "").strip()
+        if not _raw_md:
+            return "Your clipboard is empty, Master."
+        if "markdown link" in _low_nl:
+            _url = _raw_md.splitlines()[0].strip()
+            _md_out = f"[{_url}]({_url})"
+            _desc = "markdown link"
+        else:
+            _delim = "\t" if "\t" in _raw_md else ","
+            _rows = [r for r in _csv.reader(_io.StringIO(_raw_md), delimiter=_delim) if any(c.strip() for c in r)]
+            if len(_rows) < 2:
+                return "Master, need at least 2 rows of CSV/TSV data on the clipboard to build a Markdown table."
+            _ncols = max(len(r) for r in _rows)
+            _pad = [r + [""] * (_ncols - len(r)) for r in _rows]
+            _hdr = "| " + " | ".join(c.strip() for c in _pad[0]) + " |"
+            _sep = "| " + " | ".join("---" for _ in range(_ncols)) + " |"
+            _body = ["| " + " | ".join(c.strip() for c in r) + " |" for r in _pad[1:]]
+            _md_out = "\n".join([_hdr, _sep, *_body])
+            _desc = f"Markdown table ({len(_rows)} rows)"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _md_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Markdown] Built {_desc} (copied to clipboard)", flush=True)
+        return f"Built {_desc} and copied it to your clipboard, Master."
+
+    # Local Ollama Model Inspector ("ollama models", "list ollama models", "check ollama")
+    if re.search(r"\b(?:ollama\s+models|list\s+ollama\s+models|check\s+ollama|ollama\s+status)\b", _low_nl):
+        try:
+            _ro = httpx.get("http://127.0.0.1:11434/api/tags", timeout=3.0)
+            if _ro.status_code == 200:
+                _models = (_ro.json() or {}).get("models") or []
+                if not _models:
+                    return "Local Ollama is running at 127.0.0.1:11434 with no models installed, Master."
+                _mlist = []
+                for _m in _models[:15]:
+                    _mname = _m.get("name", "unknown")
+                    _msz_gb = (_m.get("size") or 0) / (1024**3)
+                    _mlist.append(f"{_mname} ({_msz_gb:.1f} GB)")
+                print("\n=== LOCAL OLLAMA MODELS ===\n  - " + "\n  - ".join(_mlist), flush=True)
+                return f"Local Ollama has {len(_models)} model(s): {', '.join(_mlist[:4])}, Master."
+        except Exception:
+            pass
+        return "Local Ollama does not appear to be running on port 11434 right now, Master."
 
     # Clipboard CSV / TSV Inspector ("count csv", "inspect csv", "clipboard table")
     if re.search(r"\b(?:count\s+csv|inspect\s+csv|csv\s+stats|clipboard\s+table)\b", _low_nl):
