@@ -838,3 +838,17 @@ def test_password_and_installed_apps_regexes():
     assert re.search(r"\b(?:generate\s+password|new\s+password|random\s+password)\b", "new password") is not None
     assert re.search(r"\b(?:installed\s+apps|list\s+programs|installed\s+software|installed\s+programs)\b", "installed apps") is not None
     assert re.search(r"\b(?:installed\s+apps|list\s+programs|installed\s+software|installed\s+programs)\b", "list programs") is not None
+
+
+def test_token_generator_and_audio_inspector_present():
+    text = _read_wake()
+    assert "Clipboard Hex Token Generator" in text
+    assert "Windows Audio Output Inspector" in text
+    assert "Win32_SoundDevice" in text
+
+
+def test_token_and_audio_regexes():
+    assert re.search(r"\b(?:generate\s+token|new\s+token|hex\s+token)\b", "generate token") is not None
+    assert re.search(r"\b(?:generate\s+token|new\s+token|hex\s+token)\b", "new token") is not None
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|check\s+audio|sound\s+status)\b", "audio devices") is not None
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|check\s+audio|sound\s+status)\b", "check audio") is not None

@@ -1468,6 +1468,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Morse & Sleep   : 'morse encode <text>' | 'morse decode <code...>' | 'shutdown in 15' | 'cancel shutdown'\n"
             "  UUID & Battery  : 'generate uuid' | 'new uuid' | 'battery status' | 'power status'\n"
             "  Pass & Apps     : 'generate password' | 'new password' | 'installed apps' | 'list programs'\n"
+            "  Token & Audio   : 'generate token' | 'new token' | 'audio devices' | 'check audio'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1627,6 +1628,35 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Hex Token Generator ("generate token", "new token", "hex token")
+    if re.search(r"\b(?:generate\s+token|new\s+token|hex\s+token)\b", _low_nl):
+        import secrets as _sec
+        _tok = _sec.token_hex(16)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tok],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Hex Token] {_tok} (copied to clipboard)", flush=True)
+        return "Generated a 32-character hex token and copied it to your clipboard, Master."
+
+    # Windows Audio Output Inspector ("audio devices", "sound devices", "check audio")
+    if re.search(r"\b(?:audio\s+devices|sound\s+devices|check\s+audio|sound\s+status)\b", _low_nl):
+        _ps_snd = (
+            "Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Name } | "
+            "ForEach-Object { \"$($_.Name) [$($_.Status)]\" } | "
+            "Select-Object -Unique | Select-Object -First 12"
+        )
+        _rsnd = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_snd],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _slist = [ln.strip() for ln in (_rsnd.stdout or "").splitlines() if ln.strip()]
+        if _slist:
+            print(f"\n=== AUDIO DEVICES ({len(_slist)}) ===\n  - " + "\n  - ".join(_slist), flush=True)
+            return f"Found {len(_slist)} audio device(s), Master. Printed them in the terminal."
+        return "Master, I couldn't list audio devices right now."
 
     # Clipboard Password / Token Generator ("generate password", "new password", "random password")
     if re.search(r"\b(?:generate\s+password|new\s+password|random\s+password)\b", _low_nl):
