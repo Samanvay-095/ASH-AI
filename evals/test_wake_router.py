@@ -509,3 +509,19 @@ def test_recent_downloads_and_bluetooth_regexes():
     assert re.search(r"\b(?:recent|latest)\s+downloads\b", "recent downloads") is not None
     assert re.search(r"\b(?:recent|latest)\s+downloads\b", "latest downloads") is not None
     assert re.search(r"\b(?:list\s+)?bluetooth(?:\s+devices)?\b", "bluetooth devices") is not None
+
+
+def test_security_status_and_random_toolkit_present():
+    text = _read_wake()
+    assert "Windows Security Status" in text
+    assert "Offline Random & Decision Toolkit" in text
+    assert "Get-NetFirewallProfile" in text
+
+
+def test_security_and_random_regexes():
+    assert re.search(r"\b(?:security\s+status|defender\s+status|firewall\s+status|check\s+firewall)\b", "security status") is not None
+    assert re.search(r"\b(?:flip\s+a\s+coin|coin\s+flip|toss\s+a\s+coin)\b", "flip a coin") is not None
+    md = re.search(r"\broll\s+(?:a\s+)?(?:d(\d{1,3})|dice|die)\b", "roll a d20")
+    assert md is not None and md.group(1) == "20"
+    mp = re.match(r"^(?:pick|choose)\s+(?:between|from)\s+(.+)$", "pick between pizza, burger, pasta", re.I)
+    assert mp is not None

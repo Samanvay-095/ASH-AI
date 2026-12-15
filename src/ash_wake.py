@@ -1446,6 +1446,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  HTTP & Theme    : 'check url <url>' | 'is <host> up' | 'dark mode' | 'light mode'\n"
             "  Wi-Fi & Size    : 'wifi password' | 'downloads size' | 'desktop size' | 'ash repo size'\n"
             "  DL & Bluetooth  : 'recent downloads' | 'bluetooth devices'\n"
+            "  Sec & Random    : 'security status' | 'firewall status' | 'flip a coin' | 'roll a d20' | 'pick between a, b, c'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1605,6 +1606,48 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Windows Security Status ("security status", "defender status", "firewall status")
+    if re.search(r"\b(?:security\s+status|defender\s+status|firewall\s+status|check\s+firewall)\b", _low_nl):
+        _ps_sec = (
+            "$fw = (Get-NetFirewallProfile -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Name):$($_.Enabled)\" }) -join ', '; "
+            "$mp = Get-MpComputerStatus -ErrorAction SilentlyContinue; "
+            "$rt = if ($mp) { $mp.RealTimeProtectionEnabled } else { 'Unknown' }; "
+            "Write-Output \"Defender RealTime: $rt | Firewall: $fw\""
+        )
+        _rsec = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_sec],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _sout = (_rsec.stdout or "").strip()
+        if _sout:
+            print(f"\n[Security] {_sout}", flush=True)
+            return f"Security status, Master: {_sout}."
+        return "Master, I couldn't read Windows Defender or Firewall status right now."
+
+    # Offline Random & Decision Toolkit ("flip a coin", "roll a d20", "pick between a, b, c")
+    if re.search(r"\b(?:flip\s+a\s+coin|coin\s+flip|toss\s+a\s+coin)\b", _low_nl):
+        import secrets as _secrets
+        _side = _secrets.choice(["Heads", "Tails"])
+        print(f"\n[Coin Flip] {_side}", flush=True)
+        return f"It landed on {_side}, Master."
+
+    _m_dice = re.search(r"\broll\s+(?:a\s+)?(?:d(\d{1,3})|dice|die)\b", _low_nl)
+    if _m_dice:
+        import secrets as _secrets
+        _sides = max(2, min(1000, int(_m_dice.group(1)))) if _m_dice.group(1) else 6
+        _res = _secrets.randbelow(_sides) + 1
+        print(f"\n[Dice d{_sides}] {_res}", flush=True)
+        return f"Rolled a {_res} on a d{_sides}, Master."
+
+    _m_pick = re.match(r"^(?:pick|choose)\s+(?:between|from)\s+(.+)$", command.strip(), re.I)
+    if _m_pick:
+        import secrets as _secrets
+        _opts = [o.strip() for o in re.split(r",|\bor\b", _m_pick.group(1), flags=re.I) if o.strip()]
+        if len(_opts) >= 2:
+            _chosen = _secrets.choice(_opts)
+            print(f"\n[Picker] {_chosen} (from {len(_opts)} options)", flush=True)
+            return f"I pick {_chosen}, Master."
 
     # Recent Downloads Inspector ("recent downloads", "latest downloads")
     if re.search(r"\b(?:recent|latest)\s+downloads\b", _low_nl):
