@@ -1456,6 +1456,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Base & DNS      : 'to hex 255' | 'to bin 42' | 'from hex ff' | 'dns lookup github.com'\n"
             "  Net & Slug      : 'mac address' | 'network adapters' | 'slugify <text>' | 'reverse text <text>'\n"
             "  JSON & Count    : 'format json' | 'minify json' | 'validate json' | 'word count' | 'clipboard stats'\n"
+            "  JWT & Hosts     : 'decode jwt' | 'inspect jwt' | 'show hosts' | 'hosts file'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1615,6 +1616,49 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline JWT Decoder ("decode jwt", "inspect jwt")
+    if re.search(r"\b(?:decode|inspect)\s+jwt\b", _low_nl):
+        import base64 as _b64, json as _json
+        _rjwt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _tok = (_rjwt.stdout or "").strip()
+        _parts = _tok.split(".")
+        if len(_parts) != 3:
+            return "Your clipboard does not contain a valid 3-part JWT, Master."
+        try:
+            def _b64u(seg: str) -> dict:
+                pad = "=" * (-len(seg) % 4)
+                return _json.loads(_b64.urlsafe_b64decode(seg + pad).decode("utf-8"))
+            _hdr, _pay = _b64u(_parts[0]), _b64u(_parts[1])
+            _exp = _pay.get("exp")
+            _exp_note = ""
+            if isinstance(_exp, (int, float)):
+                _exp_note = " (EXPIRED)" if _exp < time.time() else " (active)"
+            print(
+                "\n=== JWT HEADER ===\n" + _json.dumps(_hdr, indent=2) +
+                "\n=== JWT PAYLOAD ===\n" + _json.dumps(_pay, indent=2),
+                flush=True,
+            )
+            return f"Decoded JWT ({_hdr.get('alg', 'unknown')}){_exp_note} and printed it in the terminal, Master."
+        except Exception as _je:
+            return f"Master, I couldn't decode that JWT ({type(_je).__name__})."
+
+    # Windows Hosts File Inspector ("show hosts", "hosts file", "check hosts")
+    if re.search(r"\b(?:show\s+hosts|hosts\s+file|check\s+hosts|list\s+hosts)\b", _low_nl):
+        _hpath = Path(r"C:\Windows\System32\drivers\etc\hosts")
+        if not _hpath.exists():
+            return "Master, the Windows hosts file was not found."
+        _hlines = [
+            ln.strip() for ln in _hpath.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+        if not _hlines:
+            return "Your Windows hosts file has no custom active entries, Master."
+        print(f"\n=== HOSTS FILE ({len(_hlines)} entries) ===\n  - " + "\n  - ".join(_hlines[:20]), flush=True)
+        return f"Found {len(_hlines)} active entry(ies) in your hosts file, Master. Printed them in the terminal."
 
     # Clipboard JSON Formatter & Validator ("format json", "prettify json", "minify json", "validate json")
     _m_json = re.search(r"\b(format|prettify|minify|validate)\s+json\b", _low_nl)

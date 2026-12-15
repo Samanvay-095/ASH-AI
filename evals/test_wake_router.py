@@ -662,3 +662,18 @@ def test_json_and_word_count_regexes():
     assert mj2 is not None and mj2.group(1) == "minify"
     assert re.search(r"\b(?:count\s+clipboard|word\s+count|clipboard\s+stats|character\s+count)\b", "word count") is not None
     assert re.search(r"\b(?:count\s+clipboard|word\s+count|clipboard\s+stats|character\s+count)\b", "clipboard stats") is not None
+
+
+def test_jwt_decoder_and_hosts_inspector_present():
+    text = _read_wake()
+    assert "Offline JWT Decoder" in text
+    assert "Windows Hosts File Inspector" in text
+    assert "=== JWT PAYLOAD ===" in text
+    assert "=== HOSTS FILE (" in text
+
+
+def test_jwt_and_hosts_regexes():
+    assert re.search(r"\b(?:decode|inspect)\s+jwt\b", "decode jwt") is not None
+    assert re.search(r"\b(?:decode|inspect)\s+jwt\b", "inspect jwt") is not None
+    assert re.search(r"\b(?:show\s+hosts|hosts\s+file|check\s+hosts|list\s+hosts)\b", "show hosts") is not None
+    assert re.search(r"\b(?:show\s+hosts|hosts\s+file|check\s+hosts|list\s+hosts)\b", "hosts file") is not None
