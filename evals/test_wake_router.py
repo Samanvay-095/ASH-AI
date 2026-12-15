@@ -495,3 +495,17 @@ def test_wifi_password_and_folder_size_regexes():
     assert mf is not None and mf.group(1) == "downloads"
     mf2 = re.search(r"\b(downloads|desktop|documents|temp|ash\s+repo)\s+size\b", "ash repo size")
     assert mf2 is not None and mf2.group(1) == "ash repo"
+
+
+def test_recent_downloads_and_bluetooth_present():
+    text = _read_wake()
+    assert "Recent Downloads Inspector" in text
+    assert "Bluetooth Devices Inspector" in text
+    assert "=== RECENT DOWNLOADS ===" in text
+    assert "Get-PnpDevice -Class Bluetooth" in text
+
+
+def test_recent_downloads_and_bluetooth_regexes():
+    assert re.search(r"\b(?:recent|latest)\s+downloads\b", "recent downloads") is not None
+    assert re.search(r"\b(?:recent|latest)\s+downloads\b", "latest downloads") is not None
+    assert re.search(r"\b(?:list\s+)?bluetooth(?:\s+devices)?\b", "bluetooth devices") is not None

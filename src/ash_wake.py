@@ -1445,6 +1445,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  GPU & Ping      : 'gpu status' | 'gpu temp' | 'vram usage' | 'ping <host>'\n"
             "  HTTP & Theme    : 'check url <url>' | 'is <host> up' | 'dark mode' | 'light mode'\n"
             "  Wi-Fi & Size    : 'wifi password' | 'downloads size' | 'desktop size' | 'ash repo size'\n"
+            "  DL & Bluetooth  : 'recent downloads' | 'bluetooth devices'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1604,6 +1605,41 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Recent Downloads Inspector ("recent downloads", "latest downloads")
+    if re.search(r"\b(?:recent|latest)\s+downloads\b", _low_nl):
+        _dl_dir = Path.home() / "Downloads"
+        if not _dl_dir.exists():
+            return "Master, your Downloads folder does not exist."
+        _files = [p for p in _dl_dir.iterdir() if p.is_file()]
+        _files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        _top = _files[:8]
+        if not _top:
+            return "Your Downloads folder has no files right now, Master."
+        _lines = []
+        for _p in _top:
+            _sz = _p.stat().st_size
+            _sz_s = f"{_sz / (1024**2):.1f} MB" if _sz >= 1024**2 else f"{_sz / 1024:.0f} KB"
+            _lines.append(f"{_p.name} ({_sz_s})")
+        print("\n=== RECENT DOWNLOADS ===\n  - " + "\n  - ".join(_lines), flush=True)
+        return f"Printed your {len(_top)} most recent download(s) in the terminal, Master."
+
+    # Bluetooth Devices Inspector ("bluetooth devices", "list bluetooth")
+    if re.search(r"\b(?:list\s+)?bluetooth(?:\s+devices)?\b", _low_nl) and not re.search(r"\b(?:open|settings)\b", _low_nl):
+        _ps_bt = (
+            "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -notlike '*Enumerator*' -and $_.FriendlyName -notlike '*RFCOMM*' } | "
+            "Select-Object -ExpandProperty FriendlyName -Unique | Select-Object -First 10"
+        )
+        _rbt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bt],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _bdevs = [ln.strip() for ln in (_rbt.stdout or "").splitlines() if ln.strip()]
+        if _bdevs:
+            print(f"\n=== BLUETOOTH DEVICES ({len(_bdevs)}) ===\n  - " + "\n  - ".join(_bdevs), flush=True)
+            return f"Found {len(_bdevs)} active Bluetooth device(s): {', '.join(_bdevs[:3])}, Master."
+        return "No active Bluetooth devices found right now, Master."
 
     # Current Wi-Fi Password Reveal ("wifi password", "show wifi password")
     if re.search(r"\b(?:show\s+)?(?:my\s+)?wi-?fi\s+password\b", _low_nl):
