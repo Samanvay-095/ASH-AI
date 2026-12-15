@@ -880,3 +880,17 @@ def test_iso_timestamp_and_defender_regexes():
     assert re.search(r"\b(?:copy\s+iso\s+time|copy\s+now|iso\s+timestamp|current\s+iso)\b", "copy now") is not None
     assert re.search(r"\b(?:defender\s+status|antivirus\s+status|av\s+status)\b", "defender status") is not None
     assert re.search(r"\b(?:defender\s+status|antivirus\s+status|av\s+status)\b", "antivirus status") is not None
+
+
+def test_epoch_copy_and_power_plan_inspector_present():
+    text = _read_wake()
+    assert "Clipboard Epoch Timestamp Copy" in text
+    assert "Windows Active Power Plan Inspector" in text
+    assert "/getactivescheme" in text
+
+
+def test_epoch_copy_and_power_plan_regexes():
+    assert re.search(r"\b(?:copy\s+epoch|unix\s+time|epoch\s+now|current\s+epoch)\b", "copy epoch") is not None
+    assert re.search(r"\b(?:copy\s+epoch|unix\s+time|epoch\s+now|current\s+epoch)\b", "unix time") is not None
+    assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme)\b", "power plan") is not None
+    assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme)\b", "active power plan") is not None

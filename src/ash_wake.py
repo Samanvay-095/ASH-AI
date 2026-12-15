@@ -1471,6 +1471,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Token & Audio   : 'generate token' | 'new token' | 'audio devices' | 'check audio'\n"
             "  SafeTok & Disp  : 'url token' | 'safe token' | 'monitor info' | 'display info'\n"
             "  ISO & Defender: 'copy iso time' | 'copy now' | 'defender status' | 'antivirus status'\n"
+            "  Epoch & PwrPlan: 'copy epoch' | 'unix time' | 'power plan' | 'active power plan'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1630,6 +1631,29 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Epoch Timestamp Copy ("copy epoch", "unix time", "epoch now")
+    if re.search(r"\b(?:copy\s+epoch|unix\s+time|epoch\s+now|current\s+epoch)\b", _low_nl):
+        _ep_sec = int(time.time())
+        _ep_ms = int(time.time() * 1000)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", str(_ep_sec)],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Epoch] Sec: {_ep_sec} | Ms: {_ep_ms} (copied to clipboard)", flush=True)
+        return f"Copied Unix epoch {_ep_sec} to your clipboard, Master."
+
+    # Windows Active Power Plan Inspector ("power plan", "active power plan", "power scheme")
+    if re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme)\b", _low_nl):
+        _rpwr = subprocess.run(
+            ["powercfg", "/getactivescheme"],
+            capture_output=True, text=True, timeout=5, creationflags=0x08000000,
+        )
+        _pout = (_rpwr.stdout or "").strip()
+        if _pout:
+            print(f"\n[Power Plan] {_pout}", flush=True)
+            return f"Active {_pout}, Master."
+        return "Master, I couldn't read the active Windows power plan right now."
 
     # Clipboard ISO-8601 Timestamp Copy ("copy iso time", "copy now", "iso timestamp")
     if re.search(r"\b(?:copy\s+iso\s+time|copy\s+now|iso\s+timestamp|current\s+iso)\b", _low_nl):
