@@ -1018,3 +1018,18 @@ def test_b64url_and_startup_apps_regexes():
     assert mu is not None and mu.group(1).lower() == "encode" and mu.group(2) == "ash ai"
     assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps)\b", "startup apps") is not None
     assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps)\b", "startup programs") is not None
+
+
+def test_json_formatter_and_firewall_inspector_present():
+    text = _read_wake()
+    assert "Clipboard JSON Pretty-Print & Minify" in text
+    assert "Windows Firewall Profiles Inspector" in text
+    assert "Get-NetFirewallProfile" in text
+
+
+def test_json_formatter_and_firewall_regexes():
+    mj = re.search(r"\b(pretty|minify)\s+json(?:\s+clipboard)?\b", "pretty json clipboard", re.I)
+    assert mj is not None and mj.group(1).lower() == "pretty"
+    mj2 = re.search(r"\b(pretty|minify)\s+json(?:\s+clipboard)?\b", "minify json", re.I)
+    assert mj2 is not None and mj2.group(1).lower() == "minify"
+    assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall)\b", "firewall status") is not None

@@ -1480,6 +1480,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Text & Net     : 'title case <text>' | 'upper case <text>' | 'lower case <text>' | 'network summary'\n"
             "  Stats & Tasks  : 'count words' | 'clipboard stats' | 'scheduled tasks' | 'list tasks'\n"
             "  B64U & Startup : 'b64url encode <text>' | 'b64url decode <text>' | 'startup apps'\n"
+            "  JSON & Firewll : 'pretty json clipboard' | 'minify json clipboard' | 'firewall status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1639,6 +1640,46 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard JSON Pretty-Print & Minify ("pretty json clipboard", "minify json clipboard")
+    _m_jfmt = re.search(r"\b(pretty|minify)\s+json(?:\s+clipboard)?\b", _low_nl)
+    if _m_jfmt:
+        import json as _json
+        _jact = _m_jfmt.group(1).lower()
+        _rj = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _raw_j = (_rj.stdout or "").strip()
+        if not _raw_j:
+            return "Your clipboard is empty, Master."
+        try:
+            _parsed_j = _json.loads(_raw_j)
+            _jout = _json.dumps(_parsed_j, indent=2) if _jact == "pretty" else _json.dumps(_parsed_j, separators=(",", ":"))
+        except Exception as _je:
+            return f"Master, clipboard text is not valid JSON ({type(_je).__name__})."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jout],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[JSON {_jact}] {len(_jout)} chars (copied to clipboard)", flush=True)
+        return f"JSON {_jact}ied and copied to your clipboard, Master."
+
+    # Windows Firewall Profiles Inspector ("firewall status", "firewall profiles", "check firewall")
+    if re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall)\b", _low_nl):
+        _ps_fw = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name): Enabled=$($_.Enabled)\" }"
+        )
+        _rfw = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fw],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _fwlist = [ln.strip() for ln in (_rfw.stdout or "").splitlines() if ln.strip()]
+        if _fwlist:
+            print(f"\n=== FIREWALL PROFILES ===\n  - " + "\n  - ".join(_fwlist), flush=True)
+            return f"Firewall profiles: {', '.join(_fwlist)}, Master."
+        return "Master, I couldn't read Windows Firewall profiles right now."
 
     # URL-Safe Base64 Encoder & Decoder ("b64url encode <text>", "b64url decode <text>")
     _m_b64u = re.match(r"^b64url\s+(encode|decode)\s+(.+)$", command.strip(), re.I)
