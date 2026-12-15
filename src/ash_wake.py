@@ -1477,6 +1477,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  CIDR & Svcs    : 'cidr /24' | 'subnet mask /28' | 'critical services' | 'service health'\n"
             "  Roman & Drives : 'to roman 2026' | 'from roman MMXXVI' | 'drive letters' | 'volumes'\n"
             "  Case & Errors  : 'slugify <text>' | 'snake case <text>' | 'camel case <text>' | 'recent errors'\n"
+            "  Text & Net     : 'title case <text>' | 'upper case <text>' | 'lower case <text>' | 'network summary'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1636,6 +1637,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Title / Upper / Lower Case Swapper
+    _m_tcase = re.match(r"^title\s+case\s+(.+)$", command.strip(), re.I)
+    if _m_tcase:
+        _tcval = _m_tcase.group(1).strip().title()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tcval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Title Case] {_tcval} (copied to clipboard)", flush=True)
+        return f"Converted to '{_tcval}' and copied to your clipboard, Master."
+
+    _m_ucase = re.match(r"^upper\s+case\s+(.+)$", command.strip(), re.I)
+    if _m_ucase:
+        _ucval = _m_ucase.group(1).strip().upper()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ucval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Upper Case] {_ucval} (copied to clipboard)", flush=True)
+        return f"Converted to '{_ucval}' and copied to your clipboard, Master."
+
+    _m_lcase = re.match(r"^lower\s+case\s+(.+)$", command.strip(), re.I)
+    if _m_lcase:
+        _lcval = _m_lcase.group(1).strip().lower()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _lcval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Lower Case] {_lcval} (copied to clipboard)", flush=True)
+        return f"Converted to '{_lcval}' and copied to your clipboard, Master."
+
+    # Windows Network Summary Inspector ("network summary", "ip config", "local network")
+    if re.search(r"\b(?:network\s+summary|ip\s+config|local\s+network)\b", _low_nl):
+        _ps_net = (
+            "Get-NetIPConfiguration -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.IPv4Address } | "
+            "ForEach-Object { "
+            "$gw = if ($_.IPv4DefaultGateway) { $_.IPv4DefaultGateway.NextHop } else { 'none' }; "
+            "\"$($_.InterfaceAlias): $($_.IPv4Address.IPAddress) (gw: $gw)\" "
+            "}"
+        )
+        _rnet = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_net],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _nlist = [ln.strip() for ln in (_rnet.stdout or "").splitlines() if ln.strip()]
+        if _nlist:
+            print(f"\n=== NETWORK SUMMARY ===\n  - " + "\n  - ".join(_nlist), flush=True)
+            return f"Active network: {'; '.join(_nlist)}, Master."
+        return "No active IPv4 network interfaces found right now, Master."
 
     # Clipboard Slugify / Snake / Camel Case Converter
     _m_slug = re.match(r"^slugify\s+(.+)$", command.strip(), re.I)

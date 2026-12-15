@@ -973,3 +973,20 @@ def test_case_converters_and_event_errors_regexes():
     mc = re.match(r"^camel\s+case\s+(.+)$", "camel case ash ai", re.I)
     assert mc is not None and mc.group(1) == "ash ai"
     assert re.search(r"\b(?:recent\s+errors|system\s+errors|event\s+errors)\b", "recent errors") is not None
+
+
+def test_text_case_and_network_summary_present():
+    text = _read_wake()
+    assert "Clipboard Title / Upper / Lower Case Swapper" in text
+    assert "Windows Network Summary Inspector" in text
+    assert "Get-NetIPConfiguration" in text
+
+
+def test_text_case_and_network_summary_regexes():
+    mt = re.match(r"^title\s+case\s+(.+)$", "title case ash ai", re.I)
+    assert mt is not None and mt.group(1) == "ash ai"
+    mu = re.match(r"^upper\s+case\s+(.+)$", "upper case ash", re.I)
+    assert mu is not None and mu.group(1) == "ash"
+    ml = re.match(r"^lower\s+case\s+(.+)$", "lower case ASH", re.I)
+    assert ml is not None and ml.group(1) == "ASH"
+    assert re.search(r"\b(?:network\s+summary|ip\s+config|local\s+network)\b", "network summary") is not None
