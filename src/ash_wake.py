@@ -1439,6 +1439,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Proc & Net Fix  : 'kill <app>' | 'force close <app>' | 'flush dns' | 'whats my ip'\n"
             "  Watch & Boot    : 'start stopwatch' | 'stopwatch lap' | 'stop stopwatch' | 'startup apps'\n"
             "  Disk & Clock    : 'disk space' | 'free space' | 'time in london' | 'time in tokyo' | 'time in utc'\n"
+            "  Apps & Tools    : 'launch vs code' | 'launch terminal' | 'launch calculator' | 'dev versions'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1598,6 +1599,47 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Dev Toolchain Version Checker ("dev versions", "tool versions", "check dev tools")
+    if re.search(r"\b(?:dev\s+versions|tool\s+versions|check\s+dev\s+tools|toolchain\s+versions)\b", _low_nl):
+        _checks = [
+            ("Python", ["python", "--version"]),
+            ("Git", ["git", "--version"]),
+            ("Node", ["node", "--version"]),
+            ("Ollama", ["ollama", "--version"]),
+        ]
+        _vlines = []
+        for _lbl, _cmd in _checks:
+            try:
+                _rv = subprocess.run(_cmd, capture_output=True, text=True, timeout=4, creationflags=0x08000000)
+                _out_v = ((_rv.stdout or "") + " " + (_rv.stderr or "")).strip().splitlines()
+                _vlines.append(f"{_lbl}: {_out_v[0].strip()}" if _rv.returncode == 0 and _out_v else f"{_lbl}: not found")
+            except Exception:
+                _vlines.append(f"{_lbl}: not found")
+        print("\n=== DEV TOOLCHAIN ===\n  - " + "\n  - ".join(_vlines), flush=True)
+        return "Printed your dev toolchain versions in the terminal, Master."
+
+    # Quick App Launcher ("launch vs code", "launch terminal", "launch calculator", "launch notepad")
+    _m_launch = re.match(r"^launch\s+([a-z0-9 ._-]+)$", command.strip(), re.I)
+    if _m_launch:
+        _app_key = _m_launch.group(1).strip().lower()
+        _app_map = {
+            "vs code": (["cmd", "/c", "start", "", "code"], "VS Code"),
+            "vscode": (["cmd", "/c", "start", "", "code"], "VS Code"),
+            "code": (["cmd", "/c", "start", "", "code"], "VS Code"),
+            "terminal": (["wt.exe"], "Windows Terminal"),
+            "windows terminal": (["wt.exe"], "Windows Terminal"),
+            "calculator": (["calc.exe"], "Calculator"),
+            "calc": (["calc.exe"], "Calculator"),
+            "notepad": (["notepad.exe"], "Notepad"),
+            "chrome": (["cmd", "/c", "start", "", "chrome"], "Chrome"),
+            "edge": (["cmd", "/c", "start", "", "msedge"], "Microsoft Edge"),
+            "paint": (["mspaint.exe"], "Paint"),
+        }
+        if _app_key in _app_map:
+            _lcmd, _albl = _app_map[_app_key]
+            subprocess.Popen(_lcmd, creationflags=0x08000000)
+            return f"Launched {_albl}, Master."
 
     # Disk Space & Drive Inspector ("disk space", "storage status", "free space")
     if re.search(r"\b(?:disk\s+space|storage\s+status|free\s+space|drive\s+space)\b", _low_nl):

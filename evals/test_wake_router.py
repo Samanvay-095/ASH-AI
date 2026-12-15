@@ -402,3 +402,17 @@ def test_disk_space_and_world_clock_regexes():
     assert re.search(r"\b(?:disk\s+space|storage\s+status|free\s+space|drive\s+space)\b", "storage status") is not None
     mc = re.search(r"\btime\s+in\s+([a-z ]+)$", "time in tokyo")
     assert mc is not None and mc.group(1) == "tokyo"
+
+
+def test_dev_versions_and_app_launcher_present():
+    text = _read_wake()
+    assert "Dev Toolchain Version Checker" in text
+    assert "Quick App Launcher" in text
+    assert "=== DEV TOOLCHAIN ===" in text
+    assert '"wt.exe"' in text
+
+
+def test_dev_versions_and_launch_regexes():
+    assert re.search(r"\b(?:dev\s+versions|tool\s+versions|check\s+dev\s+tools|toolchain\s+versions)\b", "dev versions") is not None
+    ml = re.match(r"^launch\s+([a-z0-9 ._-]+)$", "launch vs code", re.I)
+    assert ml is not None and ml.group(1) == "vs code"
