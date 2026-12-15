@@ -908,3 +908,19 @@ def test_contrast_and_uptime_regexes():
     assert mc is not None and mc.group(1).lower() == "ffffff" and mc.group(2).lower() == "000000"
     assert re.search(r"\b(?:system\s+uptime|uptime|boot\s+time|last\s+boot)\b", "uptime") is not None
     assert re.search(r"\b(?:system\s+uptime|uptime|boot\s+time|last\s+boot)\b", "boot time") is not None
+
+
+def test_rgb_hex_and_temp_size_present():
+    text = _read_wake()
+    assert "RGB <-> Hex Color Converter" in text
+    assert "Windows Temp & Cache Size Inspector" in text
+    assert "[Temp Size]" in text
+
+
+def test_rgb_hex_and_temp_size_regexes():
+    mr = re.search(r"\brgb\s+to\s+hex\s+(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})\b", "rgb to hex 255 128 0", re.I)
+    assert mr is not None and mr.groups() == ("255", "128", "0")
+    mh = re.search(r"\bhex\s+to\s+rgb\s+#?([0-9a-fA-F]{6})\b", "hex to rgb #ff8000", re.I)
+    assert mh is not None and mh.group(1) == "ff8000"
+    assert re.search(r"\b(?:temp\s+size|cache\s+size|check\s+temp|tmp\s+size)\b", "temp size") is not None
+    assert re.search(r"\b(?:temp\s+size|cache\s+size|check\s+temp|tmp\s+size)\b", "cache size") is not None

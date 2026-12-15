@@ -1473,6 +1473,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  ISO & Defender: 'copy iso time' | 'copy now' | 'defender status' | 'antivirus status'\n"
             "  Epoch & PwrPlan: 'copy epoch' | 'unix time' | 'power plan' | 'active power plan'\n"
             "  Contrast & Up  : 'contrast #fff #000' | 'uptime' | 'boot time'\n"
+            "  RGB & Temp     : 'rgb to hex 255 128 0' | 'hex to rgb #ff8000' | 'temp size'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1632,6 +1633,48 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # RGB <-> Hex Color Converter ("rgb to hex <r> <g> <b>", "hex to rgb <#rrggbb>")
+    _m_r2h = re.search(r"\brgb\s+to\s+hex\s+(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})\b", command.strip(), re.I)
+    if _m_r2h:
+        _rgb = tuple(int(x) for x in _m_r2h.groups())
+        if any(v > 255 for v in _rgb):
+            return "RGB channel values must be between 0 and 255, Master."
+        _hx = "#{:02x}{:02x}{:02x}".format(*_rgb)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hx],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[RGB -> Hex] {_rgb} -> {_hx} (copied to clipboard)", flush=True)
+        return f"RGB {_rgb} is {_hx} (copied to clipboard), Master."
+
+    _m_h2r = re.search(r"\bhex\s+to\s+rgb\s+#?([0-9a-fA-F]{6})\b", command.strip(), re.I)
+    if _m_h2r:
+        _hval = _m_h2r.group(1)
+        _rgb_out = f"rgb({int(_hval[0:2], 16)}, {int(_hval[2:4], 16)}, {int(_hval[4:6], 16)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rgb_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Hex -> RGB] #{_hval} -> {_rgb_out} (copied to clipboard)", flush=True)
+        return f"#{_hval} is {_rgb_out} (copied to clipboard), Master."
+
+    # Windows Temp & Cache Size Inspector ("temp size", "cache size", "check temp")
+    if re.search(r"\b(?:temp\s+size|cache\s+size|check\s+temp|tmp\s+size)\b", _low_nl):
+        _tmp_dir = Path(os.environ.get("TEMP", str(Path.home() / "AppData/Local/Temp")))
+        _total_b = 0
+        _fcount = 0
+        if _tmp_dir.exists():
+            for _p in _tmp_dir.rglob("*"):
+                if _p.is_file():
+                    try:
+                        _total_b += _p.stat().st_size
+                        _fcount += 1
+                    except OSError:
+                        pass
+        _mb = _total_b / (1024 * 1024)
+        print(f"\n[Temp Size] {_tmp_dir}: {_mb:.1f} MB ({_fcount} files)", flush=True)
+        return f"Windows TEMP folder is {_mb:.1f} MB across {_fcount} file(s), Master."
 
     # WCAG Contrast Ratio Checker ("contrast #hex1 #hex2")
     _m_con = re.search(r"\b(?:check\s+)?contrast\s+#?([0-9a-fA-F]{6})\s+#?([0-9a-fA-F]{6})\b", command.strip(), re.I)
