@@ -238,3 +238,17 @@ def test_calc_and_power_regexes():
 
     assert re.search(r"\b(?:turn\s+off\s+(?:my\s+)?(?:display|screen|monitor)|screen\s+off)\b", "turn off display") is not None
     assert re.search(r"\b(?:sleep\s+(?:my\s+)?(?:pc|laptop|computer)|put\s+(?:my\s+)?(?:pc|laptop)\s+to\s+sleep)\b", "sleep my laptop") is not None
+
+
+def test_time_uptime_and_clipboard_present():
+    text = _read_wake()
+    assert "Instant Time, Date & PC Uptime" in text
+    assert "Clipboard Utilities" in text
+    assert "Set-Clipboard -Value $null" in text
+
+
+def test_time_and_clipboard_regexes():
+    assert re.search(r"\b(?:what(?:'s|\s+is)?\s+(?:the\s+)?(?:current\s+)?time|time\s+now|tell\s+me\s+the\s+time)\b", "what time is it") is not None
+    assert re.search(r"\b(?:what(?:'s|\s+is)?\s+(?:today(?:'s|s)?\s+)?date|today(?:'s|s)?\s+date|what\s+day\s+is\s+it)\b", "what is today's date") is not None
+    assert re.search(r"\b(?:pc\s+uptime|system\s+uptime|how\s+long\s+has\s+(?:my\s+)?(?:pc|laptop)\s+been\s+on)\b", "pc uptime") is not None
+    assert re.search(r"\b(?:clear|empty|wipe)\s+(?:my\s+)?clipboard\b", "clear clipboard") is not None

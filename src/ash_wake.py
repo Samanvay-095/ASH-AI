@@ -1428,6 +1428,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Web & Dev       : 'search google for <q>' | 'search youtube for <q>' | 'open ash repo' | 'open github'\n"
             "  Self-Dev        : 'ash git status' | 'run ash tests' | 'sync ash'\n"
             "  Calc & Power    : 'calc 25 * 48' | 'turn off display' | 'sleep pc'\n"
+            "  Time & Clip     : 'what time is it' | 'todays date' | 'pc uptime' | 'whats in my clipboard' | 'clear clipboard'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1587,6 +1588,47 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Instant Time, Date & PC Uptime ("what time is it", "today's date", "pc uptime")
+    if re.search(r"\b(?:what(?:'s|\s+is)?\s+(?:the\s+)?(?:current\s+)?time|time\s+now|tell\s+me\s+the\s+time)\b", _low_nl):
+        _now_t = time.strftime("%I:%M %p").lstrip("0")
+        return f"It is {_now_t}, Master."
+
+    if re.search(r"\b(?:what(?:'s|\s+is)?\s+(?:today(?:'s|s)?\s+)?date|today(?:'s|s)?\s+date|what\s+day\s+is\s+it)\b", _low_nl):
+        _now_d = time.strftime("%A, %B %d, %Y")
+        return f"Today is {_now_d}, Master."
+
+    if re.search(r"\b(?:pc\s+uptime|system\s+uptime|how\s+long\s+has\s+(?:my\s+)?(?:pc|laptop)\s+been\s+on)\b", _low_nl):
+        _ps_up = (
+            "$b = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; "
+            "$u = (Get-Date) - $b; "
+            "Write-Output \"$($u.Days)d $($u.Hours)h $($u.Minutes)m\""
+        )
+        _rup = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_up],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _uout = (_rup.stdout or "").strip()
+        return f"Your PC has been up for {_uout}, Master." if _uout else "Master, I couldn't read system uptime right now."
+
+    # Clipboard Utilities ("what's in my clipboard", "clear clipboard")
+    if re.search(r"\b(?:what(?:'s|s|\s+is)\s+(?:in|on)\s+my\s+clipboard|read\s+clipboard|show\s+clipboard)\b", _low_nl):
+        _rcp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _ctext = (_rcp.stdout or "").strip()
+        if not _ctext:
+            return "Your clipboard is empty, Master."
+        print(f"\n[Clipboard]\n{_ctext[:500]}", flush=True)
+        return f"Your clipboard has {len(_ctext)} characters, Master: {_ctext[:80]}."
+
+    if re.search(r"\b(?:clear|empty|wipe)\s+(?:my\s+)?clipboard\b", _low_nl):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $null"],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        return "Cleared your clipboard, Master."
 
     # Offline Safe Calculator ("calc 25 * 48", "calculate (1200 + 350) / 5")
     _m_calc = re.match(r"^(?:calc|calculate|compute|math)\s+([0-9\s+\-*/().%^]+)$", command.strip(), re.I)
