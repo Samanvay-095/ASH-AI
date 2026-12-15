@@ -328,3 +328,18 @@ def test_file_finder_and_password_regexes():
     assert pw_pat.search("generate password") is not None
     assert pw_pat.search("generate 20 char password") is not None
     assert re.search(r"\b(?:generate|create|new)\s+(?:a\s+)?uuid\b", "generate uuid") is not None
+
+
+def test_hash_base64_and_json_transforms_present():
+    text = _read_wake()
+    assert "Hash & Base64 Toolkit" in text
+    assert "Clipboard Dev Transforms" in text
+    assert "hashlib.sha256" in text or "_hashlib.sha256" in text
+
+
+def test_dev_transform_regexes():
+    assert re.match(r"^(?:sha256|hash)\s+(.+)$", "sha256 hello world", re.I) is not None
+    mb = re.match(r"^base64\s+(encode|decode)\s+(.+)$", "base64 encode ash-ai", re.I)
+    assert mb is not None and mb.group(1).lower() == "encode" and mb.group(2) == "ash-ai"
+    assert re.search(r"\b(?:format\s+json(?:\s+clipboard)?|pretty\s+json|prettify\s+json)\b", "format json clipboard") is not None
+    assert re.search(r"\b(?:word\s+count\s+clipboard|count\s+words\s+in\s+clipboard|clipboard\s+stats)\b", "word count clipboard") is not None

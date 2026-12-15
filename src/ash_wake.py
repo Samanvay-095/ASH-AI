@@ -1433,6 +1433,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Power & Desktop : 'power saver mode' | 'balanced power' | 'high performance mode' | 'show desktop' | 'minimize all'\n"
             "  Ports & Units   : 'check port 11434' | 'list listening ports' | 'convert 100 f to c' | 'convert 16 gb to mb'\n"
             "  Files & Secrets : 'find file <name>' | 'generate password' | 'generate 20 char password' | 'generate uuid'\n"
+            "  Dev Transforms  : 'sha256 <text>' | 'base64 encode/decode <text>' | 'format json clipboard' | 'word count clipboard'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1592,6 +1593,71 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Hash & Base64 Toolkit ("sha256 <text>", "base64 encode <text>", "base64 decode <text>")
+    _m_sha = re.match(r"^(?:sha256|hash)\s+(.+)$", command.strip(), re.I)
+    if _m_sha:
+        import hashlib as _hashlib
+        _raw = _m_sha.group(1).strip()
+        _digest = _hashlib.sha256(_raw.encode("utf-8")).hexdigest()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _digest],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[SHA-256] {_digest} (copied to clipboard)", flush=True)
+        return f"Computed SHA-256 ({_digest[:12]}...) and copied it to your clipboard, Master."
+
+    _m_b64 = re.match(r"^base64\s+(encode|decode)\s+(.+)$", command.strip(), re.I)
+    if _m_b64:
+        import base64 as _b64
+        _mode, _payload = _m_b64.group(1).lower(), _m_b64.group(2).strip()
+        try:
+            if _mode == "encode":
+                _out_b64 = _b64.b64encode(_payload.encode("utf-8")).decode("ascii")
+            else:
+                _out_b64 = _b64.b64decode(_payload.encode("ascii")).decode("utf-8", errors="replace")
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _out_b64],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[Base64 {_mode}] {_out_b64} (copied to clipboard)", flush=True)
+            return f"Base64 {_mode}d result copied to your clipboard, Master."
+        except Exception as _be:
+            return f"Master, Base64 {_mode} failed ({_be})."
+
+    # Clipboard Dev Transforms ("format json clipboard", "pretty json", "word count clipboard")
+    if re.search(r"\b(?:format\s+json(?:\s+clipboard)?|pretty\s+json|prettify\s+json)\b", _low_nl):
+        _rj = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _jraw = (_rj.stdout or "").strip()
+        if not _jraw:
+            return "Your clipboard is empty, Master."
+        try:
+            _pretty = json.dumps(json.loads(_jraw), indent=2, ensure_ascii=False)
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pretty],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[JSON Formatted] {len(_pretty.splitlines())} lines copied to clipboard.", flush=True)
+            return f"Formatted your clipboard JSON ({len(_pretty.splitlines())} lines) and copied it back, Master."
+        except Exception as _je:
+            return f"Master, your clipboard isn't valid JSON ({_je})."
+
+    if re.search(r"\b(?:word\s+count\s+clipboard|count\s+words\s+in\s+clipboard|clipboard\s+stats)\b", _low_nl):
+        _rw = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _wtxt = _rw.stdout or ""
+        if not _wtxt.strip():
+            return "Your clipboard is empty, Master."
+        _lines_n = len(_wtxt.splitlines())
+        _words_n = len(_wtxt.split())
+        _chars_n = len(_wtxt)
+        print(f"\n[Clipboard Stats] {_words_n} words | {_lines_n} lines | {_chars_n} chars", flush=True)
+        return f"Your clipboard has {_words_n} words, {_lines_n} lines, and {_chars_n} characters, Master."
 
     # Local File Finder ("find file <name>", "locate <name>")
     _m_find = re.match(r"^(?:find\s+file|locate\s+file|locate|search\s+files\s+for)\s+(.+)$", command.strip(), re.I)
