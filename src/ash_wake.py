@@ -1426,6 +1426,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Focus & Procs   : 'focus mode' | 'start pomodoro' | 'top processes' | 'whats using ram'\n"
             "  Quick Open      : 'open screenshots' | 'open downloads' | 'open notes' | 'open bluetooth' | 'open task manager'\n"
             "  Web & Dev       : 'search google for <q>' | 'search youtube for <q>' | 'open ash repo' | 'open github'\n"
+            "  Self-Dev        : 'ash git status' | 'run ash tests' | 'sync ash'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1585,6 +1586,56 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Built-in Dev & Self-Test Commands ("ash git status", "run ash tests", "sync ash")
+    if re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status)\b", _low_nl):
+        _gs = subprocess.run(
+            ["git", "-C", r"C:\Users\krish\ASH-AI", "status", "-sb"],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _gl = subprocess.run(
+            ["git", "-C", r"C:\Users\krish\ASH-AI", "log", "-1", "--oneline"],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _st_lines = [ln for ln in (_gs.stdout or "").splitlines() if ln.strip()]
+        _branch = _st_lines[0] if _st_lines else "unknown"
+        _dirty = max(0, len(_st_lines) - 1)
+        _last = (_gl.stdout or "").strip() or "no commits"
+        print(f"\n=== ASH GIT STATUS ===\n{_branch}\nModified: {_dirty}\nLatest: {_last}", flush=True)
+        return f"Master, ASH-AI has {_dirty} uncommitted changes. Latest commit: {_last[:60]}."
+
+    if re.search(r"\b(?:run\s+ash\s+tests|run\s+pytest|test\s+ash)\b", _low_nl):
+        _py = r"C:\Users\krish\AppData\Local\OpenJarvis\src\.venv\Scripts\python.exe"
+        _eval_dir = Path(r"C:\Users\krish\ASH-AI\evals")
+        _test_files = [
+            str(_eval_dir / name)
+            for name in ("test_policy.py", "test_context.py", "test_tasks.py", "test_wake_router.py")
+            if (_eval_dir / name).exists()
+        ]
+        _rp = subprocess.run(
+            [_py, "-m", "pytest", *_test_files, "-q"],
+            capture_output=True, text=True, timeout=30, creationflags=0x08000000,
+        )
+        _out = (_rp.stdout or _rp.stderr or "").strip()
+        _summary = _out.splitlines()[-1] if _out else "no output"
+        print(f"\n=== ASH PYTEST ===\n{_out}", flush=True)
+        return f"Master, tests {'passed' if _rp.returncode == 0 else 'failed'}: {_summary}."
+
+    if re.search(r"\b(?:sync\s+ash|sync\s+runtime)\b", _low_nl):
+        _src_dir = Path(r"C:\Users\krish\ASH-AI\src")
+        _rt_dir = Path.home() / ".openjarvis"
+        _synced = []
+        for _f in _src_dir.glob("ash_*.py"):
+            _dst = _rt_dir / _f.name
+            _src_txt = _f.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+            if not _dst.exists() or _dst.read_text(encoding="utf-8-sig").replace("\r\n", "\n") != _src_txt:
+                _dst.write_text(_src_txt, encoding="utf-8")
+                _synced.append(_f.name)
+        return (
+            f"Synced {len(_synced)} file(s) to runtime: {', '.join(_synced)}, Master."
+            if _synced
+            else "All ash_*.py runtime files are already in sync, Master."
+        )
 
     # Instant Web & Dev Shortcuts ("search google for ...", "search youtube for ...", "open ash repo")
     _m_web = re.match(r"^(?:search\s+(google|youtube)\s+(?:for\s+)?|google\s+)(.+)$", command.strip(), re.I)

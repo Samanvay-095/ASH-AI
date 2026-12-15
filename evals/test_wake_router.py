@@ -208,3 +208,16 @@ def test_web_search_regex():
 
     m3 = pat.match("google rtx 4060 specs")
     assert m3 is not None and m3.group(1) is None and m3.group(2) == "rtx 4060 specs"
+
+
+def test_self_dev_commands_present():
+    text = _read_wake()
+    assert "Built-in Dev & Self-Test Commands" in text
+    assert "=== ASH GIT STATUS ===" in text
+    assert "=== ASH PYTEST ===" in text
+
+
+def test_self_dev_regexes():
+    assert re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status)\b", "ash git status") is not None
+    assert re.search(r"\b(?:run\s+ash\s+tests|run\s+pytest|test\s+ash)\b", "run ash tests") is not None
+    assert re.search(r"\b(?:sync\s+ash|sync\s+runtime)\b", "sync ash") is not None
