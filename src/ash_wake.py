@@ -1412,6 +1412,59 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             os._exit(0)
         return "Master, I " + " and ".join(_acts) + "."
 
+    # Built-in Command Cheat Sheet ("ash help", "list commands", "what can you do")
+    if re.search(r"\b(?:ash\s+help|list\s+commands|show\s+commands|what\s+can\s+you\s+do)\b", _low_nl):
+        _help_txt = (
+            "\n=== ASH AI COMMANDS ===\n"
+            "  Context & Watch : 'what am i doing rn' | 'watch my screen for 10 sec' | 'what did you see'\n"
+            "  Windows & Modes : 'close all open tabs except gemini' | 'coding mode' | 'gaming mode'\n"
+            "  System & Vitals : 'status briefing' | 'battery status' | 'system stats' | 'mute' | 'volume up/down' | 'lock pc'\n"
+            "  Timers & Notes  : 'set a timer for 5 min' | 'remind me in 10 sec to ...' | 'note <text>' | 'save clipboard' | 'read notes'\n"
+            "  Cleanup & AI    : 'clean temp files' | 'organize downloads' | 'empty recycle bin' | 'open ai history' | 'ash doctor'\n"
+            "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
+        )
+        print(_help_txt, flush=True)
+        return "I printed your ASH AI command cheat sheet in the terminal, Master."
+
+    # Local Quick Notes & Clipboard Saver (%LOCALAPPDATA%\ASH-AI\notes.md)
+    _notes_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ASH-AI" / "notes.md"
+    if re.search(r"\b(?:save|note)\s+(?:my\s+)?clipboard\b", _low_nl):
+        _rc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _clip = (_rc.stdout or "").strip()
+        if not _clip:
+            return "Your clipboard is empty, Master."
+        _notes_file.parent.mkdir(parents=True, exist_ok=True)
+        _ts = time.strftime("%Y-%m-%d %H:%M")
+        with _notes_file.open("a", encoding="utf-8") as _nf:
+            _nf.write(f"- [{_ts}] [clipboard] {_clip[:300]}\n")
+        return "Saved your clipboard to notes, Master."
+
+    _m_note = re.match(r"^(?:take\s+a\s+note|add\s+note|save\s+note|note)\s*[:\-]?\s+(.+)$", command.strip(), re.I)
+    if _m_note and not re.search(r"\b(?:read|show|clear|delete)\s+(?:my\s+)?notes?\b", _low_nl):
+        _body = _m_note.group(1).strip()
+        _notes_file.parent.mkdir(parents=True, exist_ok=True)
+        _ts = time.strftime("%Y-%m-%d %H:%M")
+        with _notes_file.open("a", encoding="utf-8") as _nf:
+            _nf.write(f"- [{_ts}] {_body}\n")
+        return f"Saved note, Master: {_body[:80]}."
+
+    if re.search(r"\b(?:read|show|list)\s+(?:my\s+)?notes\b", _low_nl):
+        if not _notes_file.exists():
+            return "You have no saved notes yet, Master."
+        _nlines = [ln for ln in _notes_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if not _nlines:
+            return "You have no saved notes yet, Master."
+        print("\n=== ASH NOTES (latest 10) ===\n" + "\n".join(_nlines[-10:]), flush=True)
+        return f"You have {len(_nlines)} saved note(s), Master. Printed the latest in the terminal."
+
+    if re.search(r"\b(?:clear|delete|wipe)\s+(?:all\s+)?(?:my\s+)?notes\b", _low_nl):
+        if _notes_file.exists():
+            _notes_file.write_text("", encoding="utf-8")
+        return "Cleared your saved notes, Master."
+
     # Background Timers & Reminders ("set a timer for 10 sec", "remind me in 5 min to stretch", "cancel timers")
     if re.search(r"\b(?:cancel|clear|stop)\s+(?:all\s+)?(?:my\s+)?timers?\b", _low_nl):
         _cnt = len(_ACTIVE_TIMERS)

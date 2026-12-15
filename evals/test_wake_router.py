@@ -99,3 +99,22 @@ def test_timers_and_laptop_vitals_markers_present():
     assert "Background Timers & Reminders" in text
     assert "Laptop Vitals: Battery, CPU load, and RAM usage" in text
     assert "=== ASH STATUS BRIEFING ===" in text
+
+
+def test_notes_and_help_markers_present():
+    text = _read_wake()
+    assert "=== ASH AI COMMANDS ===" in text
+    assert "Local Quick Notes & Clipboard Saver" in text
+    assert "Get-Clipboard -Raw" in text
+
+
+def test_note_capture_regex():
+    pat = re.compile(r"^(?:take\s+a\s+note|add\s+note|save\s+note|note)\s*[:\-]?\s+(.+)$", re.I)
+    for phrase, expected in [
+        ("note: buy thermal paste", "buy thermal paste"),
+        ("take a note finish chess poster", "finish chess poster"),
+        ("save note - check ollama vram", "check ollama vram"),
+    ]:
+        m = pat.match(phrase)
+        assert m is not None, f"Failed to match: {phrase}"
+        assert m.group(1) == expected
