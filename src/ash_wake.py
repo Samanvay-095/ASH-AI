@@ -2417,6 +2417,64 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Text Stats & IPv4 Subnet Calculator ("text stats", "subnet 192.168.1.0/24")
+    _m_si176 = re.match(
+        r"^(?:text\s+stats|subnet\s+([0-9.]+/\d{1,2}))(?:\s+(.+))?$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_si176:
+        if _m_si176.group(1):
+            import ipaddress as _ip176
+            _cidr = _m_si176.group(1).strip()
+            try:
+                _net = _ip176.ip_network(_cidr, strict=False)
+            except Exception as _ipe176:
+                return f"Master, invalid CIDR subnet '{_cidr}' ({_ipe176})."
+            _hosts_cnt = max(0, _net.num_addresses - 2) if _net.prefixlen < 31 else _net.num_addresses
+            _si_out = f"Net={_net.network_address}/{_net.prefixlen}, Mask={_net.netmask}, Hosts={_hosts_cnt}, Bcast={_net.broadcast_address}"
+            _si_lbl = f"Subnet {_cidr}"
+        else:
+            _st_in = (_m_si176.group(2) or "").strip()
+            if not _st_in or _st_in.lower() == "clipboard":
+                _rget_si = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _st_in = (_rget_si.stdout or "").strip()
+                if not _st_in:
+                    return "Your clipboard is empty right now, Master."
+            _chars_n = len(_st_in)
+            _words_n = len(_st_in.split())
+            _lines_n = len(_st_in.splitlines())
+            _read_min = max(1, round(_words_n / 200))
+            _si_out = f"{_words_n} words, {_chars_n} chars, {_lines_n} lines, ~{_read_min} min read"
+            _si_lbl = "Text stats"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _si_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_si_lbl}] {_si_out} (copied to clipboard)", flush=True)
+        return f"{_si_lbl}: {_si_out} (copied to your clipboard), Master."
+
+    # Windows CPU & Processor Inspector ("cpu info", "processor info", "cpu specs")
+    if re.search(r"\b(?:cpu\s+(?:info|specs|status)|processor\s+(?:info|specs))\b", _low_nl):
+        _ps_cpu = (
+            "Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1 | "
+            "ForEach-Object { "
+            "\"$($_.Name.Trim()) | Cores: $($_.NumberOfCores) | Logical: $($_.NumberOfLogicalProcessors) | MaxClock: $($_.MaxClockSpeed) MHz\" "
+            "}"
+        )
+        _rcpu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_cpu],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _cpuout176 = (_rcpu.stdout or "").strip()
+        if _cpuout176:
+            print(f"\n=== WINDOWS CPU INFO ===\n  - {_cpuout176}", flush=True)
+            return f"CPU info: {_cpuout176}, Master."
+        return "Master, I couldn't read Windows CPU details right now."
+
     # Offline Percentage / Ratio & Cron Expression Utility ("percent 15 of 240", "explain cron 0 9 * * 1-5")
     _m_pc175 = re.match(
         r"^(?:percent(?:age)?\s+(-?\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)|explain\s+cron\s+(.+))$",

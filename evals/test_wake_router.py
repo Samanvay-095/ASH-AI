@@ -2770,3 +2770,19 @@ def test_pct_cron_and_gpu_info_175_regexes():
     assert mp2 is not None and mp2.group(3) == "0 9 * * 1-5"
     assert re.search(r"\b(?:gpu\s+(?:info|status)|graphics\s+(?:card|info)|video\s+controller)\b", "gpu info") is not None
     assert re.search(r"\b(?:gpu\s+(?:info|status)|graphics\s+(?:card|info)|video\s+controller)\b", "graphics card") is not None
+
+
+def test_stats_subnet_and_cpu_info_176_present():
+    text = _read_wake()
+    assert "Offline Text Stats & IPv4 Subnet Calculator" in text
+    assert "Windows CPU & Processor Inspector" in text
+    assert "Win32_Processor" in text
+
+
+def test_stats_subnet_and_cpu_info_176_regexes():
+    ms1 = re.match(r"^(?:text\s+stats|subnet\s+([0-9.]+/\d{1,2}))(?:\s+(.+))?$", "subnet 192.168.1.0/24", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(1) == "192.168.1.0/24"
+    ms2 = re.match(r"^(?:text\s+stats|subnet\s+([0-9.]+/\d{1,2}))(?:\s+(.+))?$", "text stats hello world", re.I | re.DOTALL)
+    assert ms2 is not None and ms2.group(2) == "hello world"
+    assert re.search(r"\b(?:cpu\s+(?:info|specs|status)|processor\s+(?:info|specs))\b", "cpu info") is not None
+    assert re.search(r"\b(?:cpu\s+(?:info|specs|status)|processor\s+(?:info|specs))\b", "processor info") is not None
