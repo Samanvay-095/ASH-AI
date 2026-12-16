@@ -1321,3 +1321,19 @@ def test_base64_codec_and_firewall_inspector_regexes():
     assert mb2 is not None and mb2.group(1).lower() == "decode" and mb2.group(2) == "YXNo"
     assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|defender\s+firewall)\b", "firewall status") is not None
     assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|defender\s+firewall)\b", "check firewall") is not None
+
+
+def test_color_converter_and_dns_inspector_present():
+    text = _read_wake()
+    assert "Hex <-> RGB Color Converter" in text
+    assert "Windows DNS Client Servers Inspector" in text
+    assert "Get-DnsClientServerAddress" in text
+
+
+def test_color_converter_and_dns_inspector_regexes():
+    mh = re.match(r"^hex\s+to\s+rgb\s+#?([0-9a-f]{3}|[0-9a-f]{6})$", "hex to rgb #ff6600", re.I)
+    assert mh is not None and mh.group(1).lower() == "ff6600"
+    mr = re.match(r"^rgb\s+to\s+hex\s+(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})$", "rgb to hex 255, 102, 0", re.I)
+    assert mr is not None and (mr.group(1), mr.group(2), mr.group(3)) == ("255", "102", "0")
+    assert re.search(r"\b(?:dns\s+servers|dns\s+config|dns\s+check|check\s+dns)\b", "dns servers") is not None
+    assert re.search(r"\b(?:dns\s+servers|dns\s+config|dns\s+check|check\s+dns)\b", "dns check") is not None

@@ -1500,6 +1500,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Stats & Stack  : 'word count' | 'clipboard stats' | 'runtime versions' | 'dev versions'\n"
             "  JSON & Startup : 'format json' | 'minify json' | 'startup apps' | 'autorun check'\n"
             "  B64 & Firewall : 'b64 encode <text>' | 'b64 decode <text>' | 'firewall status'\n"
+            "  Color & DNS    : 'hex to rgb #ff6600' | 'rgb to hex 255 102 0' | 'dns servers'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1659,6 +1660,52 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Hex <-> RGB Color Converter ("hex to rgb #ff6600", "rgb to hex 255 102 0")
+    _m_h2r = re.match(r"^hex\s+to\s+rgb\s+#?([0-9a-f]{3}|[0-9a-f]{6})$", command.strip(), re.I)
+    if _m_h2r:
+        _hx = _m_h2r.group(1)
+        if len(_hx) == 3:
+            _hx = "".join(ch * 2 for ch in _hx)
+        _cr, _cg, _cb = int(_hx[0:2], 16), int(_hx[2:4], 16), int(_hx[4:6], 16)
+        _rgb_out = f"rgb({_cr}, {_cg}, {_cb})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rgb_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Hex -> RGB] #{_hx.upper()} -> {_rgb_out} (copied to clipboard)", flush=True)
+        return f"#{_hx.upper()} is {_rgb_out} (copied to your clipboard), Master."
+
+    _m_r2h = re.match(r"^rgb\s+to\s+hex\s+(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})$", command.strip(), re.I)
+    if _m_r2h:
+        _rr, _rg, _rb = int(_m_r2h.group(1)), int(_m_r2h.group(2)), int(_m_r2h.group(3))
+        if not (0 <= _rr <= 255 and 0 <= _rg <= 255 and 0 <= _rb <= 255):
+            return "Master, RGB values must each be between 0 and 255."
+        _hex_out = f"#{_rr:02X}{_rg:02X}{_rb:02X}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hex_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[RGB -> Hex] rgb({_rr}, {_rg}, {_rb}) -> {_hex_out} (copied to clipboard)", flush=True)
+        return f"rgb({_rr}, {_rg}, {_rb}) is {_hex_out} (copied to your clipboard), Master."
+
+    # Windows DNS Client Servers Inspector ("dns servers", "dns config", "dns check")
+    if re.search(r"\b(?:dns\s+servers|dns\s+config|dns\s+check|check\s+dns)\b", _low_nl):
+        _ps_dns = (
+            "Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.ServerAddresses -and $_.ServerAddresses.Count -gt 0 } | "
+            "ForEach-Object { \"$($_.InterfaceAlias): $($_.ServerAddresses -join ', ')\" } | "
+            "Sort-Object -Unique | Select-Object -First 12"
+        )
+        _rdns = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dns],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dnslist = [ln.strip() for ln in (_rdns.stdout or "").splitlines() if ln.strip()]
+        if _dnslist:
+            print(f"\n=== DNS CLIENT SERVERS ({len(_dnslist)}) ===\n  - " + "\n  - ".join(_dnslist), flush=True)
+            return f"Configured IPv4 DNS servers: {'; '.join(_dnslist)}, Master."
+        return "No active IPv4 DNS server entries found right now, Master."
 
     # Windows Firewall Profiles Status Inspector ("firewall status", "firewall profiles", "check firewall")
     if re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|defender\s+firewall)\b", _low_nl):
