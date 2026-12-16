@@ -1832,3 +1832,19 @@ def test_base32_topmem_roman_and_installed_apps_regexes():
     mr = re.match(r"^(?:to\s+roman|from\s+roman|roman(?:\s+numeral)?)\s+([0-9]{1,4}|[IVXLCDMivxlcdm]+)$", "to roman 2026", re.I)
     assert mr is not None and mr.group(1) == "2026"
     assert re.search(r"\b(?:installed\s+apps|installed\s+software|installed\s+programs|winget\s+packages)\b", "installed apps") is not None
+
+
+def test_morse_codec_and_firewall_profiles_present():
+    text = _read_wake()
+    assert "Offline Morse Code Encoder & Decoder" in text
+    assert "Windows Firewall Profiles & Rule Summary Inspector" in text
+    assert "Get-NetFirewallProfile" in text
+
+
+def test_morse_codec_and_firewall_profiles_regexes():
+    mm1 = re.match(r"^(to\s+morse|from\s+morse|morse\s+(?:encode|decode))(?:\s+(.+))?$", "to morse SOS", re.I)
+    assert mm1 is not None and mm1.group(2) == "SOS"
+    mm2 = re.match(r"^(to\s+morse|from\s+morse|morse\s+(?:encode|decode))(?:\s+(.+))?$", "from morse ... --- ...", re.I)
+    assert mm2 is not None and mm2.group(2) == "... --- ..."
+    assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|windows\s+firewall|fw\s+status)\b", "firewall status") is not None
+    assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|windows\s+firewall|fw\s+status)\b", "firewall profiles") is not None

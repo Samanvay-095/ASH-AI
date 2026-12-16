@@ -1684,6 +1684,25 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Firewall Profiles & Rule Summary Inspector ("firewall status", "firewall profiles", "check firewall", "windows firewall")
+    if re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|windows\s+firewall|fw\s+status)\b", _low_nl):
+        _ps_fw = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$st = if ($_.Enabled) { 'Enabled' } else { 'Disabled' }; "
+            "\"$($_.Name): $st (In: $($_.DefaultInboundAction), Out: $($_.DefaultOutboundAction))\" "
+            "}"
+        )
+        _rfw = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fw],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _fwlist117 = [ln.strip() for ln in (_rfw.stdout or "").splitlines() if ln.strip()]
+        if _fwlist117:
+            print(f"\n=== WINDOWS FIREWALL PROFILES ===\n  - " + "\n  - ".join(_fwlist117), flush=True)
+            return f"Firewall profiles: {'; '.join(_fwlist117)}, Master."
+        return "Master, I couldn't read Windows firewall profile status right now."
+
     # Offline Roman Numeral Converter & Parser ("to roman 2026", "from roman MMXXVI", "roman numeral <val>")
     _m_rom = re.match(
         r"^(?:to\s+roman|from\s+roman|roman(?:\s+numeral)?)\s+([0-9]{1,4}|[IVXLCDMivxlcdm]+)$",
