@@ -2190,3 +2190,19 @@ def test_html_codec_and_event_log_errors_regexes():
     assert mh2 is not None and mh2.group(1).lower() == "html unescape" and mh2.group(2) == "&lt;b&gt;"
     assert re.search(r"\b(?:recent\s+errors|event\s+log\s+errors|system\s+errors|app\s+errors|windows\s+errors)\b", "recent errors") is not None
     assert re.search(r"\b(?:recent\s+errors|event\s+log\s+errors|system\s+errors|app\s+errors|windows\s+errors)\b", "app errors") is not None
+
+
+def test_morse_codec_and_defender_status_present():
+    text = _read_wake()
+    assert "Offline Morse Code Encoder & Decoder" in text
+    assert "Windows Defender & Antivirus Status Inspector" in text
+    assert "Get-MpComputerStatus" in text
+
+
+def test_morse_codec_and_defender_status_regexes():
+    mm1 = re.match(r"^(morse\s*(?:encode|decode))(?:\s+(.+))?$", "morse encode SOS", re.I)
+    assert mm1 is not None and mm1.group(1).lower() == "morse encode" and mm1.group(2) == "SOS"
+    mm2 = re.match(r"^(morse\s*(?:encode|decode))(?:\s+(.+))?$", "morse decode ... --- ...", re.I)
+    assert mm2 is not None and mm2.group(1).lower() == "morse decode" and mm2.group(2) == "... --- ..."
+    assert re.search(r"\b(?:defender\s+status|antivirus\s+status|windows\s+security|av\s+status|mp\s+status)\b", "defender status") is not None
+    assert re.search(r"\b(?:defender\s+status|antivirus\s+status|windows\s+security|av\s+status|mp\s+status)\b", "antivirus status") is not None

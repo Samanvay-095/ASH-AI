@@ -1684,6 +1684,26 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Defender & Antivirus Status Inspector ("defender status", "antivirus status", "windows security", "av status")
+    if re.search(r"\b(?:defender\s+status|antivirus\s+status|windows\s+security|av\s+status|mp\s+status)\b", _low_nl):
+        _ps_av = (
+            "$mp = Get-MpComputerStatus -ErrorAction SilentlyContinue; "
+            "if ($mp) { "
+            "Write-Output \"RealTimeProtection: $($mp.RealTimeProtectionEnabled)\"; "
+            "Write-Output \"AntivirusEnabled: $($mp.AntivirusEnabled) | SignatureVer: $($mp.AntivirusSignatureVersion)\"; "
+            "Write-Output \"TamperProtection: $($mp.IsTamperProtected) | QuickScanAgeDays: $($mp.QuickScanAge)\" "
+            "}"
+        )
+        _rav = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_av],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _avlist139 = [ln.strip() for ln in (_rav.stdout or "").splitlines() if ln.strip()]
+        if _avlist139:
+            print(f"\n=== WINDOWS DEFENDER STATUS ===\n  - " + "\n  - ".join(_avlist139), flush=True)
+            return f"Windows Defender: {'; '.join(_avlist139)}, Master."
+        return "Master, I couldn't read Windows Defender status right now."
+
     # Offline HTML Entity Encoder & Decoder ("html escape <text>", "html unescape <text>", "html encode", "html decode")
     _m_h138 = re.match(
         r"^(html\s*(?:escape|unescape|encode|decode))(?:\s+(.+))?$",
