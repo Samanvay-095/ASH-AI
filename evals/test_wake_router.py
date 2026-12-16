@@ -2848,3 +2848,18 @@ def test_hex_prime_and_bios_info_180_regexes():
     assert mp1 is not None and mp1.group(3) == "97"
     assert re.search(r"\b(?:bios\s+(?:info|version|date)|motherboard\s+(?:info|product)|baseboard\s+info)\b", "bios info") is not None
     assert re.search(r"\b(?:bios\s+(?:info|version|date)|motherboard\s+(?:info|product)|baseboard\s+info)\b", "motherboard info") is not None
+
+
+def test_gcd_lcm_and_env_count_181_present():
+    text = _read_wake()
+    assert "Offline GCD & LCM Calculator" in text
+    assert "Windows Environment Variable Count & Quick Summary Inspector" in text
+    assert "_m181.gcd" in text
+
+
+def test_gcd_lcm_and_env_count_181_regexes():
+    mg1 = re.match(r"^(gcd|lcm)\s+(-?\d+)\s*[,\s]\s*(-?\d+)$", "gcd 48, 18", re.I)
+    assert mg1 is not None and mg1.group(1).lower() == "gcd" and mg1.group(2) == "48" and mg1.group(3) == "18"
+    mg2 = re.match(r"^(gcd|lcm)\s+(-?\d+)\s*[,\s]\s*(-?\d+)$", "lcm 12 18", re.I)
+    assert mg2 is not None and mg2.group(1).lower() == "lcm"
+    assert re.search(r"\b(?:env\s+(?:count|summary)|environment\s+count)\b", "env count") is not None

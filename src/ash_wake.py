@@ -2417,6 +2417,40 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline GCD & LCM Calculator ("gcd 48, 18", "lcm 12, 18")
+    _m_gl181 = re.match(
+        r"^(gcd|lcm)\s+(-?\d+)\s*[,\s]\s*(-?\d+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_gl181:
+        import math as _m181
+        _gl_op = _m_gl181.group(1).lower()
+        _a_gl = abs(int(_m_gl181.group(2)))
+        _b_gl = abs(int(_m_gl181.group(3)))
+        if _gl_op == "gcd":
+            _gl_val = _m181.gcd(_a_gl, _b_gl)
+            _gl_lbl = f"GCD({_a_gl}, {_b_gl})"
+        else:
+            _gl_val = _m181.lcm(_a_gl, _b_gl)
+            _gl_lbl = f"LCM({_a_gl}, {_b_gl})"
+        _gl_out = str(_gl_val)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _gl_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_gl_lbl}] {_gl_out} (copied to clipboard)", flush=True)
+        return f"{_gl_lbl} = {_gl_out} (copied to your clipboard), Master."
+
+    # Windows Environment Variable Count & Quick Summary Inspector ("env count", "env summary")
+    if re.search(r"\b(?:env\s+(?:count|summary)|environment\s+count)\b", _low_nl):
+        import os as _os181
+        _ecnt = len(_os181.environ)
+        _path_cnt = len([p for p in _os181.environ.get("PATH", "").split(_os181.pathsep) if p.strip()])
+        _ec_out = f"{_ecnt} environment variables | PATH entries: {_path_cnt}"
+        print(f"\n=== ENV SUMMARY ===\n  - {_ec_out}", flush=True)
+        return f"Env summary: {_ec_out}, Master."
+
     # Offline Int-Hex Codec & Primality Checker ("to hex 255", "from hex ff", "is prime 97")
     _m_hp180 = re.match(
         r"^(?:(to|from)\s+hex(?:\s+([0-9a-fA-FxX]+))?|is\s+prime\s+(-?\d+))$",
