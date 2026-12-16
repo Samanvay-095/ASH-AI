@@ -1684,6 +1684,80 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Base64URL & Hex String Codec ("b64url encode <text>", "to hex <text>", "from hex <hex>")
+    _m_hx161 = re.match(
+        r"^(?:b64url\s+(encode|decode)|(to|from)\s+hex)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_hx161:
+        import base64 as _b64_161
+        import binascii as _ba161
+        _hx_in = (_m_hx161.group(4) or "").strip()
+        if not _hx_in or _hx_in.lower() == "clipboard":
+            _rget_hx = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _hx_in = (_rget_hx.stdout or "").rstrip("\r\n")
+            if not _hx_in:
+                return "Your clipboard is empty right now, Master."
+        try:
+            if _m_hx161.group(1):
+                if _m_hx161.group(1).lower() == "encode":
+                    _hx_out = _b64_161.urlsafe_b64encode(_hx_in.encode("utf-8")).decode("ascii")
+                    _hx_lbl = "Base64URL encoded"
+                else:
+                    _pad161 = "=" * (-len(_hx_in) % 4)
+                    _hx_out = _b64_161.urlsafe_b64decode(_hx_in + _pad161).decode("utf-8")
+                    _hx_lbl = "Base64URL decoded"
+            elif _m_hx161.group(2).lower() == "to":
+                _hx_out = _hx_in.encode("utf-8").hex()
+                _hx_lbl = "Hex encoded"
+            else:
+                _clean_hex = re.sub(r"[^0-9a-fA-F]", "", _hx_in)
+                _hx_out = _ba161.unhexlify(_clean_hex).decode("utf-8")
+                _hx_lbl = "Hex decoded"
+        except Exception as _he161:
+            return f"Master, I couldn't convert that input ({_he161})."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hx_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_hx_lbl}] {_hx_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_hx_lbl}: {_hx_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Startup Programs Inspector ("startup apps", "startup programs", "boot apps", "startup list")
+    if re.search(r"\b(?:startup\s+(?:apps|programs|list|items)|boot\s+apps)\b", _low_nl):
+        _ps_st161 = (
+            "$rk = @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run',"
+            "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run'); "
+            "foreach ($p in $rk) { "
+            "  if (Test-Path $p) { "
+            "    $props = Get-ItemProperty $p -ErrorAction SilentlyContinue; "
+            "    foreach ($pr in $props.PSObject.Properties) { "
+            "      if ($pr.Name -notlike 'PS*') { Write-Output \"$($pr.Name): $($pr.Value)\" } "
+            "    } "
+            "  } "
+            "} "
+            "$sf = @([Environment]::GetFolderPath('Startup'),"
+            "[Environment]::GetFolderPath('CommonStartup')); "
+            "foreach ($f in $sf) { "
+            "  if ($f -and (Test-Path $f)) { "
+            "    Get-ChildItem $f -ErrorAction SilentlyContinue | ForEach-Object { Write-Output \"StartupFolder: $($_.Name)\" } "
+            "  } "
+            "}"
+        )
+        _rst161 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_st161],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _stlist161 = [ln.strip() for ln in (_rst161.stdout or "").splitlines() if ln.strip()]
+        if _stlist161:
+            print(f"\n=== WINDOWS STARTUP ITEMS ({len(_stlist161)}) ===\n  - " + "\n  - ".join(_stlist161[:15]), flush=True)
+            return f"Startup items ({len(_stlist161)}): {'; '.join(_stlist161[:3])}, Master."
+        return "No Windows startup entries were found in Run keys or Startup folders, Master."
+
     # Windows OS Version & Build Inspector ("os info", "windows version", "winver info", "os build")
     if re.search(r"\b(?:os\s+info|windows\s+version|winver\s+info|os\s+build|windows\s+build)\b", _low_nl):
         _ps_os = (
