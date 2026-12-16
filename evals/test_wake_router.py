@@ -4163,3 +4163,50 @@ def test_word_count_stddev_sort_logic_258():
     lines = ["one two three four", "solo", "pair words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "pair words", "one two three four"]
+
+
+def test_hamming_present_259():
+    assert "Offline Hamming Distance & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_inbound_enabled_firewall_summary_present_259():
+    text = _read_wake()
+    assert "Windows Inbound Enabled Firewall Summary Inspector" in text
+    assert "-Direction Inbound -Enabled True" in text
+
+
+def test_hamming_regex_valid_259():
+    m = re.match(r"^(?:hamming(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "hamming 10110 | 10011", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_hamming_regex_variants_259():
+    assert re.match(r"^(?:hamming(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "hamming distance karolin | kathrin", re.I | re.DOTALL) is not None
+
+
+def test_hamming_regex_rejects_bare_259():
+    assert re.match(r"^(?:hamming(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "hamming", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_259():
+    assert re.match(r"^(?:hamming(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_inbound_enabled_firewall_summary_trigger_259():
+    assert re.search(r"\binbound\s+enabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound enabled firewall summary") is not None
+
+
+def test_inbound_enabled_firewall_summary_negative_259():
+    assert re.search(r"\binbound\s+enabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound enabled firewall summary") is None
+
+
+def test_hamming_math_logic_259():
+    a = "10110"
+    b = "10011"
+    assert sum(x != y for x, y in zip(a, b)) == 2
+
+
+def test_char_count_stddev_sort_logic_259():
+    lines = ["abcdefg", "xy", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["xy", "abcd", "abcdefg"]

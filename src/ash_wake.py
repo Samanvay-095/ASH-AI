@@ -2417,6 +2417,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Hamming Distance & Char-Count-StdDev Line Sorter ("hamming 10110 | 10011", "sort by char count stddev")
+    _m_hc259 = re.match(
+        r"^(?:hamming(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_hc259:
+        if _m_hc259.group(1) is not None:
+            _parts_ham = re.split(r"[|;]", _m_hc259.group(1), maxsplit=1)
+            if len(_parts_ham) < 2:
+                return "Master, please provide two strings separated by '|' for Hamming distance."
+            _sa_ham = "".join(re.findall(r"[A-Za-z0-9]", _parts_ham[0]))
+            _sb_ham = "".join(re.findall(r"[A-Za-z0-9]", _parts_ham[1]))
+            if not _sa_ham or not _sb_ham or len(_sa_ham) != len(_sb_ham):
+                return "Master, Hamming distance requires two non-empty strings of equal length."
+            _ham_v = sum(ch1 != ch2 for ch1, ch2 in zip(_sa_ham.lower(), _sb_ham.lower()))
+            _hc259_out = str(_ham_v)
+            _hc259_lbl = f"Hamming ({len(_sa_ham)})"
+        else:
+            _ccs_dir259 = (_m_hc259.group(2) or "asc").lower()
+            _ccs_in259 = (_m_hc259.group(3) or "").strip()
+            if not _ccs_in259 or _ccs_in259.lower() == "clipboard":
+                _rget_hc259 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in259 = (_rget_hc259.stdout or "").strip()
+                if not _ccs_in259:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items259 = [ln.strip() for ln in _ccs_in259.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted259 = sorted(
+                _ccs_items259,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir259 == "desc"),
+            )
+            _hc259_out = "\n".join(_ccs_sorted259)
+            _hc259_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted259)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hc259_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_hc259_lbl}] {_hc259_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_hc259_lbl}: {_hc259_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Enabled Firewall Summary Inspector ("inbound enabled firewall summary")
+    if re.search(r"\binbound\s+enabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_ief = (
+            "Get-NetFirewallRule -Direction Inbound -Enabled True -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rief259 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ief],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ief_items = [ln.strip() for ln in (_rief259.stdout or "").splitlines() if ln.strip()]
+        if _ief_items:
+            _ief259_out = ", ".join(_ief_items)
+            print(f"\n=== INBOUND ENABLED FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_ief_items), flush=True)
+            return f"Inbound enabled firewall summary: {_ief259_out}, Master."
+        return "Master, I couldn't retrieve inbound enabled firewall summary right now."
+
     # Offline Jaccard Similarity & Word-Count-StdDev Line Sorter ("jaccard 1,2,3 | 2,3,4", "sort by word count stddev")
     _m_jw258 = re.match(
         r"^(?:jaccard(?:\s+-?sim(?:ilarity)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
