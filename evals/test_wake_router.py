@@ -1783,3 +1783,19 @@ def test_cidr_calculator_and_dns_inspector_regexes():
     assert mc2 is not None and mc2.group(1) == "10.0.0.0/16"
     assert re.search(r"\bdns\s+cache\b", "dns cache") is not None
     assert re.search(r"\b(?:dns\s+servers|dns\s+info|check\s+dns|dns\s+settings)\b", "dns servers") is not None
+
+
+def test_base64url_hexdump_and_tcp_connections_present():
+    text = _read_wake()
+    assert "Offline Base64URL Decoder & Hex/ASCII Dump Inspector" in text
+    assert "Windows Active TCP Connections & Remote Peers Inspector" in text
+    assert "Get-NetTCPConnection -State Established" in text
+
+
+def test_base64url_hexdump_and_tcp_connections_regexes():
+    mb1 = re.match(r"^(?:base64url\s+(?:decode|encode)|b64url\s+(?:decode|encode))(?:\s+(.+))?$", "base64url decode SGVsbG8", re.I)
+    assert mb1 is not None and mb1.group(2) == "SGVsbG8"
+    mh1 = re.match(r"^(?:hex\s+dump|hexdump|ascii\s+dump)(?:\s+(.+))?$", "hex dump ASH-AI", re.I)
+    assert mh1 is not None and mh1.group(1) == "ASH-AI"
+    assert re.search(r"\b(?:active\s+connections|tcp\s+connections|established\s+connections|network\s+connections)\b", "active connections") is not None
+    assert re.search(r"\b(?:active\s+connections|tcp\s+connections|established\s+connections|network\s+connections)\b", "tcp connections") is not None

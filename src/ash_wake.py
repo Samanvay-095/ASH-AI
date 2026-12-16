@@ -1684,6 +1684,83 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Base64URL Decoder & Hex/ASCII Dump Inspector ("base64url decode <str>", "hex dump <text>", "ascii dump")
+    _m_b64u = re.match(r"^(?:base64url\s+(?:decode|encode)|b64url\s+(?:decode|encode))(?:\s+(.+))?$", command.strip(), re.I)
+    _m_hdump = re.match(r"^(?:hex\s+dump|hexdump|ascii\s+dump)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_b64u or _m_hdump:
+        import base64 as _b64_112
+        if _m_b64u:
+            _b64u_act = "encode" if "encode" in _m_b64u.group(1).lower() else "decode"
+            _b64u_in = (_m_b64u.group(2) or "").strip()
+            if not _b64u_in or _b64u_in.lower() == "clipboard":
+                _rget_b64u = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _b64u_in = (_rget_b64u.stdout or "").strip()
+                if not _b64u_in:
+                    return "Your clipboard is empty right now, Master."
+            try:
+                if _b64u_act == "encode":
+                    _b64u_out = _b64_112.urlsafe_b64encode(_b64u_in.encode("utf-8")).decode("ascii").rstrip("=")
+                else:
+                    _clean_u = re.sub(r"\s+", "", _b64u_in)
+                    _pad_u = "=" * (-len(_clean_u) % 4)
+                    _b64u_out = _b64_112.urlsafe_b64decode((_clean_u + _pad_u).encode("ascii")).decode("utf-8")
+            except Exception as _b64ue:
+                return f"Master, Base64URL {_b64u_act} failed ({_b64ue})."
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _b64u_out],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[Base64URL {_b64u_act}] {_b64u_out[:120]} (copied to clipboard)", flush=True)
+            return f"Base64URL {_b64u_act} complete ({len(_b64u_out)} char(s)) and copied to your clipboard, Master."
+        _hd_in = (_m_hdump.group(1) or "")
+        if not _hd_in.strip() or _hd_in.strip().lower() == "clipboard":
+            _rget_hd = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _hd_in = (_rget_hd.stdout or "").rstrip("\r\n")
+            if not _hd_in:
+                return "Your clipboard is empty right now, Master."
+        _raw_b = _hd_in.encode("utf-8", errors="replace")[:128]
+        _hd_lines = []
+        for _off in range(0, len(_raw_b), 16):
+            _chunk = _raw_b[_off:_off + 16]
+            _hex_part = " ".join(f"{b:02X}" for b in _chunk).ljust(47)
+            _asc_part = "".join(chr(b) if 32 <= b <= 126 else "." for b in _chunk)
+            _hd_lines.append(f"{_off:04X}: {_hex_part}  |{_asc_part}|")
+        _hd_out = "\n".join(_hd_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hd_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== HEX DUMP ({len(_raw_b)} byte(s)) ===\n{_hd_out}\n(copied to clipboard)", flush=True)
+        return f"Generated {len(_raw_b)}-byte hex dump and copied to your clipboard, Master."
+
+    # Windows Active TCP Connections & Remote Peers Inspector ("active connections", "tcp connections", "established connections", "network connections")
+    if re.search(r"\b(?:active\s+connections|tcp\s+connections|established\s+connections|network\s+connections)\b", _low_nl):
+        _ps_tcp = (
+            "Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.RemoteAddress -notmatch '^(127\\.|0\\.0\\.0\\.0|::1$)' } | "
+            "Select-Object -First 15 | "
+            "ForEach-Object { "
+            "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "$pn = if ($p) { $p.ProcessName } else { 'unknown' }; "
+            "\"$pn (PID $($_.OwningProcess)): $($_.LocalAddress):$($_.LocalPort) -> $($_.RemoteAddress):$($_.RemotePort)\" "
+            "} | Sort-Object -Unique"
+        )
+        _rtcp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_tcp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tlist112 = [ln.strip() for ln in (_rtcp.stdout or "").splitlines() if ln.strip()]
+        if _tlist112:
+            print(f"\n=== ESTABLISHED TCP CONNECTIONS ({len(_tlist112)}) ===\n  - " + "\n  - ".join(_tlist112), flush=True)
+            return f"Found {len(_tlist112)} established external TCP connection(s): {'; '.join(_tlist112[:3])}, Master."
+        return "No active external TCP connections were found right now, Master."
+
     # Offline CIDR & IPv4 Subnet Calculator ("subnet 192.168.1.10/24", "cidr 10.0.0.0/16", "ip subnet <cidr>")
     _m_cidr = re.match(
         r"^(?:ip\s+subnet|subnet(?:\s+calc)?|cidr(?:\s+calc)?)\s+([0-9.]+/\d{1,2})$",
