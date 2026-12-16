@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Jaccard Similarity & Word-Count-StdDev Line Sorter ("jaccard 1,2,3 | 2,3,4", "sort by word count stddev")
+    _m_jw258 = re.match(
+        r"^(?:jaccard(?:\s+-?sim(?:ilarity)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_jw258:
+        if _m_jw258.group(1) is not None:
+            _parts_jac = re.split(r"[|;]", _m_jw258.group(1), maxsplit=1)
+            if len(_parts_jac) < 2:
+                return "Master, please provide two sets separated by '|' for Jaccard similarity."
+            _sa_jac = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_jac[0].lower()))
+            _sb_jac = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_jac[1].lower()))
+            if not _sa_jac and not _sb_jac:
+                return "Master, both sets for Jaccard similarity are empty."
+            _uni_jac = _sa_jac | _sb_jac
+            _jac_v = (len(_sa_jac & _sb_jac) / len(_uni_jac)) if _uni_jac else 0.0
+            _jw258_out = f"{_jac_v:.6f}".rstrip("0").rstrip(".")
+            _jw258_lbl = f"Jaccard ({len(_sa_jac)}v{len(_sb_jac)})"
+        else:
+            _wcs_dir258 = (_m_jw258.group(2) or "asc").lower()
+            _wcs_in258 = (_m_jw258.group(3) or "").strip()
+            if not _wcs_in258 or _wcs_in258.lower() == "clipboard":
+                _rget_jw258 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in258 = (_rget_jw258.stdout or "").strip()
+                if not _wcs_in258:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items258 = [ln.strip() for ln in _wcs_in258.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted258 = sorted(
+                _wcs_items258,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir258 == "desc"),
+            )
+            _jw258_out = "\n".join(_wcs_sorted258)
+            _jw258_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted258)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jw258_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_jw258_lbl}] {_jw258_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_jw258_lbl}: {_jw258_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Firewall Action Summary Inspector ("outbound firewall action summary")
+    if re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_ofa = (
+            "Get-NetFirewallRule -Direction Outbound -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rofa258 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ofa],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ofa_items = [ln.strip() for ln in (_rofa258.stdout or "").splitlines() if ln.strip()]
+        if _ofa_items:
+            _ofa258_out = ", ".join(_ofa_items)
+            print(f"\n=== OUTBOUND FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_ofa_items), flush=True)
+            return f"Outbound firewall action summary: {_ofa258_out}, Master."
+        return "Master, I couldn't retrieve outbound firewall action summary right now."
+
     # Offline Cosine Distance (1 - cos_sim) & Char-Count-StdDev Line Sorter ("cosinedist 1,2 | 2,4", "sort by char count stddev")
     _m_cd257 = re.match(
         r"^(?:cosine\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

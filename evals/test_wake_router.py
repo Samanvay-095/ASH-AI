@@ -4116,3 +4116,50 @@ def test_char_count_stddev_sort_logic_257():
     lines = ["long_line_here", "ab", "mid_line"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["ab", "mid_line", "long_line_here"]
+
+
+def test_jaccard_present_258():
+    assert "Offline Jaccard Similarity & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_outbound_firewall_action_summary_present_258():
+    text = _read_wake()
+    assert "Windows Outbound Firewall Action Summary Inspector" in text
+    assert "Get-NetFirewallRule -Direction Outbound" in text
+
+
+def test_jaccard_regex_valid_258():
+    m = re.match(r"^(?:jaccard(?:\s+-?sim(?:ilarity)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "jaccard 1, 2, 3 | 2, 3, 4", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_jaccard_regex_variants_258():
+    assert re.match(r"^(?:jaccard(?:\s+-?sim(?:ilarity)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "jaccard similarity a, b | b, c", re.I | re.DOTALL) is not None
+
+
+def test_jaccard_regex_rejects_bare_258():
+    assert re.match(r"^(?:jaccard(?:\s+-?sim(?:ilarity)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "jaccard", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_258():
+    assert re.match(r"^(?:jaccard(?:\s+-?sim(?:ilarity)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_outbound_firewall_action_summary_trigger_258():
+    assert re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+action\s+summary\b", "outbound firewall action summary") is not None
+
+
+def test_outbound_firewall_action_summary_negative_258():
+    assert re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+action\s+summary\b", "inbound firewall action summary") is None
+
+
+def test_jaccard_math_logic_258():
+    a = {"1", "2", "3"}
+    b = {"2", "3", "4"}
+    assert round(len(a & b) / len(a | b), 6) == 0.5
+
+
+def test_word_count_stddev_sort_logic_258():
+    lines = ["one two three four", "solo", "pair words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "pair words", "one two three four"]
