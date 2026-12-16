@@ -2142,3 +2142,19 @@ def test_unit_converter_and_bluetooth_devices_regexes():
     assert mu2 is not None and mu2.group(1) == "5" and mu2.group(2) == "km" and mu2.group(3) == "mi"
     assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+status|bt\s+status)\b", "bluetooth devices") is not None
     assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+status|bt\s+status)\b", "bt status") is not None
+
+
+def test_uuid_token_and_usb_devices_present():
+    text = _read_wake()
+    assert "Offline UUID & Cryptographic Token Generator" in text
+    assert "Windows USB Devices & Controllers Inspector" in text
+    assert "Get-PnpDevice -Class USB" in text
+
+
+def test_uuid_token_and_usb_devices_regexes():
+    mi1 = re.match(r"^(?:gen(?:erate)?|new|random)\s+(uuid|guid|hex|token)(?:\s+(\d{1,3}))?$", "gen uuid 3", re.I)
+    assert mi1 is not None and mi1.group(1).lower() == "uuid" and mi1.group(2) == "3"
+    mi2 = re.match(r"^(?:gen(?:erate)?|new|random)\s+(uuid|guid|hex|token)(?:\s+(\d{1,3}))?$", "gen hex 16", re.I)
+    assert mi2 is not None and mi2.group(1).lower() == "hex" and mi2.group(2) == "16"
+    assert re.search(r"\b(?:usb\s+devices|connected\s+usb|usb\s+hubs|usb\s+status|usb\s+controllers)\b", "usb devices") is not None
+    assert re.search(r"\b(?:usb\s+devices|connected\s+usb|usb\s+hubs|usb\s+status|usb\s+controllers)\b", "usb status") is not None

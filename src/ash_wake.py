@@ -1684,6 +1684,56 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline UUID & Cryptographic Token Generator ("gen uuid", "gen uuid 3", "gen hex 16", "gen token 32")
+    _m_id136 = re.match(
+        r"^(?:gen(?:erate)?|new|random)\s+(uuid|guid|hex|token)(?:\s+(\d{1,3}))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_id136:
+        import secrets as _sec136
+        import uuid as _uuid136
+        _id_kind = _m_id136.group(1).lower()
+        _id_n = int(_m_id136.group(2)) if _m_id136.group(2) else (1 if _id_kind in ("uuid", "guid") else 16)
+        if _id_kind in ("uuid", "guid"):
+            _cnt136 = max(1, min(_id_n, 10))
+            _ids136 = [str(_uuid136.uuid4()) for _ in range(_cnt136)]
+            _id_out = "\n".join(_ids136)
+            _id_lbl = f"UUIDv4 ({_cnt136})"
+        elif _id_kind == "hex":
+            _nbytes = max(4, min(_id_n, 64))
+            _id_out = _sec136.token_hex(_nbytes)
+            _id_lbl = f"Hex token ({_nbytes} bytes)"
+        else:
+            _nbytes = max(8, min(_id_n, 64))
+            _id_out = _sec136.token_urlsafe(_nbytes)
+            _id_lbl = f"URL-safe token ({_nbytes} bytes)"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _id_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _prev136 = _id_out.splitlines()[0][:80]
+        print(f"\n[{_id_lbl}] {_prev136} (copied to clipboard)", flush=True)
+        return f"{_id_lbl}: {_prev136} (copied to your clipboard), Master."
+
+    # Windows USB Devices & Controllers Inspector ("usb devices", "connected usb", "usb hubs", "usb status")
+    if re.search(r"\b(?:usb\s+devices|connected\s+usb|usb\s+hubs|usb\s+status|usb\s+controllers)\b", _low_nl):
+        _ps_usb = (
+            "Get-PnpDevice -Class USB -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName -and $_.FriendlyName.Trim() -ne '' } | "
+            "Sort-Object Status, FriendlyName | Select-Object -First 15 | "
+            "ForEach-Object { \"$($_.FriendlyName.Trim()) [$($_.Status)]\" }"
+        )
+        _rusb = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_usb],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ulist136 = [ln.strip() for ln in (_rusb.stdout or "").splitlines() if ln.strip()]
+        if _ulist136:
+            print(f"\n=== WINDOWS USB DEVICES ({len(_ulist136)}) ===\n  - " + "\n  - ".join(_ulist136), flush=True)
+            return f"USB devices ({len(_ulist136)}): {'; '.join(_ulist136[:3])}, Master."
+        return "No USB devices were reported by Windows right now, Master."
+
     # Offline Temperature & Unit Converter ("convert 100 c to f", "convert 5 km to mi", "unit convert 70 kg to lb")
     _m_uc135 = re.match(
         r"^(?:unit\s+)?convert\s+(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|in)\s+([a-zA-Z]+)$",
