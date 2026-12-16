@@ -2417,6 +2417,52 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Factorial & Octal Base Converter ("factorial 6", "to oct 64", "from oct 100")
+    _m_fo182 = re.match(
+        r"^(?:factorial|fact)\s+(\d+)|(to|from)\s+oct(?:\s+([0-7oOxX]+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_fo182:
+        import math as _m182
+        if _m_fo182.group(1) is not None:
+            _n_fc = int(_m_fo182.group(1))
+            if _n_fc > 200:
+                return "Master, factorial input above 200 is too large for quick display."
+            _fo_out = str(_m182.factorial(_n_fc))
+            _fo_lbl = f"{_n_fc}!"
+        else:
+            _o_dir = (_m_fo182.group(2) or "to").lower()
+            _o_in = (_m_fo182.group(3) or "").strip()
+            if not _o_in or _o_in.lower() == "clipboard":
+                _rget_fo = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _o_in = (_rget_fo.stdout or "").strip()
+                if not _o_in:
+                    return "Your clipboard is empty right now, Master."
+            if _o_dir == "to":
+                try:
+                    _iv_o = int(_o_in, 0)
+                except ValueError:
+                    return f"Master, '{_o_in}' is not a valid integer for octal conversion."
+                _fo_out = format(_iv_o, "o") if _iv_o >= 0 else "-" + format(abs(_iv_o), "o")
+                _fo_lbl = f"Octal ({_iv_o})"
+            else:
+                _clean_o = _o_in.lower().removeprefix("0o").strip()
+                try:
+                    _fo_out = str(int(_clean_o, 8))
+                except ValueError:
+                    return f"Master, '{_o_in}' is not valid octal."
+                _fo_lbl = f"Decimal (0o{_clean_o})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _fo_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_fo_lbl}] {_fo_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_fo_lbl}: {_fo_out[:90]} (copied to your clipboard), Master."
+
     # Offline GCD & LCM Calculator ("gcd 48, 18", "lcm 12, 18")
     _m_gl181 = re.match(
         r"^(gcd|lcm)\s+(-?\d+)\s*[,\s]\s*(-?\d+)$",

@@ -2863,3 +2863,18 @@ def test_gcd_lcm_and_env_count_181_regexes():
     mg2 = re.match(r"^(gcd|lcm)\s+(-?\d+)\s*[,\s]\s*(-?\d+)$", "lcm 12 18", re.I)
     assert mg2 is not None and mg2.group(1).lower() == "lcm"
     assert re.search(r"\b(?:env\s+(?:count|summary)|environment\s+count)\b", "env count") is not None
+
+
+def test_factorial_octal_and_uptime_182_present():
+    text = _read_wake()
+    assert "Offline Factorial & Octal Base Converter" in text
+    assert "Windows System Uptime & Last Boot Inspector" in text
+    assert "LastBootUpTime" in text
+
+
+def test_factorial_octal_and_uptime_182_regexes():
+    mf1 = re.match(r"^(?:factorial|fact)\s+(\d+)|(to|from)\s+oct(?:\s+([0-7oOxX]+))?$", "factorial 6", re.I)
+    assert mf1 is not None and mf1.group(1) == "6"
+    mo1 = re.match(r"^(?:factorial|fact)\s+(\d+)|(to|from)\s+oct(?:\s+([0-7oOxX]+))?$", "to oct 64", re.I)
+    assert mo1 is not None and mo1.group(3) == "64"
+    assert re.search(r"\b(?:system\s+uptime|uptime|last\s+boot)\b", "system uptime") is not None
