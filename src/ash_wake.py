@@ -1516,6 +1516,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Env & Service  : 'env to json' | 'dotenv to json' | 'service status <name>' | 'running services'\n"
             "  J2Env & Screen : 'json to env' | 'json to dotenv' | 'display info' | 'monitor specs'\n"
             "  JPath & USB/BT : 'flatten json' | 'json paths' | 'usb devices' | 'bluetooth devices'\n"
+            "  JWT & Health   : 'decode jwt' | 'parse jwt <tok>' | 'ash diagnostics' | 'system snapshot'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1675,6 +1676,101 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline JWT Token Decoder & Expiry Inspector ("decode jwt", "parse jwt <token>", "jwt inspect")
+    _m_jwt = re.match(r"^(?:decode\s+jwt|parse\s+jwt|jwt\s+decode|jwt\s+inspect)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_jwt:
+        import base64 as _b64_100
+        import datetime as _dt_100
+        import json as _json_100
+        _jwt_raw = (_m_jwt.group(1) or "").strip()
+        if not _jwt_raw or _jwt_raw.lower() == "clipboard":
+            _rget_j = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _jwt_raw = (_rget_j.stdout or "").strip()
+            if not _jwt_raw:
+                return "Your clipboard is empty right now, Master."
+        if _jwt_raw.lower().startswith("bearer "):
+            _jwt_raw = _jwt_raw[7:].strip()
+        _jwt_parts = _jwt_raw.split(".")
+        if len(_jwt_parts) not in (2, 3):
+            return "Master, that doesn't look like a valid JWT (expected 2 or 3 dot-separated segments)."
+        try:
+            def _b64url_json(seg: str):
+                _pad = "=" * (-len(seg) % 4)
+                return _json_100.loads(_b64_100.urlsafe_b64decode((seg + _pad).encode("ascii")).decode("utf-8"))
+
+            _jwt_hdr = _b64url_json(_jwt_parts[0])
+            _jwt_pay = _b64url_json(_jwt_parts[1])
+        except Exception as _je_100:
+            return f"Master, I couldn't decode that JWT ({type(_je_100).__name__})."
+        _jwt_meta = {}
+        _exp_note = "no exp claim"
+        if isinstance(_jwt_pay, dict):
+            _now_ts = _dt_100.datetime.now(_dt_100.timezone.utc).timestamp()
+            if isinstance(_jwt_pay.get("iat"), (int, float)):
+                _jwt_meta["iat_utc"] = _dt_100.datetime.fromtimestamp(_jwt_pay["iat"], _dt_100.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            if isinstance(_jwt_pay.get("exp"), (int, float)):
+                _exp_ts = float(_jwt_pay["exp"])
+                _exp_str = _dt_100.datetime.fromtimestamp(_exp_ts, _dt_100.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                _jwt_meta["exp_utc"] = _exp_str
+                _jwt_meta["expired"] = _exp_ts < _now_ts
+                _exp_note = f"EXPIRED ({_exp_str})" if _exp_ts < _now_ts else f"valid until {_exp_str}"
+        _jwt_out_obj = {"header": _jwt_hdr, "payload": _jwt_pay}
+        if _jwt_meta:
+            _jwt_out_obj["meta"] = _jwt_meta
+        _jwt_json = _json_100.dumps(_jwt_out_obj, indent=2, ensure_ascii=False)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jwt_json],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _alg = _jwt_hdr.get("alg", "unknown") if isinstance(_jwt_hdr, dict) else "unknown"
+        print(f"\n=== DECODED JWT (alg={_alg}, {_exp_note}) ===\n{_jwt_json}\n(copied to clipboard)", flush=True)
+        return f"Decoded JWT (alg {_alg}, {_exp_note}) and copied JSON to your clipboard, Master."
+
+    # ASH-AI Full System & Health Snapshot ("ash diagnostics", "system snapshot", "full health check", "ash health check")
+    if re.search(r"\b(?:ash\s+diagnostics|system\s+snapshot|full\s+health\s+check|ash\s+health\s+check)\b", _low_nl):
+        import json as _json_d100
+        import urllib.request as _ur_d100
+        _ollama_line = "Ollama: Offline (127.0.0.1:11434 unreachable)"
+        try:
+            with _ur_d100.urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as _resp_d:
+                _ol_data = _json_d100.loads(_resp_d.read().decode("utf-8", errors="ignore"))
+                _models = [m.get("name", "") for m in _ol_data.get("models", []) if isinstance(m, dict)]
+                _sample = ", ".join(_models[:4]) if _models else "none"
+                _ollama_line = f"Ollama: Online ({len(_models)} model(s): {_sample})"
+        except Exception:
+            pass
+        _ps_diag = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+            "$cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$drv = Get-PSDrive -Name C -ErrorAction SilentlyContinue; "
+            "if ($os) { "
+            "$tot = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1); "
+            "$free = [math]::Round($os.FreePhysicalMemory / 1MB, 1); "
+            "$used = [math]::Round($tot - $free, 1); "
+            "Write-Output \"RAM: $used / $tot GB used ($free GB free)\" "
+            "}; "
+            "if ($cpu -and $null -ne $cpu.LoadPercentage) { Write-Output \"CPU Load: $($cpu.LoadPercentage)%\" }; "
+            "if ($drv) { "
+            "$dfree = [math]::Round($drv.Free / 1GB, 1); "
+            "$dtot = [math]::Round(($drv.Used + $drv.Free) / 1GB, 1); "
+            "Write-Output \"Disk C:: $dfree GB free / $dtot GB total\" "
+            "}; "
+            "if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { "
+            "$g = (nvidia-smi --query-gpu=name,memory.used,memory.total,temperature.gpu --format=csv,noheader 2>$null | Select-Object -First 1); "
+            "if ($g) { Write-Output \"GPU: $g\" } "
+            "}"
+        )
+        _rdiag = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_diag],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlines = [_ollama_line] + [ln.strip() for ln in (_rdiag.stdout or "").splitlines() if ln.strip()]
+        print(f"\n=== ASH-AI SYSTEM & HEALTH SNAPSHOT ===\n  - " + "\n  - ".join(_dlines), flush=True)
+        return f"System snapshot ready: {'; '.join(_dlines)}, Master."
 
     # Clipboard JSON Path Flattener & Inspector ("flatten json", "json paths", "json keys", "inspect json")
     if re.search(r"\b(?:flatten\s+json|json\s+paths|json\s+keys|inspect\s+json)\b", _low_nl):

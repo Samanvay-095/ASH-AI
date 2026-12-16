@@ -1564,3 +1564,19 @@ def test_json_flattener_and_usb_bt_regexes():
     assert re.search(r"\b(?:flatten\s+json|json\s+paths|json\s+keys|inspect\s+json)\b", "json paths") is not None
     assert re.search(r"\b(?:usb\s+devices|bluetooth\s+devices|connected\s+usb|connected\s+peripherals|bt\s+devices)\b", "usb devices") is not None
     assert re.search(r"\b(?:usb\s+devices|bluetooth\s+devices|connected\s+usb|connected\s+peripherals|bt\s+devices)\b", "bluetooth devices") is not None
+
+
+def test_jwt_decoder_and_ash_diagnostics_present():
+    text = _read_wake()
+    assert "Offline JWT Token Decoder & Expiry Inspector" in text
+    assert "ASH-AI Full System & Health Snapshot" in text
+    assert "=== ASH-AI SYSTEM & HEALTH SNAPSHOT ===" in text
+
+
+def test_jwt_decoder_and_ash_diagnostics_regexes():
+    mj1 = re.match(r"^(?:decode\s+jwt|parse\s+jwt|jwt\s+decode|jwt\s+inspect)(?:\s+(.+))?$", "decode jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig", re.I)
+    assert mj1 is not None and mj1.group(1) == "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig"
+    mj2 = re.match(r"^(?:decode\s+jwt|parse\s+jwt|jwt\s+decode|jwt\s+inspect)(?:\s+(.+))?$", "jwt inspect", re.I)
+    assert mj2 is not None
+    assert re.search(r"\b(?:ash\s+diagnostics|system\s+snapshot|full\s+health\s+check|ash\s+health\s+check)\b", "ash diagnostics") is not None
+    assert re.search(r"\b(?:ash\s+diagnostics|system\s+snapshot|full\s+health\s+check|ash\s+health\s+check)\b", "system snapshot") is not None
