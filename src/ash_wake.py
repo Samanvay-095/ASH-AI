@@ -1684,6 +1684,89 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Base Number System Converter ("to hex 255", "to bin 42", "from hex ff", "from bin 101010")
+    _m_base = re.match(
+        r"^(?:to\s+(bin|binary|oct|octal|hex|decimal|dec)|from\s+(bin|binary|oct|octal|hex)|base\s+convert)\s+([0-9a-fA-F_+-]+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_base:
+        _b_raw = _m_base.group(3).replace("_", "").strip()
+        _b_from = (_m_base.group(2) or "").lower()
+        try:
+            if _b_from in ("hex",):
+                _b_val = int(_b_raw, 16)
+            elif _b_from in ("bin", "binary"):
+                _b_val = int(_b_raw, 2)
+            elif _b_from in ("oct", "octal"):
+                _b_val = int(_b_raw, 8)
+            else:
+                _b_val = int(_b_raw, 0) if _b_raw.lower().startswith(("0x", "0b", "0o")) else int(_b_raw, 10)
+        except Exception as _be119:
+            return f"Master, I couldn't parse '{_b_raw}' as a number ({_be119})."
+        _sgn = "-" if _b_val < 0 else ""
+        _abs_v = abs(_b_val)
+        _dec_s = str(_b_val)
+        _hex_s = f"{_sgn}0x{_abs_v:X}"
+        _bin_s = f"{_sgn}0b{_abs_v:b}"
+        _oct_s = f"{_sgn}0o{_abs_v:o}"
+        _b_target = (_m_base.group(1) or "").lower()
+        if _b_target in ("hex",):
+            _b_copy = _hex_s
+        elif _b_target in ("bin", "binary"):
+            _b_copy = _bin_s
+        elif _b_target in ("oct", "octal"):
+            _b_copy = _oct_s
+        else:
+            _b_copy = _dec_s
+        _b_out = f"Dec: {_dec_s} | Hex: {_hex_s} | Bin: {_bin_s} | Oct: {_oct_s}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _b_copy],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Base Conv] {_b_out} (copied '{_b_copy}' to clipboard)", flush=True)
+        return f"{_b_out} (copied '{_b_copy}' to clipboard), Master."
+
+    # Windows Active Services & Stopped Auto-Start Services Inspector ("running services", "stopped auto services", "check service <name>")
+    _m_svc = re.match(r"^(?:check\s+service|service\s+status|service\s+info)\s+([A-Za-z0-9_.-]{2,64})$", command.strip(), re.I)
+    _is_svc_list = bool(re.search(r"\b(?:running\s+services|stopped\s+auto\s+services|windows\s+services|service\s+list)\b", _low_nl))
+    if _m_svc or _is_svc_list:
+        if _m_svc:
+            _sq = _m_svc.group(1).strip()
+            _ps_svc = (
+                f"Get-Service -ErrorAction SilentlyContinue | "
+                f"Where-Object {{ $_.Name -like '*{_sq}*' -or $_.DisplayName -like '*{_sq}*' }} | "
+                "Select-Object -First 8 | "
+                "ForEach-Object { \"$($_.Name) ($($_.DisplayName)) -> $($_.Status) [Start: $($_.StartType)]\" }"
+            )
+            _rsvc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", _ps_svc],
+                capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+            )
+            _slist = [ln.strip() for ln in (_rsvc.stdout or "").splitlines() if ln.strip()]
+            if _slist:
+                print(f"\n=== SERVICE MATCHING '{_sq}' ({len(_slist)}) ===\n  - " + "\n  - ".join(_slist), flush=True)
+                return f"Service '{_sq}': {'; '.join(_slist[:3])}, Master."
+            return f"No Windows service matching '{_sq}' was found, Master."
+        _ps_svcs = (
+            "$st = @(Get-Service -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.StartType -eq 'Automatic' -and $_.Status -ne 'Running' } | "
+            "Select-Object -First 8 | ForEach-Object { \"StoppedAuto: $($_.Name) ($($_.DisplayName))\" }); "
+            "$rn = @(Get-Service -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Status -eq 'Running' } | "
+            "Select-Object -First 8 | ForEach-Object { \"Running: $($_.Name) ($($_.DisplayName))\" }); "
+            "($st + $rn) | Select-Object -First 12"
+        )
+        _rsvcs = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_svcs],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _slist119 = [ln.strip() for ln in (_rsvcs.stdout or "").splitlines() if ln.strip()]
+        if _slist119:
+            print(f"\n=== WINDOWS SERVICES SNAPSHOT ({len(_slist119)}) ===\n  - " + "\n  - ".join(_slist119), flush=True)
+            return f"Services snapshot ({len(_slist119)} item(s)): {'; '.join(_slist119[:3])}, Master."
+        return "Master, I couldn't read Windows service statuses right now."
+
     # Offline ROT13 / Caesar Cipher Encoder & Decoder ("rot13 <text>", "caesar <shift> <text>")
     _m_rot = re.match(r"^(?:rot13|caesar(?:\s+(-?\d{1,3}))?)(?:\s+(.+))?$", command.strip(), re.I)
     if _m_rot:

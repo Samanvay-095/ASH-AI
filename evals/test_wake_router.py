@@ -1864,3 +1864,28 @@ def test_rot_caesar_and_uptime_power_regexes():
     assert mr2 is not None and mr2.group(1) == "5" and mr2.group(2) == "abc"
     assert re.search(r"\b(?:system\s+uptime|last\s+boot|power\s+plan|active\s+power\s+scheme|uptime)\b", "system uptime") is not None
     assert re.search(r"\b(?:system\s+uptime|last\s+boot|power\s+plan|active\s+power\s+scheme|uptime)\b", "power plan") is not None
+
+
+def test_base_converter_and_services_inspector_present():
+    text = _read_wake()
+    assert "Offline Base Number System Converter" in text
+    assert "Windows Active Services & Stopped Auto-Start Services Inspector" in text
+    assert "Get-Service" in text
+
+
+def test_base_converter_and_services_inspector_regexes():
+    mb1 = re.match(
+        r"^(?:to\s+(bin|binary|oct|octal|hex|decimal|dec)|from\s+(bin|binary|oct|octal|hex)|base\s+convert)\s+([0-9a-fA-F_+-]+)$",
+        "to hex 255",
+        re.I,
+    )
+    assert mb1 is not None and mb1.group(1).lower() == "hex" and mb1.group(3) == "255"
+    mb2 = re.match(
+        r"^(?:to\s+(bin|binary|oct|octal|hex|decimal|dec)|from\s+(bin|binary|oct|octal|hex)|base\s+convert)\s+([0-9a-fA-F_+-]+)$",
+        "from bin 101010",
+        re.I,
+    )
+    assert mb2 is not None and mb2.group(2).lower() == "bin" and mb2.group(3) == "101010"
+    assert re.search(r"\b(?:running\s+services|stopped\s+auto\s+services|windows\s+services|service\s+list)\b", "running services") is not None
+    ms1 = re.match(r"^(?:check\s+service|service\s+status|service\s+info)\s+([A-Za-z0-9_.-]{2,64})$", "check service Ollama", re.I)
+    assert ms1 is not None and ms1.group(1) == "Ollama"
