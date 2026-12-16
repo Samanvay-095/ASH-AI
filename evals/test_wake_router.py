@@ -3763,3 +3763,18 @@ def test_collision_symbol_count_and_outbound_allow_firewall_summary_242_regexes(
     ss1 = re.match(r"^(?:collision\s+(.+)|sort\s+(?:by\s+)?symb(?:ol)?s?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by symbol count", re.I | re.DOTALL)
     assert ss1 is not None
     assert re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound allow firewall summary") is not None
+
+
+def test_minentropy_alnum_count_and_disabled_firewall_profile_summary_243_present():
+    text = _read_wake()
+    assert "Offline Min-Entropy (-log2 max(p)) & Alnum-Count Line Sorter" in text
+    assert "Windows Disabled Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Enabled False" in text
+
+
+def test_minentropy_alnum_count_and_disabled_firewall_profile_summary_243_regexes():
+    mm1 = re.match(r"^(?:min\s*-?entropy\s+(.+)|sort\s+(?:by\s+)?alnum\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "minentropy 10, 20, 30", re.I | re.DOTALL)
+    assert mm1 is not None and "10" in mm1.group(1) and "30" in mm1.group(1)
+    sa1 = re.match(r"^(?:min\s*-?entropy\s+(.+)|sort\s+(?:by\s+)?alnum\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by alnum count", re.I | re.DOTALL)
+    assert sa1 is not None
+    assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "disabled firewall profile summary") is not None

@@ -2417,6 +2417,54 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Min-Entropy (-log2 max(p)) & Alnum-Count Line Sorter ("minentropy 10,20,30", "sort by alnum count")
+    _m_ma243 = re.match(
+        r"^(?:min\s*-?entropy\s+(.+)|sort\s+(?:by\s+)?alnum\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ma243:
+        if _m_ma243.group(1) is not None:
+            import math as _m243
+            _raw_me = re.findall(r"-?\d+(?:\.\d+)?", _m_ma243.group(1))
+            if len(_raw_me) < 2:
+                return "Master, please provide at least two numbers for min-entropy."
+            _vals_me = [float(x) for x in _raw_me]
+            if any(x < 0 for x in _vals_me):
+                return "Master, min-entropy weights cannot be negative."
+            _tot_me = sum(_vals_me)
+            if _tot_me <= 0:
+                return "Master, min-entropy weight sum must be positive."
+            _pmax_me = max(x / _tot_me for x in _vals_me if x > 0)
+            _me_v = -_m243.log2(_pmax_me)
+            _ma243_out = f"{_me_v:.6f}".rstrip("0").rstrip(".")
+            _ma243_lbl = f"MinEntropy ({len(_vals_me)})"
+        else:
+            _al_dir243 = (_m_ma243.group(2) or "asc").lower()
+            _al_in243 = (_m_ma243.group(3) or "").strip()
+            if not _al_in243 or _al_in243.lower() == "clipboard":
+                _rget_ma243 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _al_in243 = (_rget_ma243.stdout or "").strip()
+                if not _al_in243:
+                    return "Your clipboard is empty right now, Master."
+            _al_items243 = [ln.strip() for ln in _al_in243.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _al_sorted243 = sorted(
+                _al_items243,
+                key=lambda s: (sum(ch.isalnum() for ch in s), s.lower()),
+                reverse=(_al_dir243 == "desc"),
+            )
+            _ma243_out = "\n".join(_al_sorted243)
+            _ma243_lbl = f"Alnum-count sorted ({len(_al_sorted243)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ma243_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ma243_lbl}] {_ma243_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ma243_lbl}: {_ma243_out[:90]} (copied to your clipboard), Master."
+
     # Offline Collision Entropy (-log2 sum(p^2)) & Symbol-Count Line Sorter ("collision 10,20,30", "sort by symbol count")
     _m_cs242 = re.match(
         r"^(?:collision\s+(.+)|sort\s+(?:by\s+)?symb(?:ol)?s?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
