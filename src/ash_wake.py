@@ -2417,6 +2417,56 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Range & Line Length Sorter ("range 1,5,2,9", "sort by length")
+    _m_rl222 = re.match(
+        r"^(?:range\s+(.+)|sort\s+(?:by\s+)?length(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rl222:
+        if _m_rl222.group(1) is not None:
+            _raw_rg = re.findall(r"-?\d+(?:\.\d+)?", _m_rl222.group(1))
+            if not _raw_rg:
+                return "Master, no numbers were found for range."
+            _vals_rg = [float(x) if "." in x else int(x) for x in _raw_rg]
+            _rg_span = max(_vals_rg) - min(_vals_rg)
+            _rl222_out = f"{_rg_span:g}" if isinstance(_rg_span, float) else str(_rg_span)
+            _rl222_lbl = f"Range ({len(_vals_rg)})"
+        else:
+            _sl_dir222 = (_m_rl222.group(2) or "asc").lower()
+            _sl_in222 = (_m_rl222.group(3) or "").strip()
+            if not _sl_in222 or _sl_in222.lower() == "clipboard":
+                _rget_rl = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sl_in222 = (_rget_rl.stdout or "").strip()
+                if not _sl_in222:
+                    return "Your clipboard is empty right now, Master."
+            _sl_items222 = [ln.strip() for ln in _sl_in222.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _sl_by_len = sorted(_sl_items222, key=lambda s: (len(s), s.lower()), reverse=(_sl_dir222 == "desc"))
+            _rl222_out = "\n".join(_sl_by_len)
+            _rl222_lbl = f"Sorted by len ({len(_sl_by_len)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rl222_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rl222_lbl}] {_rl222_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rl222_lbl}: {_rl222_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Disabled Firewall Rule Count Inspector ("disabled firewall rule count")
+    if re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_df = "(Get-NetFirewallRule -Enabled False -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rdf222 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_df],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _df222_out = (_rdf222.stdout or "").strip()
+        if _df222_out:
+            print(f"\n=== DISABLED FIREWALL RULES ===\n  - {_df222_out} disabled firewall rules", flush=True)
+            return f"Disabled firewall rules: {_df222_out}, Master."
+        return "Master, I couldn't count disabled firewall rules right now."
+
     # Offline Mode & Ordered Unique Line Filter ("mode 1,2,2,3", "uniq lines")
     _m_mu221 = re.match(
         r"^(?:mode\s+(.+)|uniq(?:ue)?\s+lines(?:\s+(.+))?)$",

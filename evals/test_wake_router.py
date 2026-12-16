@@ -3448,3 +3448,18 @@ def test_mode_uniq_lines_and_enabled_firewall_count_221_regexes():
     mu1 = re.match(r"^(?:mode\s+(.+)|uniq(?:ue)?\s+lines(?:\s+(.+))?)$", "uniq lines", re.I | re.DOTALL)
     assert mu1 is not None
     assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "enabled firewall rule count") is not None
+
+
+def test_range_sort_by_length_and_disabled_firewall_count_222_present():
+    text = _read_wake()
+    assert "Offline Range & Line Length Sorter" in text
+    assert "Windows Disabled Firewall Rule Count Inspector" in text
+    assert "-Enabled False" in text
+
+
+def test_range_sort_by_length_and_disabled_firewall_count_222_regexes():
+    mr1 = re.match(r"^(?:range\s+(.+)|sort\s+(?:by\s+)?length(?:\s+(asc|desc))?(?:\s+(.+))?)$", "range 1, 5, 2, 9", re.I | re.DOTALL)
+    assert mr1 is not None and "1" in mr1.group(1) and "9" in mr1.group(1)
+    ms1 = re.match(r"^(?:range\s+(.+)|sort\s+(?:by\s+)?length(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by length", re.I | re.DOTALL)
+    assert ms1 is not None
+    assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "disabled firewall rule count") is not None
