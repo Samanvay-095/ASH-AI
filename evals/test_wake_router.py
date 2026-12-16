@@ -1154,3 +1154,17 @@ def test_url_codec_and_battery_inspector_regexes():
     assert mu is not None and mu.group(1).lower() == "encode" and mu.group(2) == "hello world"
     assert re.search(r"\b(?:battery\s+status|battery\s+level|power\s+status)\b", "battery status") is not None
     assert re.search(r"\b(?:battery\s+status|battery\s+level|power\s+status)\b", "power status") is not None
+
+
+def test_uuid_generator_and_gpu_inspector_present():
+    text = _read_wake()
+    assert "UUID v4 Generator" in text
+    assert "Windows GPU & VRAM Inspector" in text
+    assert "=== GPU & VRAM STATUS ===" in text
+
+
+def test_uuid_generator_and_gpu_inspector_regexes():
+    assert re.search(r"\b(?:new\s+uuid|generate\s+uuid|uuid4)\b", "new uuid") is not None
+    assert re.search(r"\b(?:new\s+uuid|generate\s+uuid|uuid4)\b", "generate uuid") is not None
+    assert re.search(r"\b(?:gpu\s+info|gpu\s+status|vram\s+status|check\s+gpu)\b", "gpu info") is not None
+    assert re.search(r"\b(?:gpu\s+info|gpu\s+status|vram\s+status|check\s+gpu)\b", "vram status") is not None

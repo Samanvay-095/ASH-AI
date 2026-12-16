@@ -1489,6 +1489,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Morse & Env    : 'to morse <text>' | 'from morse <code...>' | 'env vars' | 'path entries'\n"
             "  B32 & DiskHlth : 'b32 encode <text>' | 'b32 decode <text>' | 'disk health' | 'smart status'\n"
             "  URL & Battery  : 'url encode <text>' | 'url decode <text>' | 'battery status' | 'power status'\n"
+            "  UUID & GPU     : 'new uuid' | 'generate uuid' | 'gpu info' | 'vram status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1648,6 +1649,39 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # UUID v4 Generator ("new uuid", "generate uuid", "uuid4")
+    if re.search(r"\b(?:new\s+uuid|generate\s+uuid|uuid4)\b", _low_nl):
+        import uuid as _uuid
+        _uval = str(_uuid.uuid4())
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _uval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[UUID v4] {_uval} (copied to clipboard)", flush=True)
+        return f"Generated UUID {_uval} and copied it to your clipboard, Master."
+
+    # Windows GPU & VRAM Inspector ("gpu info", "gpu status", "vram status")
+    if re.search(r"\b(?:gpu\s+info|gpu\s+status|vram\s+status|check\s+gpu)\b", _low_nl):
+        _ps_gpu = (
+            "$nv = Get-Command nvidia-smi -ErrorAction SilentlyContinue; "
+            "if ($nv) { "
+            "$q = & nvidia-smi --query-gpu=name,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits 2>$null; "
+            "if ($q) { $p = $q.Split(','); Write-Output \"$($p[0].Trim()) | VRAM: $($p[1].Trim())/$($p[2].Trim()) MB | Temp: $($p[3].Trim()) C\" } "
+            "} else { "
+            "Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name) (Driver $($_.DriverVersion))\" } "
+            "}"
+        )
+        _rgpu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_gpu],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _glist = [ln.strip() for ln in (_rgpu.stdout or "").splitlines() if ln.strip()]
+        if _glist:
+            print(f"\n=== GPU & VRAM STATUS ===\n  - " + "\n  - ".join(_glist), flush=True)
+            return f"GPU status: {'; '.join(_glist)}, Master."
+        return "Master, I couldn't read GPU status right now."
 
     # URL Percent Encoder & Decoder ("url encode <text>", "url decode <text>")
     _m_url = re.match(r"^url\s+(encode|decode)\s+(.+)$", command.strip(), re.I)
