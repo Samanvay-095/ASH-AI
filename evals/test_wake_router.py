@@ -1168,3 +1168,17 @@ def test_uuid_generator_and_gpu_inspector_regexes():
     assert re.search(r"\b(?:new\s+uuid|generate\s+uuid|uuid4)\b", "generate uuid") is not None
     assert re.search(r"\b(?:gpu\s+info|gpu\s+status|vram\s+status|check\s+gpu)\b", "gpu info") is not None
     assert re.search(r"\b(?:gpu\s+info|gpu\s+status|vram\s+status|check\s+gpu)\b", "vram status") is not None
+
+
+def test_hash_generator_and_wifi_inspector_present():
+    text = _read_wake()
+    assert "SHA-256 & MD5 Hash Generator" in text
+    assert "Windows Wi-Fi Signal & SSID Inspector" in text
+    assert "=== WI-FI STATUS ===" in text
+
+
+def test_hash_generator_and_wifi_inspector_regexes():
+    mh = re.match(r"^(sha256|md5)\s+(.+)$", "sha256 ash ai", re.I)
+    assert mh is not None and mh.group(1).lower() == "sha256" and mh.group(2) == "ash ai"
+    assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wlan\s+info|check\s+wifi)\b", "wifi status") is not None
+    assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wlan\s+info|check\s+wifi)\b", "wifi signal") is not None

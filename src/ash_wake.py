@@ -1490,6 +1490,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  B32 & DiskHlth : 'b32 encode <text>' | 'b32 decode <text>' | 'disk health' | 'smart status'\n"
             "  URL & Battery  : 'url encode <text>' | 'url decode <text>' | 'battery status' | 'power status'\n"
             "  UUID & GPU     : 'new uuid' | 'generate uuid' | 'gpu info' | 'vram status'\n"
+            "  Hash & Wi-Fi   : 'sha256 <text>' | 'md5 <text>' | 'wifi status' | 'wifi signal'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1649,6 +1650,37 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # SHA-256 & MD5 Hash Generator ("sha256 <text>", "md5 <text>")
+    _m_hash = re.match(r"^(sha256|md5)\s+(.+)$", command.strip(), re.I)
+    if _m_hash:
+        import hashlib as _hl
+        _halgo, _hpay = _m_hash.group(1).lower(), _m_hash.group(2).strip()
+        _hdig = getattr(_hl, _halgo)(_hpay.encode("utf-8")).hexdigest()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hdig],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_halgo.upper()}] {_hdig} (copied to clipboard)", flush=True)
+        return f"{_halgo.upper()} digest copied to your clipboard, Master."
+
+    # Windows Wi-Fi Signal & SSID Inspector ("wifi status", "wifi signal", "wlan info")
+    if re.search(r"\b(?:wifi\s+status|wifi\s+signal|wlan\s+info|check\s+wifi)\b", _low_nl):
+        _ps_wifi = (
+            "$out = netsh wlan show interfaces 2>$null; "
+            "$keep = $out | Where-Object { $_ -match '^\\s*(Name|State|SSID|Radio type|Channel|Receive rate|Transmit rate|Signal)\\s*:' } | "
+            "ForEach-Object { $_.Trim() }; "
+            "$keep -join \"`n\""
+        )
+        _rwifi = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_wifi],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _wlines = [ln.strip() for ln in (_rwifi.stdout or "").splitlines() if ln.strip()]
+        if _wlines:
+            print(f"\n=== WI-FI STATUS ===\n  - " + "\n  - ".join(_wlines), flush=True)
+            return f"Wi-Fi status: {'; '.join(_wlines[:4])}, Master."
+        return "No active Wi-Fi interface details found right now, Master."
 
     # UUID v4 Generator ("new uuid", "generate uuid", "uuid4")
     if re.search(r"\b(?:new\s+uuid|generate\s+uuid|uuid4)\b", _low_nl):
