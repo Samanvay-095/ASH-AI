@@ -1502,6 +1502,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  B64 & Firewall : 'b64 encode <text>' | 'b64 decode <text>' | 'firewall status'\n"
             "  Color & DNS    : 'hex to rgb #ff6600' | 'rgb to hex 255 102 0' | 'dns servers'\n"
             "  Extract & IP   : 'extract ips' | 'extract emails' | 'extract urls' | 'local ip'\n"
+            "  Lines & NICs   : 'sort lines' | 'dedupe lines' | 'network adapters' | 'link speed'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1661,6 +1662,25 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Windows Active Network Adapters & Link Speed Inspector ("network adapters", "nic status", "link speed")
+    if re.search(r"\b(?:network\s+adapters|nic\s+status|link\s+speed|ethernet\s+status)\b", _low_nl):
+        _ps_nic = (
+            "Get-NetAdapter -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Status -eq 'Up' } | "
+            "ForEach-Object { "
+            "\"$($_.Name): $($_.LinkSpeed) | MAC $($_.MacAddress) ($($_.InterfaceDescription))\" "
+            "} | Select-Object -First 10"
+        )
+        _rnic = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_nic],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _nlist = [ln.strip() for ln in (_rnic.stdout or "").splitlines() if ln.strip()]
+        if _nlist:
+            print(f"\n=== ACTIVE NETWORK ADAPTERS ({len(_nlist)}) ===\n  - " + "\n  - ".join(_nlist), flush=True)
+            return f"Active network adapters: {'; '.join(_nlist)}, Master."
+        return "No active Windows network adapters found right now, Master."
 
     # Clipboard Pattern Extractor ("extract ips", "extract emails", "extract urls")
     _m_ext = re.match(r"^extract\s+(ips?|emails?|urls?)(?:\s+(.+))?$", command.strip(), re.I)

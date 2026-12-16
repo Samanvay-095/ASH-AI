@@ -1353,3 +1353,17 @@ def test_extractor_and_local_ip_regexes():
     assert me2 is not None and me2.group(1).lower() == "ips"
     assert re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|network\s+ip|lan\s+ip)\b", "local ip") is not None
     assert re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|network\s+ip|lan\s+ip)\b", "ip address") is not None
+
+
+def test_line_sorter_and_nic_inspector_present():
+    text = _read_wake()
+    assert "Clipboard Line Sorter & Deduplicator" in text
+    assert "Windows Active Network Adapters & Link Speed Inspector" in text
+    assert "Get-NetAdapter" in text
+
+
+def test_line_sorter_and_nic_inspector_regexes():
+    assert re.search(r"\b(?:sort\s+lines|sort\s+clipboard|dedupe\s+lines|unique\s+lines|deduplicate\s+lines)\b", "sort lines") is not None
+    assert re.search(r"\b(?:sort\s+lines|sort\s+clipboard|dedupe\s+lines|unique\s+lines|deduplicate\s+lines)\b", "dedupe lines") is not None
+    assert re.search(r"\b(?:network\s+adapters|nic\s+status|link\s+speed|ethernet\s+status)\b", "network adapters") is not None
+    assert re.search(r"\b(?:network\s+adapters|nic\s+status|link\s+speed|ethernet\s+status)\b", "link speed") is not None
