@@ -2465,3 +2465,19 @@ def test_text_stats_and_services_inspector_regexes():
     ms1 = re.match(r"^(?:service\s+status|check\s+service)\s+([A-Za-z0-9_.\- ]+)$", "service status spooler", re.I)
     assert ms1 is not None and ms1.group(1) == "spooler"
     assert re.search(r"\b(?:running\s+services|windows\s+services|active\s+services)\b", "running services") is not None
+
+
+def test_password_strength_and_wifi_info_present():
+    text = _read_wake()
+    assert "Offline Password Strength & Entropy Estimator" in text
+    assert "Windows Wi-Fi Signal & Active Profile Inspector" in text
+    assert "netsh wlan show interfaces" in text
+
+
+def test_password_strength_and_wifi_info_regexes():
+    mp1 = re.match(r"^(?:password\s+strength|check\s+password|pw\s+entropy|password\s+entropy)(?:\s+(.+))?$", "password strength Tr0ub4dor&3", re.I)
+    assert mp1 is not None and mp1.group(1) == "Tr0ub4dor&3"
+    mp2 = re.match(r"^(?:password\s+strength|check\s+password|pw\s+entropy|password\s+entropy)(?:\s+(.+))?$", "check password", re.I)
+    assert mp2 is not None and mp2.group(1) is None
+    assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|wlan\s+status|current\s+wifi|wi-fi\s+info|wi-fi\s+signal)\b", "wifi info") is not None
+    assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|wlan\s+status|current\s+wifi|wi-fi\s+info|wi-fi\s+signal)\b", "wifi signal") is not None

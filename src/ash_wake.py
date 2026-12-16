@@ -1684,6 +1684,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Password Strength & Entropy Estimator ("password strength <pw>", "check password", "pw entropy")
+    _m_pw157 = re.match(
+        r"^(?:password\s+strength|check\s+password|pw\s+entropy|password\s+entropy)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_pw157:
+        import math as _math157
+        _pw_in = (_m_pw157.group(1) or "").strip()
+        if not _pw_in or _pw_in.lower() == "clipboard":
+            _rget_pw = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _pw_in = (_rget_pw.stdout or "").rstrip("\r\n")
+            if not _pw_in:
+                return "Your clipboard is empty right now, Master."
+        _pool = 0
+        if re.search(r"[a-z]", _pw_in):
+            _pool += 26
+        if re.search(r"[A-Z]", _pw_in):
+            _pool += 26
+        if re.search(r"[0-9]", _pw_in):
+            _pool += 10
+        if re.search(r"[^A-Za-z0-9]", _pw_in):
+            _pool += 32
+        _pool = max(_pool, 1)
+        _bits = round(len(_pw_in) * _math157.log2(_pool), 1)
+        if _bits < 40:
+            _rating = "Weak"
+        elif _bits < 60:
+            _rating = "Fair"
+        elif _bits < 80:
+            _rating = "Strong"
+        else:
+            _rating = "Very Strong"
+        _pw_out = f"Length: {len(_pw_in)} | Pool: {_pool} | Entropy: ~{_bits} bits | Rating: {_rating}"
+        print(f"\n[PasswordStrength] {_pw_out}", flush=True)
+        return f"Password check: {_pw_out}, Master."
+
+    # Windows Wi-Fi Signal & Active Profile Inspector ("wifi info", "wifi signal", "wlan status", "current wifi")
+    if re.search(r"\b(?:wifi\s+info|wifi\s+signal|wlan\s+status|current\s+wifi|wi-fi\s+info|wi-fi\s+signal)\b", _low_nl):
+        _ps_wifi = (
+            "$raw = netsh wlan show interfaces 2>$null; "
+            "$keys = @('State','SSID','Radio type','Channel','Signal','Receive rate (Mbps)','Transmit rate (Mbps)'); "
+            "foreach ($ln in $raw) { "
+            "  if ($ln -match '^\\s*([^:]+?)\\s*:\\s*(.+)$') { "
+            "    $k = $matches[1].Trim(); $v = $matches[2].Trim(); "
+            "    if ($keys -contains $k) { Write-Output \"$k: $v\" } "
+            "  } "
+            "}"
+        )
+        _rwifi = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_wifi],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _wlist157 = [ln.strip() for ln in (_rwifi.stdout or "").splitlines() if ln.strip()]
+        if _wlist157:
+            print(f"\n=== WINDOWS WI-FI STATUS ===\n  - " + "\n  - ".join(_wlist157), flush=True)
+            return f"Wi-Fi: {'; '.join(_wlist157[:5])}, Master."
+        return "No active Windows Wi-Fi interface was reported right now, Master."
+
     # Offline Text Statistics & Reading Time Analyzer ("text stats", "reading time", "word stats <text>")
     _m_ts156 = re.match(
         r"^(?:text\s+stats|word\s+stats|reading\s+time)(?:\s+(.+))?$",
