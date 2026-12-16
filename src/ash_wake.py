@@ -2417,6 +2417,70 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline CoV & Digit-Sum Line Sorter ("cov 10,12,14", "sort by digit sum")
+    _m_cd236 = re.match(
+        r"^(?:cov\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+sum(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cd236:
+        if _m_cd236.group(1) is not None:
+            import math as _m236
+            _raw_cov = re.findall(r"-?\d+(?:\.\d+)?", _m_cd236.group(1))
+            if len(_raw_cov) < 2:
+                return "Master, please provide at least two numbers for CoV."
+            _vals_cov = [float(x) for x in _raw_cov]
+            _mean_cov = sum(_vals_cov) / len(_vals_cov)
+            if _mean_cov == 0:
+                return "Master, mean is zero so CoV is undefined."
+            _sd_cov = _m236.sqrt(sum((x - _mean_cov) ** 2 for x in _vals_cov) / len(_vals_cov))
+            _cov_v = (_sd_cov / abs(_mean_cov)) * 100.0
+            _cd236_out = f"{_cov_v:.6f}".rstrip("0").rstrip(".") + "%"
+            _cd236_lbl = f"CoV ({len(_vals_cov)})"
+        else:
+            _ds_dir236 = (_m_cd236.group(2) or "asc").lower()
+            _ds_in236 = (_m_cd236.group(3) or "").strip()
+            if not _ds_in236 or _ds_in236.lower() == "clipboard":
+                _rget_cd236 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ds_in236 = (_rget_cd236.stdout or "").strip()
+                if not _ds_in236:
+                    return "Your clipboard is empty right now, Master."
+            _ds_items236 = [ln.strip() for ln in _ds_in236.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ds_sorted236 = sorted(
+                _ds_items236,
+                key=lambda s: (sum(int(ch) for ch in s if ch.isdigit()), s.lower()),
+                reverse=(_ds_dir236 == "desc"),
+            )
+            _cd236_out = "\n".join(_ds_sorted236)
+            _cd236_lbl = f"Digit-sum sorted ({len(_ds_sorted236)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cd236_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cd236_lbl}] {_cd236_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cd236_lbl}: {_cd236_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Active Firewall Profile Summary Inspector ("active firewall summary")
+    if re.search(r"\bactive\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_afs = (
+            "Get-NetFirewallRule -Enabled True -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Direction | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rafs236 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_afs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _afs_items = [ln.strip() for ln in (_rafs236.stdout or "").splitlines() if ln.strip()]
+        if _afs_items:
+            _afs236_out = ", ".join(_afs_items)
+            print(f"\n=== ACTIVE FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_afs_items), flush=True)
+            return f"Active firewall summary: {_afs236_out}, Master."
+        return "Master, I couldn't retrieve active firewall summary right now."
+
     # Offline R2 Dispersion & Punct-Count Line Sorter ("r2 1,2,3,4", "sort by punct count")
     _m_rp235 = re.match(
         r"^(?:r2\s+(.+)|sort\s+(?:by\s+)?punct(?:uation)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",

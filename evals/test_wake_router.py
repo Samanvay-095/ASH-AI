@@ -3658,3 +3658,18 @@ def test_r2_punct_count_and_outbound_firewall_summary_235_regexes():
     sp1 = re.match(r"^(?:r2\s+(.+)|sort\s+(?:by\s+)?punct(?:uation)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by punct count", re.I | re.DOTALL)
     assert sp1 is not None
     assert re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound firewall summary") is not None
+
+
+def test_cov_digit_sum_and_active_firewall_summary_236_present():
+    text = _read_wake()
+    assert "Offline CoV & Digit-Sum Line Sorter" in text
+    assert "Windows Active Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Enabled True -Action Allow" in text
+
+
+def test_cov_digit_sum_and_active_firewall_summary_236_regexes():
+    mc1 = re.match(r"^(?:cov\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+sum(?:\s+(asc|desc))?(?:\s+(.+))?)$", "cov 10, 12, 14", re.I | re.DOTALL)
+    assert mc1 is not None and "10" in mc1.group(1) and "14" in mc1.group(1)
+    sd1 = re.match(r"^(?:cov\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+sum(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by digit sum", re.I | re.DOTALL)
+    assert sd1 is not None
+    assert re.search(r"\bactive\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "active firewall summary") is not None
