@@ -2417,6 +2417,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Min/Max Finder & Text Repeater ("min max 4,1,9", "repeat text ha 3")
+    _m_mr192 = re.match(
+        r"^(?:min\s*max\s+(.+)|repeat\s+text\s+(.+?)\s+(\d+))$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_mr192:
+        if _m_mr192.group(1) is not None:
+            _raw_mm = re.findall(r"-?\d+(?:\.\d+)?", _m_mr192.group(1))
+            if not _raw_mm:
+                return "Master, no numbers were found for min/max."
+            _vals_mm = [float(x) if "." in x else int(x) for x in _raw_mm]
+            _mn_v = min(_vals_mm)
+            _mx_v = max(_vals_mm)
+            _mr_out = f"min={_mn_v:g} if isinstance(_mn_v, float) else _mn_v, max={_mx_v:g} if isinstance(_mx_v, float) else _mx_v".replace(
+                "min=_mn_v:g} if isinstance(_mn_v, float) else _mn_v",
+                f"{_mn_v:g}" if isinstance(_mn_v, float) else str(_mn_v),
+            ).replace(
+                "max=_mx_v:g} if isinstance(_mx_v, float) else _mx_v",
+                f"{_mx_v:g}" if isinstance(_mx_v, float) else str(_mx_v),
+            )
+            _mr_lbl = f"Min/Max ({len(_vals_mm)})"
+        else:
+            _rep_s = (_m_mr192.group(2) or "")
+            _rep_n = min(100, int(_m_mr192.group(3)))
+            if _rep_s.strip().lower() == "clipboard":
+                _rget_mr = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _rep_s = (_rget_mr.stdout or "").strip()
+                if not _rep_s:
+                    return "Your clipboard is empty right now, Master."
+            _mr_out = _rep_s * _rep_n
+            _mr_lbl = f"Repeat x{_rep_n}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mr_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_mr_lbl}] {_mr_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_mr_lbl}: {_mr_out[:90]} (copied to your clipboard), Master."
+
+    # Windows PATH Entries Count Inspector ("path count", "path entries", "how many path entries")
+    if re.search(r"\b(?:path\s+(?:count|entries|list)|how\s+many\s+path)\b", _low_nl):
+        import os as _os192
+        _p_entries = [p.strip() for p in _os192.environ.get("PATH", "").split(_os192.pathsep) if p.strip()]
+        _pc192_out = f"{len(_p_entries)} PATH entries"
+        if _p_entries:
+            print(f"\n=== PATH ENTRIES ({len(_p_entries)}) ===\n  - " + "\n  - ".join(_p_entries[:12]), flush=True)
+        return f"PATH: {_pc192_out}, Master."
+
     # Offline Absolute Value & Zero/Char Padder ("abs -42", "pad 7 with 0 len 4")
     _m_ap191 = re.match(
         r"^(?:abs\s+(-?\d+(?:\.\d+)?)|pad\s+(\S+)\s+with\s+(.)\s+len\s+(\d+))$",

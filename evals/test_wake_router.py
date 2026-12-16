@@ -3013,3 +3013,18 @@ def test_abs_pad_and_local_ip_191_regexes():
     mp1 = re.match(r"^(?:abs\s+(-?\d+(?:\.\d+)?)|pad\s+(\S+)\s+with\s+(.)\s+len\s+(\d+))$", "pad 7 with 0 len 4", re.I)
     assert mp1 is not None and mp1.group(2) == "7" and mp1.group(3) == "0" and mp1.group(4) == "4"
     assert re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|ipv4\s+address)\b", "local ip") is not None
+
+
+def test_minmax_repeat_and_path_count_192_present():
+    text = _read_wake()
+    assert "Offline Min/Max Finder & Text Repeater" in text
+    assert "Windows PATH Entries Count Inspector" in text
+    assert "pathsep" in text
+
+
+def test_minmax_repeat_and_path_count_192_regexes():
+    mm1 = re.match(r"^(?:min\s*max\s+(.+)|repeat\s+text\s+(.+?)\s+(\d+))$", "min max 4, 1, 9", re.I | re.DOTALL)
+    assert mm1 is not None and "4" in mm1.group(1) and "9" in mm1.group(1)
+    mr1 = re.match(r"^(?:min\s*max\s+(.+)|repeat\s+text\s+(.+?)\s+(\d+))$", "repeat text ha 3", re.I | re.DOTALL)
+    assert mr1 is not None and mr1.group(2) == "ha" and mr1.group(3) == "3"
+    assert re.search(r"\b(?:path\s+(?:count|entries|list)|how\s+many\s+path)\b", "path count") is not None
