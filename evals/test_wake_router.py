@@ -3613,3 +3613,18 @@ def test_smape_unique_chars_and_disabled_firewall_summary_232_regexes():
     su1 = re.match(r"^(?:smape\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by unique chars", re.I | re.DOTALL)
     assert su1 is not None
     assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "disabled firewall summary") is not None
+
+
+def test_msle_digit_count_and_enabled_firewall_summary_233_present():
+    text = _read_wake()
+    assert "Offline MSLE & Digit-Count Line Sorter" in text
+    assert "Windows Enabled Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Enabled True" in text
+
+
+def test_msle_digit_count_and_enabled_firewall_summary_233_regexes():
+    mm1 = re.match(r"^(?:msle\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "msle 10, 12, 8", re.I | re.DOTALL)
+    assert mm1 is not None and "10" in mm1.group(1) and "8" in mm1.group(1)
+    sd1 = re.match(r"^(?:msle\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by digit count", re.I | re.DOTALL)
+    assert sd1 is not None
+    assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "enabled firewall summary") is not None

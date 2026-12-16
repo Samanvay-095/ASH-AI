@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline MSLE & Digit-Count Line Sorter ("msle 10,12,8", "sort by digit count")
+    _m_md233 = re.match(
+        r"^(?:msle\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_md233:
+        if _m_md233.group(1) is not None:
+            import math as _m233
+            _raw_msle = re.findall(r"-?\d+(?:\.\d+)?", _m_md233.group(1))
+            if not _raw_msle:
+                return "Master, no numbers were found for MSLE."
+            _vals_msle = [float(x) for x in _raw_msle]
+            if any(x <= -1.0 for x in _vals_msle):
+                return "Master, MSLE requires values greater than -1."
+            _mean_msle = sum(_vals_msle) / len(_vals_msle)
+            if _mean_msle <= -1.0:
+                return "Master, MSLE mean must be greater than -1."
+            _lp_mean = _m233.log1p(_mean_msle)
+            _msle_v = sum((_m233.log1p(x) - _lp_mean) ** 2 for x in _vals_msle) / len(_vals_msle)
+            _md233_out = f"{_msle_v:.6f}".rstrip("0").rstrip(".")
+            _md233_lbl = f"MSLE ({len(_vals_msle)})"
+        else:
+            _dg_dir233 = (_m_md233.group(2) or "asc").lower()
+            _dg_in233 = (_m_md233.group(3) or "").strip()
+            if not _dg_in233 or _dg_in233.lower() == "clipboard":
+                _rget_md233 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _dg_in233 = (_rget_md233.stdout or "").strip()
+                if not _dg_in233:
+                    return "Your clipboard is empty right now, Master."
+            _dg_items233 = [ln.strip() for ln in _dg_in233.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _dg_sorted233 = sorted(
+                _dg_items233,
+                key=lambda s: (sum(ch.isdigit() for ch in s), s.lower()),
+                reverse=(_dg_dir233 == "desc"),
+            )
+            _md233_out = "\n".join(_dg_sorted233)
+            _md233_lbl = f"Digit-count sorted ({len(_dg_sorted233)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _md233_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_md233_lbl}] {_md233_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_md233_lbl}: {_md233_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Enabled Firewall Profile Summary Inspector ("enabled firewall summary")
+    if re.search(r"\benabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_efs = (
+            "Get-NetFirewallRule -Enabled True -ErrorAction SilentlyContinue | "
+            "Group-Object Direction | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _refs233 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_efs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _efs_items = [ln.strip() for ln in (_refs233.stdout or "").splitlines() if ln.strip()]
+        if _efs_items:
+            _efs233_out = ", ".join(_efs_items)
+            print(f"\n=== ENABLED FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_efs_items), flush=True)
+            return f"Enabled firewall summary: {_efs233_out}, Master."
+        return "Master, I couldn't retrieve enabled firewall summary right now."
+
     # Offline SMAPE & Unique-Char Line Sorter ("smape 10,12,8", "sort by unique chars")
     _m_su232 = re.match(
         r"^(?:smape\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
