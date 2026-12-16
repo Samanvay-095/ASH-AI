@@ -2417,6 +2417,50 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Palindrome Checker & ROT13 Cipher ("is palindrome racecar", "rot13 hello")
+    _m_pr185 = re.match(
+        r"^(?:is\s+palindrome|rot13)(?:\s+(.+))?$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_pr185:
+        _is_pal = command.strip().lower().startswith("is")
+        _pr_in = (_m_pr185.group(1) or "").strip()
+        if not _pr_in or _pr_in.lower() == "clipboard":
+            _rget_pr = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _pr_in = (_rget_pr.stdout or "").strip()
+            if not _pr_in:
+                return "Your clipboard is empty right now, Master."
+        if _is_pal:
+            _norm_p = re.sub(r"[^A-Za-z0-9]", "", _pr_in).lower()
+            _res_p = bool(_norm_p) and (_norm_p == _norm_p[::-1])
+            _pr_out = "true" if _res_p else "false"
+            _pr_lbl = f"Palindrome ({_pr_in[:24]})"
+        else:
+            import codecs as _cd185
+            _pr_out = _cd185.encode(_pr_in, "rot_13")
+            _pr_lbl = "ROT13"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pr_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_pr_lbl}] {_pr_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_pr_lbl}: {_pr_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Local Time & Timezone Inspector ("local time", "current time", "timezone info")
+    if re.search(r"\b(?:local\s+time|current\s+time|timezone\s+info|time\s+zone)\b", _low_nl):
+        import datetime as _dt185
+        _now_loc = _dt185.datetime.now().astimezone()
+        _tz_nm = _now_loc.tzname() or "Local"
+        _off_s = _now_loc.strftime("%z")
+        _off_fmt = f"{_off_s[:3]}:{_off_s[3:]}" if len(_off_s) == 5 else _off_s
+        _lt_out = f"{_now_loc.strftime('%Y-%m-%d %H:%M:%S')} ({_tz_nm}, UTC{_off_fmt})"
+        print(f"\n=== LOCAL TIME ===\n  - {_lt_out}", flush=True)
+        return f"Local time: {_lt_out}, Master."
+
     # Offline String Reverser & Word/Char Counter ("reverse text abc", "word count hi there")
     _m_rl184 = re.match(
         r"^(?:reverse\s+text|word\s+count)(?:\s+(.+))?$",

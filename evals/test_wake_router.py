@@ -2908,3 +2908,18 @@ def test_rev_count_and_screen_res_184_regexes():
     mr2 = re.match(r"^(?:reverse\s+text|word\s+count)(?:\s+(.+))?$", "word count one two three", re.I | re.DOTALL)
     assert mr2 is not None and mr2.group(1) == "one two three"
     assert re.search(r"\b(?:screen\s+(?:res|resolution)|display\s+(?:res|resolution|info)|monitor\s+(?:info|resolution))\b", "screen res") is not None
+
+
+def test_pal_rot13_and_local_time_185_present():
+    text = _read_wake()
+    assert "Offline Palindrome Checker & ROT13 Cipher" in text
+    assert "Windows Local Time & Timezone Inspector" in text
+    assert "astimezone()" in text
+
+
+def test_pal_rot13_and_local_time_185_regexes():
+    mp1 = re.match(r"^(?:is\s+palindrome|rot13)(?:\s+(.+))?$", "is palindrome racecar", re.I | re.DOTALL)
+    assert mp1 is not None and mp1.group(1) == "racecar"
+    mr1 = re.match(r"^(?:is\s+palindrome|rot13)(?:\s+(.+))?$", "rot13 hello", re.I | re.DOTALL)
+    assert mr1 is not None and mr1.group(1) == "hello"
+    assert re.search(r"\b(?:local\s+time|current\s+time|timezone\s+info|time\s+zone)\b", "local time") is not None
