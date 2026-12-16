@@ -2206,3 +2206,19 @@ def test_morse_codec_and_defender_status_regexes():
     assert mm2 is not None and mm2.group(1).lower() == "morse decode" and mm2.group(2) == "... --- ..."
     assert re.search(r"\b(?:defender\s+status|antivirus\s+status|windows\s+security|av\s+status|mp\s+status)\b", "defender status") is not None
     assert re.search(r"\b(?:defender\s+status|antivirus\s+status|windows\s+security|av\s+status|mp\s+status)\b", "antivirus status") is not None
+
+
+def test_roman_converter_and_system_uptime_present():
+    text = _read_wake()
+    assert "Offline Roman Numeral Converter" in text
+    assert "Windows System Uptime & Last Boot Time Inspector" in text
+    assert "LastBootUpTime" in text
+
+
+def test_roman_converter_and_system_uptime_regexes():
+    mr1 = re.match(r"^(?:(to\s+roman|roman)|(from\s+roman))\s+([0-9]+|[IVXLCDMivxlcdm]+)$", "to roman 2026", re.I)
+    assert mr1 is not None and mr1.group(3) == "2026"
+    mr2 = re.match(r"^(?:(to\s+roman|roman)|(from\s+roman))\s+([0-9]+|[IVXLCDMivxlcdm]+)$", "from roman MMXXVI", re.I)
+    assert mr2 is not None and mr2.group(3) == "MMXXVI"
+    assert re.search(r"\b(?:system\s+uptime|boot\s+time|last\s+reboot|uptime\s+info|last\s+boot)\b", "system uptime") is not None
+    assert re.search(r"\b(?:system\s+uptime|boot\s+time|last\s+reboot|uptime\s+info|last\s+boot)\b", "last reboot") is not None

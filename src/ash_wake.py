@@ -1684,6 +1684,26 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows System Uptime & Last Boot Time Inspector ("system uptime", "boot time", "last reboot", "uptime info")
+    if re.search(r"\b(?:system\s+uptime|boot\s+time|last\s+reboot|uptime\s+info|last\s+boot)\b", _low_nl):
+        _ps_up = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+            "if ($os -and $os.LastBootUpTime) { "
+            "$boot = $os.LastBootUpTime; "
+            "$span = (Get-Date) - $boot; "
+            "Write-Output \"Uptime: $($span.Days)d $($span.Hours)h $($span.Minutes)m | LastBoot: $($boot.ToString('yyyy-MM-dd HH:mm:ss'))\" "
+            "}"
+        )
+        _rup = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_up],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _up_lines = [ln.strip() for ln in (_rup.stdout or "").splitlines() if ln.strip()]
+        if _up_lines:
+            print(f"\n=== WINDOWS UPTIME ===\n  - " + "\n  - ".join(_up_lines), flush=True)
+            return f"{_up_lines[0]}, Master."
+        return "Master, I couldn't read Windows system uptime right now."
+
     # Windows Defender & Antivirus Status Inspector ("defender status", "antivirus status", "windows security", "av status")
     if re.search(r"\b(?:defender\s+status|antivirus\s+status|windows\s+security|av\s+status|mp\s+status)\b", _low_nl):
         _ps_av = (
