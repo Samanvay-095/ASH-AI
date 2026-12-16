@@ -1517,6 +1517,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  J2Env & Screen : 'json to env' | 'json to dotenv' | 'display info' | 'monitor specs'\n"
             "  JPath & USB/BT : 'flatten json' | 'json paths' | 'usb devices' | 'bluetooth devices'\n"
             "  JWT & Health   : 'decode jwt' | 'parse jwt <tok>' | 'ash diagnostics' | 'system snapshot'\n"
+            "  HTTP & Battery : 'http status 429' | 'status code 502' | 'battery health' | 'battery status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1676,6 +1677,90 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline HTTP Status Code Lookup ("http status 429", "http code 502", "status code 403")
+    _m_http = re.match(r"^(?:http\s+(?:status|code)|status\s+code)\s+(\d{3})$", command.strip(), re.I)
+    if _m_http:
+        _hcode = int(_m_http.group(1))
+        _http_map = {
+            100: ("Continue", "Initial request headers received; client should send body."),
+            101: ("Switching Protocols", "Server agreed to upgrade protocol (e.g., WebSocket)."),
+            200: ("OK", "Request succeeded."),
+            201: ("Created", "Request succeeded and a new resource was created."),
+            202: ("Accepted", "Request accepted for async processing."),
+            204: ("No Content", "Request succeeded with no response body."),
+            206: ("Partial Content", "Server returned requested byte range."),
+            301: ("Moved Permanently", "Resource permanently moved to new Location header URL."),
+            302: ("Found", "Temporary redirect to Location header URL."),
+            304: ("Not Modified", "Cached response is still valid (ETag/If-Modified-Since)."),
+            307: ("Temporary Redirect", "Temporary redirect preserving HTTP method and body."),
+            308: ("Permanent Redirect", "Permanent redirect preserving HTTP method and body."),
+            400: ("Bad Request", "Malformed syntax, invalid JSON, or missing required params."),
+            401: ("Unauthorized", "Missing, invalid, or expired authentication credentials."),
+            403: ("Forbidden", "Authenticated, but lacking permission for this resource."),
+            404: ("Not Found", "Endpoint or resource does not exist on the server."),
+            405: ("Method Not Allowed", "HTTP verb (GET/POST/etc.) not supported on this route."),
+            408: ("Request Timeout", "Server timed out waiting for client request."),
+            409: ("Conflict", "Request conflicts with current resource state (e.g., duplicate key)."),
+            410: ("Gone", "Resource permanently removed with no forwarding address."),
+            413: ("Content Too Large", "Request payload exceeds server size limit."),
+            415: ("Unsupported Media Type", "Check Content-Type header (e.g., application/json)."),
+            418: ("I'm a Teapot", "RFC 2324 April Fools status code."),
+            422: ("Unprocessable Content", "Syntax is valid, but semantic/schema validation failed."),
+            429: ("Too Many Requests", "Rate limit exceeded; honor Retry-After header and backoff."),
+            500: ("Internal Server Error", "Unhandled server-side exception or crash."),
+            501: ("Not Implemented", "Server does not support the requested functionality."),
+            502: ("Bad Gateway", "Upstream server returned an invalid response to proxy/gateway."),
+            503: ("Service Unavailable", "Server overloaded or down for maintenance."),
+            504: ("Gateway Timeout", "Upstream server failed to respond before proxy timeout."),
+        }
+        if _hcode in _http_map:
+            _hname, _hdesc = _http_map[_hcode]
+        elif 100 <= _hcode <= 599:
+            _hcat = {
+                1: "Informational (1xx)",
+                2: "Success (2xx)",
+                3: "Redirection (3xx)",
+                4: "Client Error (4xx)",
+                5: "Server Error (5xx)",
+            }[_hcode // 100]
+            _hname, _hdesc = _hcat, "Non-standard or uncommon HTTP status code in this class."
+        else:
+            return f"Master, {_hcode} is outside the valid HTTP status range (100-599)."
+        _hout = f"HTTP {_hcode} {_hname}: {_hdesc}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hout],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[HTTP Status] {_hout} (copied to clipboard)", flush=True)
+        return f"{_hout} (copied to your clipboard), Master."
+
+    # Windows Battery Health & Charge Inspector ("battery health", "battery status", "battery wear", "charge status")
+    if re.search(r"\b(?:battery\s+health|battery\s+status|battery\s+info|battery\s+wear|charge\s+status)\b", _low_nl):
+        _ps_bat = (
+            "$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($b) { "
+            "$stMap = @{ 1='Discharging'; 2='AC Connected'; 3='Fully Charged'; 4='Low'; 5='Critical'; 6='Charging'; 7='Charging High'; 8='Charging Low'; 9='Charging Critical'; 11='Partially Charged' }; "
+            "$st = if ($stMap.ContainsKey([int]$b.BatteryStatus)) { $stMap[[int]$b.BatteryStatus] } else { \"Code $($b.BatteryStatus)\" }; "
+            "$rt = if ($b.EstimatedRunTime -and $b.EstimatedRunTime -lt 10000) { \"$($b.EstimatedRunTime) min est\" } else { 'AC/calc' }; "
+            "$sd = Get-CimInstance -Namespace root\\wmi -ClassName BatteryStaticData -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$fc = Get-CimInstance -Namespace root\\wmi -ClassName BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$hlth = if ($sd -and $fc -and $sd.DesignedCapacity -gt 0) { "
+            "$pct = [math]::Round(($fc.FullChargedCapacity / $sd.DesignedCapacity) * 100, 1); "
+            "\" | Health: $pct% ($($fc.FullChargedCapacity)/$($sd.DesignedCapacity) mWh)\" "
+            "} else { '' }; "
+            "Write-Output \"Charge: $($b.EstimatedChargeRemaining)% ($st, $rt)$hlth\" "
+            "}"
+        )
+        _rbat = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bat],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _bat_out = (_rbat.stdout or "").strip()
+        if _bat_out:
+            print(f"\n=== BATTERY HEALTH & STATUS ===\n  {_bat_out}", flush=True)
+            return f"Battery status: {_bat_out}, Master."
+        return "No battery detected on this system right now, Master."
 
     # Offline JWT Token Decoder & Expiry Inspector ("decode jwt", "parse jwt <token>", "jwt inspect")
     _m_jwt = re.match(r"^(?:decode\s+jwt|parse\s+jwt|jwt\s+decode|jwt\s+inspect)(?:\s+(.+))?$", command.strip(), re.I)

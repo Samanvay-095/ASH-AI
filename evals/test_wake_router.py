@@ -1580,3 +1580,19 @@ def test_jwt_decoder_and_ash_diagnostics_regexes():
     assert mj2 is not None
     assert re.search(r"\b(?:ash\s+diagnostics|system\s+snapshot|full\s+health\s+check|ash\s+health\s+check)\b", "ash diagnostics") is not None
     assert re.search(r"\b(?:ash\s+diagnostics|system\s+snapshot|full\s+health\s+check|ash\s+health\s+check)\b", "system snapshot") is not None
+
+
+def test_http_status_and_battery_health_present():
+    text = _read_wake()
+    assert "Offline HTTP Status Code Lookup" in text
+    assert "Windows Battery Health & Charge Inspector" in text
+    assert "BatteryFullChargedCapacity" in text
+
+
+def test_http_status_and_battery_health_regexes():
+    mh1 = re.match(r"^(?:http\s+(?:status|code)|status\s+code)\s+(\d{3})$", "http status 429", re.I)
+    assert mh1 is not None and mh1.group(1) == "429"
+    mh2 = re.match(r"^(?:http\s+(?:status|code)|status\s+code)\s+(\d{3})$", "status code 502", re.I)
+    assert mh2 is not None and mh2.group(1) == "502"
+    assert re.search(r"\b(?:battery\s+health|battery\s+status|battery\s+info|battery\s+wear|charge\s+status)\b", "battery health") is not None
+    assert re.search(r"\b(?:battery\s+health|battery\s+status|battery\s+info|battery\s+wear|charge\s+status)\b", "charge status") is not None
