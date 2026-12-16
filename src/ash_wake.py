@@ -2417,6 +2417,39 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Even/Odd Checker & Title Case Formatter ("is even 42", "title case hello world")
+    _m_ec187 = re.match(
+        r"^(?:is\s+(even|odd)\s+(-?\d+)|title\s+case(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ec187:
+        if _m_ec187.group(2) is not None:
+            _parity = _m_ec187.group(1).lower()
+            _num_ec = int(_m_ec187.group(2))
+            _actual_even = (_num_ec % 2 == 0)
+            _match_p = (_actual_even if _parity == "even" else not _actual_even)
+            _ec_out = f"{_num_ec} is {'even' if _actual_even else 'odd'} ({'true' if _match_p else 'false'})"
+            _ec_lbl = "Parity check"
+        else:
+            _tc_in = (_m_ec187.group(3) or "").strip()
+            if not _tc_in or _tc_in.lower() == "clipboard":
+                _rget_ec = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _tc_in = (_rget_ec.stdout or "").strip()
+                if not _tc_in:
+                    return "Your clipboard is empty right now, Master."
+            _ec_out = _tc_in.title()
+            _ec_lbl = "Title case"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ec_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ec_lbl}] {_ec_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ec_lbl}: {_ec_out[:90]} (copied to your clipboard), Master."
+
     # Offline Whitespace Trimmer & Unique Sorted Lines ("trim text  hi  ", "unique lines")
     _m_tu186 = re.match(
         r"^(?:trim\s+text|unique\s+lines)(?:\s+(.+))?$",

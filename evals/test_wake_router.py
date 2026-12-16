@@ -2938,3 +2938,18 @@ def test_trim_unique_and_disk_space_186_regexes():
     mu1 = re.match(r"^(?:trim\s+text|unique\s+lines)(?:\s+(.+))?$", "unique lines", re.I | re.DOTALL)
     assert mu1 is not None
     assert re.search(r"\b(?:disk\s+space|free\s+(?:disk\s+)?space|storage\s+info)\b", "disk space") is not None
+
+
+def test_even_title_case_and_audio_devices_187_present():
+    text = _read_wake()
+    assert "Offline Even/Odd Checker & Title Case Formatter" in text
+    assert "Windows Audio Endpoints Inspector" in text
+    assert "Win32_SoundDevice" in text
+
+
+def test_even_title_case_and_audio_devices_187_regexes():
+    me1 = re.match(r"^(?:is\s+(even|odd)\s+(-?\d+)|title\s+case(?:\s+(.+))?)$", "is even 42", re.I | re.DOTALL)
+    assert me1 is not None and me1.group(1).lower() == "even" and me1.group(2) == "42"
+    mt1 = re.match(r"^(?:is\s+(even|odd)\s+(-?\d+)|title\s+case(?:\s+(.+))?)$", "title case hello world", re.I | re.DOTALL)
+    assert mt1 is not None and mt1.group(3) == "hello world"
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|playback\s+devices|audio\s+endpoints)\b", "audio devices") is not None
