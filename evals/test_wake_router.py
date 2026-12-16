@@ -2754,3 +2754,19 @@ def test_uuid_token_and_bluetooth_174_regexes():
     assert mu2 is not None and mu2.group(1) == "32"
     assert re.search(r"\b(?:bluetooth\s+(?:devices|status|info)|bt\s+devices)\b", "bluetooth devices") is not None
     assert re.search(r"\b(?:bluetooth\s+(?:devices|status|info)|bt\s+devices)\b", "bt devices") is not None
+
+
+def test_pct_cron_and_gpu_info_175_present():
+    text = _read_wake()
+    assert "Offline Percentage / Ratio & Cron Expression Utility" in text
+    assert "Windows GPU & Display Adapter Inspector" in text
+    assert "Win32_VideoController" in text
+
+
+def test_pct_cron_and_gpu_info_175_regexes():
+    mp1 = re.match(r"^(?:percent(?:age)?\s+(-?\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)|explain\s+cron\s+(.+))$", "percent 15 of 240", re.I)
+    assert mp1 is not None and mp1.group(1) == "15" and mp1.group(2) == "240"
+    mp2 = re.match(r"^(?:percent(?:age)?\s+(-?\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)|explain\s+cron\s+(.+))$", "explain cron 0 9 * * 1-5", re.I)
+    assert mp2 is not None and mp2.group(3) == "0 9 * * 1-5"
+    assert re.search(r"\b(?:gpu\s+(?:info|status)|graphics\s+(?:card|info)|video\s+controller)\b", "gpu info") is not None
+    assert re.search(r"\b(?:gpu\s+(?:info|status)|graphics\s+(?:card|info)|video\s+controller)\b", "graphics card") is not None

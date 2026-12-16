@@ -2417,6 +2417,55 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Percentage / Ratio & Cron Expression Utility ("percent 15 of 240", "explain cron 0 9 * * 1-5")
+    _m_pc175 = re.match(
+        r"^(?:percent(?:age)?\s+(-?\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)|explain\s+cron\s+(.+))$",
+        command.strip(),
+        re.I,
+    )
+    if _m_pc175:
+        if _m_pc175.group(1) is not None:
+            _p_pct = float(_m_pc175.group(1))
+            _p_tot = float(_m_pc175.group(2))
+            _p_val = (_p_pct / 100.0) * _p_tot
+            _pc_out = f"{_p_val:.4f}".rstrip("0").rstrip(".")
+            _pc_lbl = f"{_p_pct:g}% of {_p_tot:g}"
+        else:
+            _cr_raw = (_m_pc175.group(3) or "").strip()
+            _cr_parts = _cr_raw.split()
+            if len(_cr_parts) != 5:
+                return "Master, cron expressions need 5 fields: minute hour day-of-month month day-of-week."
+            _dom_map = {"0": "Sun", "7": "Sun", "1": "Mon", "2": "Tue", "3": "Wed", "4": "Thu", "5": "Fri", "6": "Sat", "1-5": "Mon-Fri", "*": "every day"}
+            _m_f, _h_f, _dom_f, _mo_f, _dow_f = _cr_parts
+            _dow_txt = _dom_map.get(_dow_f, f"dow={_dow_f}")
+            _pc_out = f"min={_m_f}, hour={_h_f}, dom={_dom_f}, month={_mo_f}, dow={_dow_txt}"
+            _pc_lbl = f"Cron '{_cr_raw}'"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pc_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_pc_lbl}] {_pc_out} (copied to clipboard)", flush=True)
+        return f"{_pc_lbl}: {_pc_out} (copied to your clipboard), Master."
+
+    # Windows GPU & Display Adapter Inspector ("gpu info", "graphics card", "video controller")
+    if re.search(r"\b(?:gpu\s+(?:info|status)|graphics\s+(?:card|info)|video\s+controller)\b", _low_nl):
+        _ps_gpu = (
+            "Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$vram = if ($_.AdapterRAM -and $_.AdapterRAM -gt 0) { \"$([math]::Round($_.AdapterRAM / 1GB, 1)) GB\" } else { 'n/a' }; "
+            "\"$($_.Name.Trim()) | VRAM: $vram | Driver: $($_.DriverVersion)\" "
+            "}"
+        )
+        _rgpu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_gpu],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _gpulist175 = [ln.strip() for ln in (_rgpu.stdout or "").splitlines() if ln.strip()]
+        if _gpulist175:
+            print(f"\n=== WINDOWS GPU INFO ({len(_gpulist175)}) ===\n  - " + "\n  - ".join(_gpulist175), flush=True)
+            return f"GPU info: {'; '.join(_gpulist175[:2])}, Master."
+        return "Master, I couldn't read Windows GPU details right now."
+
     # Offline UUID v4 & Random Token Generator ("generate uuid", "new uuid", "random token 32", "hex token 16")
     _m_uu158 = re.match(
         r"^(?:(?:generate|new|gen)\s+uuid|uuid4?|(?:random|hex|gen)\s+token(?:\s+(\d{1,3}))?)$",
