@@ -3778,3 +3778,18 @@ def test_minentropy_alnum_count_and_disabled_firewall_profile_summary_243_regexe
     sa1 = re.match(r"^(?:min\s*-?entropy\s+(.+)|sort\s+(?:by\s+)?alnum\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by alnum count", re.I | re.DOTALL)
     assert sa1 is not None
     assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "disabled firewall profile summary") is not None
+
+
+def test_tsallis_nonws_count_and_enabled_firewall_profile_summary_244_present():
+    text = _read_wake()
+    assert "Offline Tsallis Entropy (q=2: 1 - sum(p^2)) & Non-Whitespace Line Sorter" in text
+    assert "Windows Enabled Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Enabled True" in text
+
+
+def test_tsallis_nonws_count_and_enabled_firewall_profile_summary_244_regexes():
+    mt1 = re.match(r"^(?:tsallis\s+(.+)|sort\s+(?:by\s+)?non\s*-?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "tsallis 10, 20, 30", re.I | re.DOTALL)
+    assert mt1 is not None and "10" in mt1.group(1) and "30" in mt1.group(1)
+    sn1 = re.match(r"^(?:tsallis\s+(.+)|sort\s+(?:by\s+)?non\s*-?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by nonws count", re.I | re.DOTALL)
+    assert sn1 is not None
+    assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "enabled firewall profile summary") is not None

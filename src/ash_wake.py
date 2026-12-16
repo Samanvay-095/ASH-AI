@@ -2417,6 +2417,53 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Tsallis Entropy (q=2: 1 - sum(p^2)) & Non-Whitespace Line Sorter ("tsallis 10,20,30", "sort by nonws count")
+    _m_tn244 = re.match(
+        r"^(?:tsallis\s+(.+)|sort\s+(?:by\s+)?non\s*-?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_tn244:
+        if _m_tn244.group(1) is not None:
+            _raw_tsl = re.findall(r"-?\d+(?:\.\d+)?", _m_tn244.group(1))
+            if len(_raw_tsl) < 2:
+                return "Master, please provide at least two numbers for Tsallis entropy."
+            _vals_tsl = [float(x) for x in _raw_tsl]
+            if any(x < 0 for x in _vals_tsl):
+                return "Master, Tsallis weights cannot be negative."
+            _tot_tsl = sum(_vals_tsl)
+            if _tot_tsl <= 0:
+                return "Master, Tsallis weight sum must be positive."
+            _probs_tsl = [x / _tot_tsl for x in _vals_tsl if x > 0]
+            _tsl_v = 1.0 - sum(p * p for p in _probs_tsl)
+            _tn244_out = f"{_tsl_v:.6f}".rstrip("0").rstrip(".")
+            _tn244_lbl = f"Tsallis2 ({len(_vals_tsl)})"
+        else:
+            _nw_dir244 = (_m_tn244.group(2) or "asc").lower()
+            _nw_in244 = (_m_tn244.group(3) or "").strip()
+            if not _nw_in244 or _nw_in244.lower() == "clipboard":
+                _rget_tn244 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _nw_in244 = (_rget_tn244.stdout or "").strip()
+                if not _nw_in244:
+                    return "Your clipboard is empty right now, Master."
+            _nw_items244 = [ln.strip() for ln in _nw_in244.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _nw_sorted244 = sorted(
+                _nw_items244,
+                key=lambda s: (sum(not ch.isspace() for ch in s), s.lower()),
+                reverse=(_nw_dir244 == "desc"),
+            )
+            _tn244_out = "\n".join(_nw_sorted244)
+            _tn244_lbl = f"Nonws-count sorted ({len(_nw_sorted244)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tn244_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_tn244_lbl}] {_tn244_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_tn244_lbl}: {_tn244_out[:90]} (copied to your clipboard), Master."
+
     # Offline Min-Entropy (-log2 max(p)) & Alnum-Count Line Sorter ("minentropy 10,20,30", "sort by alnum count")
     _m_ma243 = re.match(
         r"^(?:min\s*-?entropy\s+(.+)|sort\s+(?:by\s+)?alnum\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
