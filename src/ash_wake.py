@@ -1523,6 +1523,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Time & Tools   : 'format seconds 93784' | 'to seconds 1d 4h 30m' | 'dev tools'\n"
             "  Chars & PATH   : 'char codes <text>' | 'find invisibles' | 'check path' | 'audit path'\n"
             "  WCAG & Disks   : 'contrast #fff #111' | 'wcag #1e293b #f8fafc' | 'disk health' | 'ssd health'\n"
+            "  Case & EnvVars : 'to snake <text>' | 'to camel <text>' | 'env var PATH' | 'list env vars'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1682,6 +1683,107 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Identifier Case Converter ("to snake <text>", "to camel <text>", "to pascal <text>", "to kebab <text>", "to screaming <text>")
+    _m_case = re.match(
+        r"^(?:convert\s+)?to\s+(snake|camel|pascal|kebab|screaming)(?:\s+case(?=\s|$))?(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_case:
+        _c_style = _m_case.group(1).lower()
+        _c_src = (_m_case.group(2) or "").strip()
+        if not _c_src or _c_src.lower() == "clipboard":
+            _rget_cc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _c_src = (_rget_cc.stdout or "").rstrip("\r\n")
+            if not _c_src.strip():
+                return "Your clipboard is empty right now, Master."
+
+        def _conv_ident(line: str, style: str) -> str:
+            _s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", line)
+            _s = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", _s)
+            _words = [w for w in re.split(r"[^A-Za-z0-9]+", _s) if w]
+            if not _words:
+                return line
+            if style == "snake":
+                return "_".join(w.lower() for w in _words)
+            if style == "screaming":
+                return "_".join(w.upper() for w in _words)
+            if style == "kebab":
+                return "-".join(w.lower() for w in _words)
+            if style == "pascal":
+                return "".join(w[:1].upper() + w[1:].lower() for w in _words)
+            return _words[0].lower() + "".join(w[:1].upper() + w[1:].lower() for w in _words[1:])
+
+        _src_lines = _c_src.splitlines()
+        _out_lines = [_conv_ident(ln, _c_style) if ln.strip() else "" for ln in _src_lines]
+        _c_out = "\n".join(_out_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _preview = _c_out.splitlines()[0][:120] if _c_out else ""
+        print(f"\n[Case -> {_c_style}] {_preview} ({len(_out_lines)} line(s), copied to clipboard)", flush=True)
+        if len(_out_lines) == 1:
+            return f"Converted to {_c_style} case: '{_c_out}' (copied to your clipboard), Master."
+        return f"Converted {len(_out_lines)} line(s) to {_c_style} case and copied to your clipboard, Master."
+
+    # Windows Environment Variables Inspector ("env var <name>", "get env <name>", "list env vars", "windows env vars")
+    _m_evar = re.match(r"^(?:env\s+var|get\s+env|check\s+env)\s+([A-Za-z_][A-Za-z0-9_.-]{0,63})$", command.strip(), re.I)
+    _is_elist = bool(re.search(r"\b(?:list\s+env\s+vars|windows\s+env\s+vars|env\s+vars|environment\s+variables)\b", _low_nl))
+    if _m_evar or _is_elist:
+        if _m_evar:
+            _ev_name = _m_evar.group(1).strip()
+            _is_sec = bool(re.search(r"(?:KEY|TOKEN|SECRET|PASS|PWD|AUTH|CRED|PRIVATE)", _ev_name, re.I))
+            _ps_ev = (
+                f"$n = '{_ev_name}'; "
+                "foreach ($sc in @('Process','User','Machine')) { "
+                "$v = [Environment]::GetEnvironmentVariable($n, $sc); "
+                "if ($null -ne $v -and $v -ne '') { Write-Output \"$($sc)=$v\" } "
+                "}"
+            )
+            _rev = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", _ps_ev],
+                capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+            )
+            _ev_rows = []
+            for _ln in (_rev.stdout or "").splitlines():
+                if "=" not in _ln:
+                    continue
+                _sc, _val = _ln.split("=", 1)
+                _disp = f"[REDACTED len={len(_val)}]" if _is_sec else (_val[:120] + ("..." if len(_val) > 120 else ""))
+                _ev_rows.append(f"[{_sc.strip()}] {_ev_name} = {_disp}")
+            if _ev_rows:
+                print(f"\n=== ENV VAR '{_ev_name}' ===\n  - " + "\n  - ".join(_ev_rows), flush=True)
+                return f"Environment variable {_ev_name}: {'; '.join(_ev_rows[:2])}, Master."
+            return f"Environment variable '{_ev_name}' is not set right now, Master."
+        _ps_elist = (
+            "$u = [Environment]::GetEnvironmentVariables('User'); "
+            "$m = [Environment]::GetEnvironmentVariables('Machine'); "
+            "Write-Output \"Summary: $($u.Count) User / $($m.Count) Machine variables\"; "
+            "$u.GetEnumerator() | Sort-Object Key | Select-Object -First 15 | "
+            "ForEach-Object { "
+            "$k = $_.Key; $val = [string]$_.Value; "
+            "if ($k -match 'KEY|TOKEN|SECRET|PASS|PWD|AUTH|CRED|PRIVATE') { $disp = \"[REDACTED len=$($val.Length)]\" } "
+            "elseif ($val.Length -gt 70) { $disp = $val.Substring(0, 67) + '...' } "
+            "else { $disp = $val }; "
+            "Write-Output \"$($k) = $disp\" "
+            "}"
+        )
+        _rel = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_elist],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _elines = [ln.strip() for ln in (_rel.stdout or "").splitlines() if ln.strip()]
+        if _elines:
+            _ehdr = _elines[0]
+            _ebody = _elines[1:]
+            print(f"\n=== WINDOWS ENVIRONMENT VARIABLES ===\n  {_ehdr}\n  - " + "\n  - ".join(_ebody), flush=True)
+            return f"Windows environment variables: {_ehdr}, Master. Sample User variables printed in terminal."
+        return "Master, I couldn't read Windows environment variables right now."
 
     # Offline Color Contrast & WCAG Checker ("contrast #fff #111", "wcag #1e293b #f8fafc", "color contrast <hex1> <hex2>")
     _m_wcag = re.match(

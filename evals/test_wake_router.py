@@ -1684,3 +1684,28 @@ def test_wcag_contrast_and_disk_health_regexes():
     assert mw2 is not None and mw2.group(1) == "#1e293b" and mw2.group(2) == "#f8fafc"
     assert re.search(r"\b(?:disk\s+health|drive\s+health|ssd\s+health|storage\s+volumes|physical\s+disks)\b", "disk health") is not None
     assert re.search(r"\b(?:disk\s+health|drive\s+health|ssd\s+health|storage\s+volumes|physical\s+disks)\b", "ssd health") is not None
+
+
+def test_case_converter_and_env_vars_present():
+    text = _read_wake()
+    assert "Clipboard Identifier Case Converter" in text
+    assert "Windows Environment Variables Inspector" in text
+    assert "GetEnvironmentVariables('User')" in text
+
+
+def test_case_converter_and_env_vars_regexes():
+    mc1 = re.match(
+        r"^(?:convert\s+)?to\s+(snake|camel|pascal|kebab|screaming)(?:\s+case(?=\s|$))?(?:\s+(.+))?$",
+        "to snake getHTTPResponseCode",
+        re.I,
+    )
+    assert mc1 is not None and mc1.group(1).lower() == "snake" and mc1.group(2) == "getHTTPResponseCode"
+    mc2 = re.match(
+        r"^(?:convert\s+)?to\s+(snake|camel|pascal|kebab|screaming)(?:\s+case(?=\s|$))?(?:\s+(.+))?$",
+        "to camel case",
+        re.I,
+    )
+    assert mc2 is not None and mc2.group(1).lower() == "camel" and mc2.group(2) is None
+    me1 = re.match(r"^(?:env\s+var|get\s+env|check\s+env)\s+([A-Za-z_][A-Za-z0-9_.-]{0,63})$", "env var USERNAME", re.I)
+    assert me1 is not None and me1.group(1) == "USERNAME"
+    assert re.search(r"\b(?:list\s+env\s+vars|windows\s+env\s+vars|env\s+vars|environment\s+variables)\b", "list env vars") is not None
