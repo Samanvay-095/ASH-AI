@@ -2417,6 +2417,76 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Winsorized Mean & Line Slicer ("wmean 10 1,2,3,4,100", "slice lines 2 4")
+    _m_ws213 = re.match(
+        r"^(?:w(?:insor(?:ized)?)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|slice\s+lines\s+(-?\d+)\s+(-?\d+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ws213:
+        if _m_ws213.group(1) is not None:
+            import math as _m213
+            _win_pct = float(_m_ws213.group(1))
+            if not (0 <= _win_pct < 50):
+                return "Master, winsorized mean percentage must be between 0 and less than 50."
+            _raw_wm = re.findall(r"-?\d+(?:\.\d+)?", _m_ws213.group(2))
+            if not _raw_wm:
+                return "Master, no numbers were found for winsorized mean."
+            _vals_wm = sorted(float(x) for x in _raw_wm)
+            _k_wm = min(len(_vals_wm) // 2, int(_m213.floor(len(_vals_wm) * (_win_pct / 100.0))))
+            if _k_wm > 0:
+                _lo_cap = _vals_wm[_k_wm]
+                _hi_cap = _vals_wm[len(_vals_wm) - 1 - _k_wm]
+                _wins_wm = [
+                    _lo_cap if i < _k_wm else (_hi_cap if i >= len(_vals_wm) - _k_wm else v)
+                    for i, v in enumerate(_vals_wm)
+                ]
+            else:
+                _wins_wm = _vals_wm
+            _wm_v = sum(_wins_wm) / len(_wins_wm)
+            _ws213_out = f"{_wm_v:.6f}".rstrip("0").rstrip(".")
+            _ws213_lbl = f"WMean({_win_pct:g}%, n={len(_wins_wm)})"
+        else:
+            _sl_start = int(_m_ws213.group(3))
+            _sl_end = int(_m_ws213.group(4))
+            _sl_src = (_m_ws213.group(5) or "").strip()
+            if not _sl_src or _sl_src.lower() == "clipboard":
+                _rget_ws = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sl_src = (_rget_ws.stdout or "").strip()
+                if not _sl_src:
+                    return "Your clipboard is empty right now, Master."
+            _sl_all = [ln.strip() for ln in _sl_src.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _sl_sliced = _sl_all[_sl_start:_sl_end]
+            _ws213_out = "\n".join(_sl_sliced)
+            _ws213_lbl = f"Sliced lines ({len(_sl_sliced)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ws213_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ws213_lbl}] {_ws213_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ws213_lbl}: {_ws213_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Network IP Summary Inspector ("ip summary", "ip addresses summary")
+    if re.search(r"\b(?:ip\s+summary|ip\s+addresses?\s+summary)\b", _low_nl):
+        _ps_is = (
+            "Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.IPAddress -ne '127.0.0.1' } | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.InterfaceAlias)=$($_.IPAddress)\" }"
+        )
+        _ris213 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_is],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _is_items = [ln.strip() for ln in (_ris213.stdout or "").splitlines() if ln.strip()]
+        if _is_items:
+            _is213_out = ", ".join(_is_items)
+            print(f"\n=== IP SUMMARY ===\n  - " + "\n  - ".join(_is_items), flush=True)
+            return f"IP summary: {_is213_out}, Master."
+        return "Master, I couldn't retrieve IP summary right now."
+
     # Offline Trimmed Mean & Regex Line Replacer ("tmean 10 1,2,3,4,100", "regex lines foo bar")
     _m_tr212 = re.match(
         r"^(?:t(?:rimmed)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|regex\s+lines\s+(\S+)\s+(\S+)(?:\s+(.+))?)$",

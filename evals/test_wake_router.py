@@ -3313,3 +3313,18 @@ def test_tmean_regex_lines_and_adapters_summary_212_regexes():
     mr1 = re.match(r"^(?:t(?:rimmed)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|regex\s+lines\s+(\S+)\s+(\S+)(?:\s+(.+))?)$", "regex lines foo bar", re.I | re.DOTALL)
     assert mr1 is not None and mr1.group(3) == "foo" and mr1.group(4) == "bar"
     assert re.search(r"\b(?:adapters?\s+summary|network\s+adapters?\s+status)\b", "adapters summary") is not None
+
+
+def test_wmean_slice_lines_and_ip_summary_213_present():
+    text = _read_wake()
+    assert "Offline Winsorized Mean & Line Slicer" in text
+    assert "Windows Network IP Summary Inspector" in text
+    assert "Get-NetIPAddress -AddressFamily IPv4" in text
+
+
+def test_wmean_slice_lines_and_ip_summary_213_regexes():
+    mw1 = re.match(r"^(?:w(?:insor(?:ized)?)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|slice\s+lines\s+(-?\d+)\s+(-?\d+)(?:\s+(.+))?)$", "wmean 10 1, 2, 3, 4, 100", re.I | re.DOTALL)
+    assert mw1 is not None and mw1.group(1) == "10" and "100" in mw1.group(2)
+    ms1 = re.match(r"^(?:w(?:insor(?:ized)?)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|slice\s+lines\s+(-?\d+)\s+(-?\d+)(?:\s+(.+))?)$", "slice lines 2 4", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(3) == "2" and ms1.group(4) == "4"
+    assert re.search(r"\b(?:ip\s+summary|ip\s+addresses?\s+summary)\b", "ip summary") is not None
