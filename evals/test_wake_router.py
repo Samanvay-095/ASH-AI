@@ -3148,3 +3148,18 @@ def test_mad_dedup_lines_and_closewait_tcp_200_regexes():
     md1 = re.match(r"^(?:mad\s+(.+)|dedup\s+lines(?:\s+(.+))?)$", "dedup lines", re.I | re.DOTALL)
     assert md1 is not None
     assert re.search(r"\b(?:close\s*wait\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+close\s*wait\s+count)\b", "closewait tcp count") is not None
+
+
+def test_variance_shuffle_lines_and_finwait1_tcp_201_present():
+    text = _read_wake()
+    assert "Offline Variance Calculator & Line Shuffler" in text
+    assert "Windows FinWait1 TCP Connections Count Inspector" in text
+    assert "-State FinWait1" in text
+
+
+def test_variance_shuffle_lines_and_finwait1_tcp_201_regexes():
+    mv1 = re.match(r"^(?:var(?:iance)?\s+(.+)|shuffle\s+lines(?:\s+(.+))?)$", "variance 2, 4, 6, 8", re.I | re.DOTALL)
+    assert mv1 is not None and "2" in mv1.group(1) and "8" in mv1.group(1)
+    ms1 = re.match(r"^(?:var(?:iance)?\s+(.+)|shuffle\s+lines(?:\s+(.+))?)$", "shuffle lines", re.I | re.DOTALL)
+    assert ms1 is not None
+    assert re.search(r"\b(?:fin\s*wait\s*1\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+fin\s*wait\s*1\s+count)\b", "finwait1 tcp count") is not None

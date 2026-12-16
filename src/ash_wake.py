@@ -2417,6 +2417,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Variance Calculator & Line Shuffler ("variance 2,4,6,8", "shuffle lines")
+    _m_vs201 = re.match(
+        r"^(?:var(?:iance)?\s+(.+)|shuffle\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_vs201:
+        if _m_vs201.group(1) is not None:
+            import statistics as _st201
+            _raw_vr = re.findall(r"-?\d+(?:\.\d+)?", _m_vs201.group(1))
+            if len(_raw_vr) < 2:
+                return "Master, please provide at least two numbers for variance."
+            _vals_vr = [float(x) for x in _raw_vr]
+            _var_v = _st201.pvariance(_vals_vr)
+            _vs201_out = f"{_var_v:.6f}".rstrip("0").rstrip(".")
+            _vs201_lbl = f"Variance ({len(_vals_vr)})"
+        else:
+            import random as _rd201
+            _sh_in = (_m_vs201.group(2) or "").strip()
+            if not _sh_in or _sh_in.lower() == "clipboard":
+                _rget_vs = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sh_in = (_rget_vs.stdout or "").strip()
+                if not _sh_in:
+                    return "Your clipboard is empty right now, Master."
+            _sh_items = [ln.strip() for ln in _sh_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _rd201.shuffle(_sh_items)
+            _vs201_out = "\n".join(_sh_items)
+            _vs201_lbl = f"Shuffled lines ({len(_sh_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _vs201_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_vs201_lbl}] {_vs201_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_vs201_lbl}: {_vs201_out[:90]} (copied to your clipboard), Master."
+
+    # Windows FinWait1 TCP Connections Count Inspector ("finwait1 tcp count", "fin wait 1 count")
+    if re.search(r"\b(?:fin\s*wait\s*1\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+fin\s*wait\s*1\s+count)\b", _low_nl):
+        _ps_fw1 = "(Get-NetTCPConnection -State FinWait1 -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rfw1_201 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fw1],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _fw1_201_out = (_rfw1_201.stdout or "").strip()
+        if _fw1_201_out:
+            print(f"\n=== FINWAIT1 TCP ===\n  - {_fw1_201_out} FinWait1 TCP connections", flush=True)
+            return f"FinWait1 TCP: {_fw1_201_out}, Master."
+        return "Master, I couldn't count FinWait1 TCP connections right now."
+
     # Offline MAD Calculator & Line Deduplicator ("mad 2,4,6,8", "dedup lines")
     _m_md200 = re.match(
         r"^(?:mad\s+(.+)|dedup\s+lines(?:\s+(.+))?)$",
