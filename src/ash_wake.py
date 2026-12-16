@@ -1522,6 +1522,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Size & Startup : 'convert bytes 1048576' | 'data size 2.5 gb' | 'startup apps'\n"
             "  Time & Tools   : 'format seconds 93784' | 'to seconds 1d 4h 30m' | 'dev tools'\n"
             "  Chars & PATH   : 'char codes <text>' | 'find invisibles' | 'check path' | 'audit path'\n"
+            "  WCAG & Disks   : 'contrast #fff #111' | 'wcag #1e293b #f8fafc' | 'disk health' | 'ssd health'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1681,6 +1682,60 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Color Contrast & WCAG Checker ("contrast #fff #111", "wcag #1e293b #f8fafc", "color contrast <hex1> <hex2>")
+    _m_wcag = re.match(
+        r"^(?:color\s+contrast|contrast(?:\s+ratio)?|wcag(?:\s+contrast)?)\s+(#?[0-9a-f]{3}|#?[0-9a-f]{6})\s+(?:on|vs|and)?\s*(#?[0-9a-f]{3}|#?[0-9a-f]{6})$",
+        command.strip(),
+        re.I,
+    )
+    if _m_wcag:
+        def _hex_to_lum(hx: str) -> tuple[str, float]:
+            _h = hx.lstrip("#").upper()
+            if len(_h) == 3:
+                _h = "".join(c * 2 for c in _h)
+            _rgb = [int(_h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+            _lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in _rgb]
+            return f"#{_h}", 0.2126 * _lin[0] + 0.7152 * _lin[1] + 0.0722 * _lin[2]
+
+        _c1, _l1 = _hex_to_lum(_m_wcag.group(1))
+        _c2, _l2 = _hex_to_lum(_m_wcag.group(2))
+        _ratio = (max(_l1, _l2) + 0.05) / (min(_l1, _l2) + 0.05)
+        _aa_norm = "PASS" if _ratio >= 4.5 else "FAIL"
+        _aa_lg = "PASS" if _ratio >= 3.0 else "FAIL"
+        _aaa_norm = "PASS" if _ratio >= 7.0 else "FAIL"
+        _w_out = f"Contrast {_c1} vs {_c2}: {_ratio:.2f}:1 | AA Normal: {_aa_norm} | AA Large: {_aa_lg} | AAA: {_aaa_norm}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _w_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[WCAG Contrast] {_w_out} (copied to clipboard)", flush=True)
+        return f"{_w_out} (copied to your clipboard), Master."
+
+    # Windows Storage Volumes & Drive Health Inspector ("disk health", "drive health", "ssd health", "storage volumes")
+    if re.search(r"\b(?:disk\s+health|drive\s+health|ssd\s+health|storage\s+volumes|physical\s+disks)\b", _low_nl):
+        _ps_disk = (
+            "$disks = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object { "
+            "$sz = [math]::Round($_.Size / 1GB, 0); "
+            "\"Disk: $($_.FriendlyName) [$($_.MediaType), $($_.BusType)] - $($_.HealthStatus) ($sz GB)\" "
+            "}); "
+            "$vols = @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and $_.Size -gt 0 } | "
+            "Sort-Object DriveLetter | ForEach-Object { "
+            "$fr = [math]::Round($_.SizeRemaining / 1GB, 1); "
+            "$tt = [math]::Round($_.Size / 1GB, 1); "
+            "\"Vol $($_.DriveLetter): $fr / $tt GB free ($($_.FileSystemType), $($_.HealthStatus))\" "
+            "}); "
+            "($disks + $vols) | Select-Object -First 12"
+        )
+        _rdisk = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_disk],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist106 = [ln.strip() for ln in (_rdisk.stdout or "").splitlines() if ln.strip()]
+        if _dlist106:
+            print(f"\n=== STORAGE & DRIVE HEALTH ({len(_dlist106)}) ===\n  - " + "\n  - ".join(_dlist106), flush=True)
+            return f"Storage health: {'; '.join(_dlist106[:4])}, Master."
+        return "Master, I couldn't read physical disk or volume health right now."
 
     # Offline Unicode & Invisible-Char Inspector ("char codes <text>", "unicode info <text>", "inspect chars", "find invisibles")
     _m_chr = re.match(r"^(?:char\s+codes|unicode\s+info|inspect\s+chars|find\s+invisibles|ascii\s+codes)(?:\s+(.+))?$", command.strip(), re.I)

@@ -1660,3 +1660,27 @@ def test_unicode_inspector_and_path_audit_regexes():
     assert mc2 is not None
     assert re.search(r"\b(?:inspect\s+path|check\s+path|path\s+entries|env\s+path|audit\s+path)\b", "check path") is not None
     assert re.search(r"\b(?:inspect\s+path|check\s+path|path\s+entries|env\s+path|audit\s+path)\b", "audit path") is not None
+
+
+def test_wcag_contrast_and_disk_health_present():
+    text = _read_wake()
+    assert "Offline Color Contrast & WCAG Checker" in text
+    assert "Windows Storage Volumes & Drive Health Inspector" in text
+    assert "Get-PhysicalDisk" in text
+
+
+def test_wcag_contrast_and_disk_health_regexes():
+    mw1 = re.match(
+        r"^(?:color\s+contrast|contrast(?:\s+ratio)?|wcag(?:\s+contrast)?)\s+(#?[0-9a-f]{3}|#?[0-9a-f]{6})\s+(?:on|vs|and)?\s*(#?[0-9a-f]{3}|#?[0-9a-f]{6})$",
+        "contrast #fff #111",
+        re.I,
+    )
+    assert mw1 is not None and mw1.group(1) == "#fff" and mw1.group(2) == "#111"
+    mw2 = re.match(
+        r"^(?:color\s+contrast|contrast(?:\s+ratio)?|wcag(?:\s+contrast)?)\s+(#?[0-9a-f]{3}|#?[0-9a-f]{6})\s+(?:on|vs|and)?\s*(#?[0-9a-f]{3}|#?[0-9a-f]{6})$",
+        "wcag #1e293b vs #f8fafc",
+        re.I,
+    )
+    assert mw2 is not None and mw2.group(1) == "#1e293b" and mw2.group(2) == "#f8fafc"
+    assert re.search(r"\b(?:disk\s+health|drive\s+health|ssd\s+health|storage\s+volumes|physical\s+disks)\b", "disk health") is not None
+    assert re.search(r"\b(?:disk\s+health|drive\s+health|ssd\s+health|storage\s+volumes|physical\s+disks)\b", "ssd health") is not None
