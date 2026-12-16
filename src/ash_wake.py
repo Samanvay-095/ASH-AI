@@ -1684,6 +1684,39 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Percentage & Ratio Calculator ("percent 15 of 240", "percent change 80 to 100", "ratio 1920 1080")
+    _m_pct_of = re.match(r"^(?:percent|pct)\s+(-?\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)$", command.strip(), re.I)
+    _m_pct_ch = re.match(r"^(?:percent|pct)\s+change\s+(-?\d+(?:\.\d+)?)\s+to\s+(-?\d+(?:\.\d+)?)$", command.strip(), re.I)
+    _m_ratio = re.match(r"^ratio\s+(\d+)\s*(?:[:x/ ]+)\s*(\d+)$", command.strip(), re.I)
+    if _m_pct_of or _m_pct_ch or _m_ratio:
+        import math as _math151
+        if _m_pct_of:
+            _p1, _p2 = float(_m_pct_of.group(1)), float(_m_pct_of.group(2))
+            _val = (_p1 / 100.0) * _p2
+            _copy_s = f"{_val:.4f}".rstrip("0").rstrip(".")
+            _out_s = f"{_p1:g}% of {_p2:g} = {_copy_s}"
+        elif _m_pct_ch:
+            _a, _b = float(_m_pct_ch.group(1)), float(_m_pct_ch.group(2))
+            if _a == 0:
+                return "Master, percentage change from 0 is undefined."
+            _chg = ((_b - _a) / abs(_a)) * 100.0
+            _sign = "+" if _chg >= 0 else ""
+            _copy_s = f"{_sign}{_chg:.2f}%"
+            _out_s = f"Change {_a:g} -> {_b:g} = {_copy_s}"
+        else:
+            _r1, _r2 = int(_m_ratio.group(1)), int(_m_ratio.group(2))
+            if _r1 == 0 or _r2 == 0:
+                return "Master, ratio values must be non-zero integers."
+            _g = _math151.gcd(_r1, _r2)
+            _copy_s = f"{_r1 // _g}:{_r2 // _g}"
+            _out_s = f"Ratio {_r1}:{_r2} = {_copy_s}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _copy_s],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Math] {_out_s} (copied '{_copy_s}' to clipboard)", flush=True)
+        return f"{_out_s} (copied '{_copy_s}' to your clipboard), Master."
+
     # Offline Link & Email Extractor ("extract links", "extract emails", "find urls", "find emails")
     _m_ex150 = re.match(
         r"^(?:extract|find)\s+(links|urls|emails)(?:\s+(.+))?$",

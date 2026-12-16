@@ -2380,3 +2380,21 @@ def test_link_email_extractor_and_installed_apps_regexes():
     assert ma1 is not None and ma1.group(1) == "python"
     ma2 = re.match(r"^(?:installed\s+(?:apps|programs|software)|find\s+(?:app|program))(?:\s+([A-Za-z0-9_.\- ]+))?$", "installed software", re.I)
     assert ma2 is not None and ma2.group(1) is None
+
+
+def test_percent_ratio_and_network_adapters_present():
+    text = _read_wake()
+    assert "Offline Percentage & Ratio Calculator" in text
+    assert "Windows Active Network Adapters & IP/MAC Inspector" in text
+    assert "Get-NetAdapter" in text
+
+
+def test_percent_ratio_and_network_adapters_regexes():
+    mp1 = re.match(r"^(?:percent|pct)\s+(-?\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)$", "percent 15 of 240", re.I)
+    assert mp1 is not None and mp1.group(1) == "15" and mp1.group(2) == "240"
+    mp2 = re.match(r"^(?:percent|pct)\s+change\s+(-?\d+(?:\.\d+)?)\s+to\s+(-?\d+(?:\.\d+)?)$", "percent change 80 to 100", re.I)
+    assert mp2 is not None and mp2.group(1) == "80" and mp2.group(2) == "100"
+    mr1 = re.match(r"^ratio\s+(\d+)\s*(?:[:x/ ]+)\s*(\d+)$", "ratio 1920 1080", re.I)
+    assert mr1 is not None and mr1.group(1) == "1920" and mr1.group(2) == "1080"
+    assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|nic\s+info|active\s+adapters)\b", "network adapters") is not None
+    assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|nic\s+info|active\s+adapters)\b", "mac address") is not None
