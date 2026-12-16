@@ -3358,3 +3358,18 @@ def test_zscore_split_lines_and_arp_count_215_regexes():
     ms1 = re.match(r"^(?:z\s*-?score\s+(-?\d+(?:\.\d+)?)\s+(.+)|split\s+lines\s+(\S+)(?:\s+(.+))?)$", "split lines ,", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(3) == ","
     assert re.search(r"\b(?:arp\s+(?:entries?\s+)?count|neighbor\s+cache\s+count)\b", "arp count") is not None
+
+
+def test_cv_wrap_lines_and_route_count_216_present():
+    text = _read_wake()
+    assert "Offline Coefficient of Variation & Line Wrapper" in text
+    assert "Windows NetRoute Entry Count Inspector" in text
+    assert "Get-NetRoute" in text
+
+
+def test_cv_wrap_lines_and_route_count_216_regexes():
+    mc1 = re.match(r"^(?:cv\s+(.+)|wrap\s+lines\s+(\d+)(?:\s+(.+))?)$", "cv 10, 12, 14", re.I | re.DOTALL)
+    assert mc1 is not None and "10" in mc1.group(1) and "14" in mc1.group(1)
+    mw1 = re.match(r"^(?:cv\s+(.+)|wrap\s+lines\s+(\d+)(?:\s+(.+))?)$", "wrap lines 40", re.I | re.DOTALL)
+    assert mw1 is not None and mw1.group(2) == "40"
+    assert re.search(r"\b(?:net\s*)?routes?\s+count\b", "route count") is not None

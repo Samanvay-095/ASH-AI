@@ -2417,6 +2417,64 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Coefficient of Variation & Line Wrapper ("cv 10,12,14", "wrap lines 40")
+    _m_cw216 = re.match(
+        r"^(?:cv\s+(.+)|wrap\s+lines\s+(\d+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cw216:
+        if _m_cw216.group(1) is not None:
+            import math as _m216
+            _raw_cv = re.findall(r"-?\d+(?:\.\d+)?", _m_cw216.group(1))
+            if len(_raw_cv) < 2:
+                return "Master, please provide at least two numbers for coefficient of variation."
+            _vals_cv = [float(x) for x in _raw_cv]
+            _mean_cv = sum(_vals_cv) / len(_vals_cv)
+            if _mean_cv == 0:
+                return "Master, mean is zero so coefficient of variation is undefined."
+            _sd_cv = _m216.sqrt(sum((x - _mean_cv) ** 2 for x in _vals_cv) / len(_vals_cv))
+            _cv_v = (_sd_cv / abs(_mean_cv)) * 100.0
+            _cw216_out = f"{_cv_v:.6f}".rstrip("0").rstrip(".") + "%"
+            _cw216_lbl = f"CV ({len(_vals_cv)})"
+        else:
+            import textwrap as _tw216
+            _wl_n = max(1, min(1000, int(_m_cw216.group(2))))
+            _wl_in = (_m_cw216.group(3) or "").strip()
+            if not _wl_in or _wl_in.lower() == "clipboard":
+                _rget_cw = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wl_in = (_rget_cw.stdout or "").strip()
+                if not _wl_in:
+                    return "Your clipboard is empty right now, Master."
+            _wl_items = [ln.strip() for ln in _wl_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wl_wrapped = []
+            for _ln_w in _wl_items:
+                _wl_wrapped.extend(_tw216.wrap(_ln_w, width=_wl_n) or [_ln_w])
+            _cw216_out = "\n".join(_wl_wrapped)
+            _cw216_lbl = f"Wrapped lines ({len(_wl_wrapped)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cw216_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cw216_lbl}] {_cw216_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cw216_lbl}: {_cw216_out[:90]} (copied to your clipboard), Master."
+
+    # Windows NetRoute Entry Count Inspector ("route count", "routes count")
+    if re.search(r"\b(?:net\s*)?routes?\s+count\b", _low_nl):
+        _ps_rc = "(Get-NetRoute -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rrc216 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_rc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _rc216_out = (_rrc216.stdout or "").strip()
+        if _rc216_out:
+            print(f"\n=== NET ROUTES ===\n  - {_rc216_out} network routes", flush=True)
+            return f"Network routes: {_rc216_out}, Master."
+        return "Master, I couldn't count network routes right now."
+
     # Offline Z-Score & Line Splitter ("zscore 2 1,2,3,4", "split lines ,")
     _m_zs215 = re.match(
         r"^(?:z\s*-?score\s+(-?\d+(?:\.\d+)?)\s+(.+)|split\s+lines\s+(\S+)(?:\s+(.+))?)$",
