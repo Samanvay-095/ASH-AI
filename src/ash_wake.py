@@ -1684,6 +1684,65 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Temperature & Unit Converter ("convert 100 c to f", "convert 5 km to mi", "unit convert 70 kg to lb")
+    _m_uc135 = re.match(
+        r"^(?:unit\s+)?convert\s+(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|in)\s+([a-zA-Z]+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_uc135:
+        _uc_val = float(_m_uc135.group(1))
+        _u_from = _m_uc135.group(2).lower()
+        _u_to = _m_uc135.group(3).lower()
+        _alias = {
+            "celsius": "c", "fahrenheit": "f", "kelvin": "k",
+            "meter": "m", "meters": "m", "kilometer": "km", "kilometers": "km",
+            "mile": "mi", "miles": "mi", "foot": "ft", "feet": "ft",
+            "inch": "in", "inches": "in", "centimeter": "cm", "centimeters": "cm",
+            "kilogram": "kg", "kilograms": "kg", "gram": "g", "grams": "g",
+            "pound": "lb", "pounds": "lb", "lbs": "lb", "ounce": "oz", "ounces": "oz",
+        }
+        _uf = _alias.get(_u_from, _u_from)
+        _ut = _alias.get(_u_to, _u_to)
+        _len_m = {"m": 1.0, "km": 1000.0, "cm": 0.01, "mi": 1609.344, "ft": 0.3048, "in": 0.0254}
+        _mass_g = {"g": 1.0, "kg": 1000.0, "lb": 453.59237, "oz": 28.349523125}
+        _uc_res = None
+        if _uf in ("c", "f", "k") and _ut in ("c", "f", "k"):
+            _c_val = _uc_val if _uf == "c" else ((_uc_val - 32.0) * 5.0 / 9.0 if _uf == "f" else _uc_val - 273.15)
+            _uc_res = _c_val if _ut == "c" else (_c_val * 9.0 / 5.0 + 32.0 if _ut == "f" else _c_val + 273.15)
+        elif _uf in _len_m and _ut in _len_m:
+            _uc_res = (_uc_val * _len_m[_uf]) / _len_m[_ut]
+        elif _uf in _mass_g and _ut in _mass_g:
+            _uc_res = (_uc_val * _mass_g[_uf]) / _mass_g[_ut]
+        if _uc_res is None:
+            return f"Master, I don't support converting '{_u_from}' to '{_u_to}'."
+        _uc_fmt = f"{_uc_res:.4f}".rstrip("0").rstrip(".")
+        _uc_out = f"{_uc_val:g} {_uf} = {_uc_fmt} {_ut}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _uc_fmt],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Unit Conv] {_uc_out} (copied '{_uc_fmt}' to clipboard)", flush=True)
+        return f"{_uc_out} (copied '{_uc_fmt}' to clipboard), Master."
+
+    # Windows Bluetooth Devices & Status Inspector ("bluetooth devices", "bt devices", "paired bluetooth", "bluetooth status")
+    if re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+status|bt\s+status)\b", _low_nl):
+        _ps_bt = (
+            "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName -and $_.FriendlyName.Trim() -ne '' } | "
+            "Sort-Object Status, FriendlyName | Select-Object -First 15 | "
+            "ForEach-Object { \"$($_.FriendlyName.Trim()) [$($_.Status)]\" }"
+        )
+        _rbt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bt],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _btlist135 = [ln.strip() for ln in (_rbt.stdout or "").splitlines() if ln.strip()]
+        if _btlist135:
+            print(f"\n=== BLUETOOTH DEVICES ({len(_btlist135)}) ===\n  - " + "\n  - ".join(_btlist135), flush=True)
+            return f"Bluetooth devices ({len(_btlist135)}): {'; '.join(_btlist135[:3])}, Master."
+        return "No Bluetooth devices were reported by Windows right now, Master."
+
     # Offline Cryptographic Password & Passphrase Generator ("gen password 16", "gen passphrase 4", "random password")
     _m_pw134 = re.match(
         r"^(?:gen(?:erate)?|random|new)\s+(password|passphrase)(?:\s+(\d{1,3}))?$",

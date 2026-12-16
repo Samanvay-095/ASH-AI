@@ -2126,3 +2126,19 @@ def test_password_gen_and_wifi_info_regexes():
     assert mpw2 is not None and mpw2.group(1).lower() == "passphrase" and mpw2.group(2) == "4"
     assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|current\s+wifi|wlan\s+status|wi-fi\s+info|wi-fi\s+signal)\b", "wifi info") is not None
     assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|current\s+wifi|wlan\s+status|wi-fi\s+info|wi-fi\s+signal)\b", "wifi signal") is not None
+
+
+def test_unit_converter_and_bluetooth_devices_present():
+    text = _read_wake()
+    assert "Offline Temperature & Unit Converter" in text
+    assert "Windows Bluetooth Devices & Status Inspector" in text
+    assert "Get-PnpDevice -Class Bluetooth" in text
+
+
+def test_unit_converter_and_bluetooth_devices_regexes():
+    mu1 = re.match(r"^(?:unit\s+)?convert\s+(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|in)\s+([a-zA-Z]+)$", "convert 100 c to f", re.I)
+    assert mu1 is not None and mu1.group(1) == "100" and mu1.group(2) == "c" and mu1.group(3) == "f"
+    mu2 = re.match(r"^(?:unit\s+)?convert\s+(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|in)\s+([a-zA-Z]+)$", "unit convert 5 km to mi", re.I)
+    assert mu2 is not None and mu2.group(1) == "5" and mu2.group(2) == "km" and mu2.group(3) == "mi"
+    assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+status|bt\s+status)\b", "bluetooth devices") is not None
+    assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+status|bt\s+status)\b", "bt status") is not None
