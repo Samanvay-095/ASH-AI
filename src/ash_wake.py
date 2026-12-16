@@ -1506,6 +1506,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Base & Ports   : 'to binary 42' | 'from hex 0xFF' | 'listening ports' | 'open ports'\n"
             "  HTML & Sched   : 'html escape <text>' | 'html unescape <text>' | 'scheduled tasks'\n"
             "  CIDR & RAM     : 'cidr 192.168.1.0/24' | 'subnet 10.0.0.1/16' | 'ram specs' | 'dimm info'\n"
+            "  CSV & CPU      : 'csv to json' | 'convert csv' | 'cpu specs' | 'processor info'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1665,6 +1666,53 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard CSV-to-JSON Converter ("csv to json", "convert csv", "csv clipboard")
+    if re.search(r"\b(?:csv\s+to\s+json|convert\s+csv|csv\s+clipboard)\b", _low_nl):
+        import csv as _csv90
+        import io as _io90
+        import json as _json90
+        _rcsv = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _c_raw = (_rcsv.stdout or "").strip()
+        if not _c_raw:
+            return "Your clipboard is empty right now, Master."
+        _c_lines = [ln for ln in _c_raw.splitlines() if ln.strip()]
+        if len(_c_lines) < 2 or "," not in _c_lines[0]:
+            return "Master, clipboard content needs a comma-separated header row and at least one data row."
+        try:
+            _c_rows = list(_csv90.DictReader(_io90.StringIO("\n".join(_c_lines))))
+            _c_json = _json90.dumps(_c_rows, indent=2, ensure_ascii=False)
+        except Exception as _ce90:
+            return f"Master, I couldn't parse that CSV ({type(_ce90).__name__})."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c_json],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[CSV -> JSON] Converted {len(_c_rows)} row(s) (copied to clipboard)", flush=True)
+        return f"Converted {len(_c_rows)} CSV row(s) to JSON and copied to your clipboard, Master."
+
+    # Windows CPU & Core Topology Inspector ("cpu specs", "processor info", "cpu info", "cpu model")
+    if re.search(r"\b(?:cpu\s+specs|processor\s+info|cpu\s+info|cpu\s+model)\b", _low_nl):
+        _ps_cpu = (
+            "Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$name = ($_.Name -replace '\\s+', ' ').Trim(); "
+            "$ld = if ($null -ne $_.LoadPercentage) { \"$($_.LoadPercentage)%\" } else { 'n/a' }; "
+            "\"$name | $($_.NumberOfCores)C/$($_.NumberOfLogicalProcessors)T | Max $($_.MaxClockSpeed) MHz | Load: $ld\" "
+            "}"
+        )
+        _rcpu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_cpu],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _cpulist = [ln.strip() for ln in (_rcpu.stdout or "").splitlines() if ln.strip()]
+        if _cpulist:
+            print(f"\n=== CPU & CORE TOPOLOGY ({len(_cpulist)}) ===\n  - " + "\n  - ".join(_cpulist), flush=True)
+            return f"CPU info: {'; '.join(_cpulist)}, Master."
+        return "Master, I couldn't read processor details right now."
 
     # IPv4 CIDR Subnet Calculator ("cidr <ip/prefix>", "subnet <ip/prefix>")
     _m_cidr = re.match(r"^(?:cidr|subnet)(?:\s+info)?\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$", command.strip(), re.I)

@@ -1415,3 +1415,17 @@ def test_cidr_calculator_and_ram_dimm_regexes():
     assert mc2 is not None and mc2.group(1) == "10.0.0.1/16"
     assert re.search(r"\b(?:ram\s+specs|ram\s+slots|dimm\s+info|memory\s+sticks|memory\s+slots)\b", "ram specs") is not None
     assert re.search(r"\b(?:ram\s+specs|ram\s+slots|dimm\s+info|memory\s+sticks|memory\s+slots)\b", "dimm info") is not None
+
+
+def test_csv_to_json_and_cpu_specs_present():
+    text = _read_wake()
+    assert "Clipboard CSV-to-JSON Converter" in text
+    assert "Windows CPU & Core Topology Inspector" in text
+    assert "Win32_Processor" in text
+
+
+def test_csv_to_json_and_cpu_specs_regexes():
+    assert re.search(r"\b(?:csv\s+to\s+json|convert\s+csv|csv\s+clipboard)\b", "csv to json") is not None
+    assert re.search(r"\b(?:csv\s+to\s+json|convert\s+csv|csv\s+clipboard)\b", "convert csv") is not None
+    assert re.search(r"\b(?:cpu\s+specs|processor\s+info|cpu\s+info|cpu\s+model)\b", "cpu specs") is not None
+    assert re.search(r"\b(?:cpu\s+specs|processor\s+info|cpu\s+info|cpu\s+model)\b", "processor info") is not None
