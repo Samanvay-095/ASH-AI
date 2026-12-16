@@ -1684,6 +1684,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Base32 Encoder & Decoder ("b32 encode <text>", "b32 decode <text>")
+    _m_b32_166 = re.match(
+        r"^b32\s+(encode|decode)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_b32_166:
+        import base64 as _b64_166
+        _b32_act = _m_b32_166.group(1).lower()
+        _b32_in = (_m_b32_166.group(2) or "").strip()
+        if not _b32_in or _b32_in.lower() == "clipboard":
+            _rget_b32 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _b32_in = (_rget_b32.stdout or "").rstrip("\r\n")
+            if not _b32_in:
+                return "Your clipboard is empty right now, Master."
+        try:
+            if _b32_act == "encode":
+                _b32_out = _b64_166.b32encode(_b32_in.encode("utf-8")).decode("ascii")
+                _b32_lbl = "Base32 encoded"
+            else:
+                _clean_b32 = re.sub(r"\s+", "", _b32_in).upper()
+                _pad_b32 = "=" * (-len(_clean_b32) % 8)
+                _b32_out = _b64_166.b32decode(_clean_b32 + _pad_b32).decode("utf-8")
+                _b32_lbl = "Base32 decoded"
+        except Exception as _b32e166:
+            return f"Master, I couldn't convert that Base32 input ({_b32e166})."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _b32_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_b32_lbl}] {_b32_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_b32_lbl}: {_b32_out[:90]} (copied to your clipboard), Master."
+
+    # Windows DNS Client Servers & Cache Inspector ("dns info", "dns servers", "dns client")
+    if re.search(r"\b(?:dns\s+(?:info|servers|client|config)|name\s+servers)\b", _low_nl):
+        _ps_dns = (
+            "Get-DnsClientServerAddress -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.ServerAddresses -and $_.ServerAddresses.Count -gt 0 } | "
+            "Select-Object -First 10 | ForEach-Object { "
+            "\"$($_.InterfaceAlias) [$($_.AddressFamily)]: $($_.ServerAddresses -join ', ')\" "
+            "}"
+        )
+        _rdns = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dns],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dnslist166 = [ln.strip() for ln in (_rdns.stdout or "").splitlines() if ln.strip()]
+        if _dnslist166:
+            print(f"\n=== WINDOWS DNS SERVERS ({len(_dnslist166)}) ===\n  - " + "\n  - ".join(_dnslist166), flush=True)
+            return f"DNS servers ({len(_dnslist166)}): {'; '.join(_dnslist166[:3])}, Master."
+        return "Master, I couldn't read Windows DNS client servers right now."
+
     # Offline Case Converter & Slugifier ("to snake <text>", "to camel <text>", "to kebab <text>", "slugify <text>")
     _m_cs165 = re.match(
         r"^(?:to\s+(snake|camel|kebab)|slugify)(?:\s+(.+))?$",

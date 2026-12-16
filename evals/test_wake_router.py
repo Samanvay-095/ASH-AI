@@ -2609,3 +2609,19 @@ def test_case_slugifier_and_firewall_status_regexes():
     assert mc2 is not None and mc2.group(1) is None and mc2.group(2) == "My Post Title!"
     assert re.search(r"\b(?:firewall\s+(?:status|profiles|info)|defender\s+firewall)\b", "firewall status") is not None
     assert re.search(r"\b(?:firewall\s+(?:status|profiles|info)|defender\s+firewall)\b", "firewall profiles") is not None
+
+
+def test_b32_codec_and_dns_info_present():
+    text = _read_wake()
+    assert "Offline Base32 Encoder & Decoder" in text
+    assert "Windows DNS Client Servers & Cache Inspector" in text
+    assert "Get-DnsClientServerAddress" in text
+
+
+def test_b32_codec_and_dns_info_regexes():
+    mb1 = re.match(r"^b32\s+(encode|decode)(?:\s+(.+))?$", "b32 encode hello", re.I)
+    assert mb1 is not None and mb1.group(1).lower() == "encode" and mb1.group(2) == "hello"
+    mb2 = re.match(r"^b32\s+(encode|decode)(?:\s+(.+))?$", "b32 decode NBSWY3DP", re.I)
+    assert mb2 is not None and mb2.group(1).lower() == "decode" and mb2.group(2) == "NBSWY3DP"
+    assert re.search(r"\b(?:dns\s+(?:info|servers|client|config)|name\s+servers)\b", "dns info") is not None
+    assert re.search(r"\b(?:dns\s+(?:info|servers|client|config)|name\s+servers)\b", "dns servers") is not None
