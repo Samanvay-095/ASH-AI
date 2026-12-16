@@ -2513,3 +2513,19 @@ def test_unit_converter_and_system_errors_regexes():
     assert mu2 is not None and mu2.group(1) == "10" and mu2.group(2).lower() == "gb" and mu2.group(3).lower() == "mb"
     assert re.search(r"\b(?:system\s+errors|event\s+errors|recent\s+crashes|event\s+log\s+errors)\b", "system errors") is not None
     assert re.search(r"\b(?:system\s+errors|event\s+errors|recent\s+crashes|event\s+log\s+errors)\b", "recent crashes") is not None
+
+
+def test_url_codec_and_os_version_present():
+    text = _read_wake()
+    assert "Offline URL Encoder & Decoder" in text
+    assert "Windows OS Version & Build Inspector" in text
+    assert "Win32_OperatingSystem" in text
+
+
+def test_url_codec_and_os_version_regexes():
+    mu1 = re.match(r"^url\s+(encode|decode)(?:\s+(.+))?$", "url encode hello world&a=1", re.I)
+    assert mu1 is not None and mu1.group(1).lower() == "encode" and mu1.group(2) == "hello world&a=1"
+    mu2 = re.match(r"^url\s+(encode|decode)(?:\s+(.+))?$", "url decode hello%20world", re.I)
+    assert mu2 is not None and mu2.group(1).lower() == "decode" and mu2.group(2) == "hello%20world"
+    assert re.search(r"\b(?:os\s+info|windows\s+version|winver\s+info|os\s+build|windows\s+build)\b", "windows version") is not None
+    assert re.search(r"\b(?:os\s+info|windows\s+version|winver\s+info|os\s+build|windows\s+build)\b", "os info") is not None

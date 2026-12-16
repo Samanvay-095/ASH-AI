@@ -1684,6 +1684,27 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows OS Version & Build Inspector ("os info", "windows version", "winver info", "os build")
+    if re.search(r"\b(?:os\s+info|windows\s+version|winver\s+info|os\s+build|windows\s+build)\b", _low_nl):
+        _ps_os = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+            "$cv = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -ErrorAction SilentlyContinue; "
+            "if ($os) { "
+            "$dv = if ($cv -and $cv.DisplayVersion) { $cv.DisplayVersion } else { 'n/a' }; "
+            "$ubr = if ($cv -and $cv.UBR) { \".$($cv.UBR)\" } else { '' }; "
+            "Write-Output \"$($os.Caption.Trim()) | Version: $dv | Build: $($os.BuildNumber)$ubr | Arch: $($os.OSArchitecture)\" "
+            "}"
+        )
+        _ros = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_os],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _oslist160 = [ln.strip() for ln in (_ros.stdout or "").splitlines() if ln.strip()]
+        if _oslist160:
+            print(f"\n=== WINDOWS OS INFO ===\n  - " + "\n  - ".join(_oslist160), flush=True)
+            return f"OS info: {_oslist160[0]}, Master."
+        return "Master, I couldn't read Windows OS version details right now."
+
     # Windows System Event Errors Inspector ("system errors", "event errors", "recent crashes", "event log errors")
     if re.search(r"\b(?:system\s+errors|event\s+errors|recent\s+crashes|event\s+log\s+errors)\b", _low_nl):
         _ps_ev = (
