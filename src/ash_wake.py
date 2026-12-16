@@ -2419,7 +2419,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
 
     # Offline Number Sorter & Binary/Hex Base Converter ("sort nums 3,1,2", "to bin 42", "from bin 101010")
     _m_sb179 = re.match(
-        r"^(?:sort\s+nums?(?:\s+(asc|desc))?\s+(.+)|(to|from)\s+bin(?:\s+([01 _]+))?)$",
+        r"^(?:sort\s+nums?(?:\s+(asc|desc))?\s+(.+)|(to|from)\s+bin(?:\s+([01 _-]+))?)$",
         command.strip(),
         re.I,
     )
