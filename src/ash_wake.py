@@ -1684,6 +1684,84 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Percentage, Delta & Ratio Calculator ("percent of 20 of 160", "pct change 120 150", "ratio 16 9")
+    _m_pct_of = re.match(
+        r"^(?:percent|pct)\s+(-?\d+(?:\.\d+)?)\s+(?:of|in)\s+(-?\d+(?:\.\d+)?)$",
+        command.strip(),
+        re.I,
+    )
+    _m_pct_chg = re.match(
+        r"^(?:pct\s+change|percent\s+change|delta\s+pct)\s+(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$",
+        command.strip(),
+        re.I,
+    )
+    _m_ratio = re.match(
+        r"^ratio\s+(-?\d+)[,:\s/]+(-?\d+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_pct_of or _m_pct_chg or _m_ratio:
+        import math as _math126
+        if _m_pct_of:
+            _part_v = float(_m_pct_of.group(1))
+            _tot_v = float(_m_pct_of.group(2))
+            if _tot_v == 0:
+                return "Master, denominator cannot be zero for percentage calculation."
+            _pct_res = (_part_v / _tot_v) * 100.0
+            _m126_out = f"{_part_v:g} of {_tot_v:g} = {_pct_res:.4f}".rstrip("0").rstrip(".") + "%"
+            _m126_copy = f"{_pct_res:.4f}".rstrip("0").rstrip(".")
+        elif _m_pct_chg:
+            _old_v = float(_m_pct_chg.group(1))
+            _new_v = float(_m_pct_chg.group(2))
+            _diff_v = _new_v - _old_v
+            if _old_v == 0:
+                _m126_out = f"Delta: {_diff_v:+g} (base is 0, pct undefined)"
+                _m126_copy = f"{_diff_v:+g}"
+            else:
+                _chg_p = (_diff_v / abs(_old_v)) * 100.0
+                _m126_out = f"{_old_v:g} -> {_new_v:g}: {_diff_v:+g} ({_chg_p:+.2f}%)"
+                _m126_copy = f"{_chg_p:+.2f}%"
+        else:
+            _ra = int(_m_ratio.group(1))
+            _rb = int(_m_ratio.group(2))
+            if _ra == 0 and _rb == 0:
+                return "Master, ratio 0:0 is undefined."
+            _g126 = _math126.gcd(abs(_ra), abs(_rb)) or 1
+            _sa = _ra // _g126
+            _sb = _rb // _g126
+            _m126_out = f"Ratio {_ra}:{_rb} -> {_sa}:{_sb}"
+            _m126_copy = f"{_sa}:{_sb}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _m126_copy],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Calc] {_m126_out} (copied '{_m126_copy}' to clipboard)", flush=True)
+        return f"{_m126_out} (copied '{_m126_copy}' to clipboard), Master."
+
+    # Windows Display Monitors & Graphics Adapter Inspector ("display info", "screen resolution", "monitors info", "display settings")
+    if re.search(r"\b(?:display\s+info|screen\s+resolution|monitors\s+info|display\s+settings|monitor\s+resolution)\b", _low_nl):
+        _ps_disp = (
+            "$vc = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$res = if ($_.CurrentHorizontalResolution -and $_.CurrentVerticalResolution) { \"$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)\" } else { 'n/a' }; "
+            "$hz = if ($_.CurrentRefreshRate) { \"$($_.CurrentRefreshRate)Hz\" } else { 'n/a' }; "
+            "\"GPU: $($_.Name) | Res: $res @ $hz\" "
+            "}); "
+            "$dm = @(Get-CimInstance Win32_DesktopMonitor -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Name } | "
+            "ForEach-Object { \"Monitor: $($_.Name) (Status: $($_.Status))\" }); "
+            "($vc + $dm) | Select-Object -First 10"
+        )
+        _rdisp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_disp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist126 = [ln.strip() for ln in (_rdisp.stdout or "").splitlines() if ln.strip()]
+        if _dlist126:
+            print(f"\n=== DISPLAY & GRAPHICS INFO ===\n  - " + "\n  - ".join(_dlist126), flush=True)
+            return f"{'; '.join(_dlist126[:3])}, Master."
+        return "Master, I couldn't read display and graphics info right now."
+
     # Offline Byte & Duration Formatter/Parser ("human bytes <n>", "human seconds <n>", "parse duration <str>")
     _m_u125 = re.match(
         r"^(?:human\s+bytes|format\s+bytes|human\s+seconds|format\s+seconds|parse\s+duration|duration\s+to\s+sec)(?:\s+(.+))?$",

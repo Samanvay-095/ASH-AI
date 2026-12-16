@@ -2001,3 +2001,19 @@ def test_byte_duration_and_hotfixes_regexes():
     assert mu2 is not None and mu2.group(1) == "2h30m"
     assert re.search(r"\b(?:windows\s+updates|recent\s+hotfixes|installed\s+updates|qfe\s+list|hotfix\s+list)\b", "windows updates") is not None
     assert re.search(r"\b(?:windows\s+updates|recent\s+hotfixes|installed\s+updates|qfe\s+list|hotfix\s+list)\b", "recent hotfixes") is not None
+
+
+def test_pct_ratio_and_display_info_present():
+    text = _read_wake()
+    assert "Offline Percentage, Delta & Ratio Calculator" in text
+    assert "Windows Display Monitors & Graphics Adapter Inspector" in text
+    assert "Win32_VideoController" in text
+
+
+def test_pct_ratio_and_display_info_regexes():
+    mp1 = re.match(r"^(?:percent|pct)\s+(-?\d+(?:\.\d+)?)\s+(?:of|in)\s+(-?\d+(?:\.\d+)?)$", "pct 20 of 160", re.I)
+    assert mp1 is not None and mp1.group(1) == "20" and mp1.group(2) == "160"
+    mr1 = re.match(r"^ratio\s+(-?\d+)[,:\s/]+(-?\d+)$", "ratio 16 9", re.I)
+    assert mr1 is not None and mr1.group(1) == "16" and mr1.group(2) == "9"
+    assert re.search(r"\b(?:display\s+info|screen\s+resolution|monitors\s+info|display\s+settings|monitor\s+resolution)\b", "display info") is not None
+    assert re.search(r"\b(?:display\s+info|screen\s+resolution|monitors\s+info|display\s+settings|monitor\s+resolution)\b", "screen resolution") is not None
