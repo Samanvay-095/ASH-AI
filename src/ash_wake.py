@@ -2417,6 +2417,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline KL Divergence vs Uniform & Word-Length-Variance Line Sorter ("kld 10,20,30", "sort by word var")
+    _m_kw246 = re.match(
+        r"^(?:kld\s+(.+)|sort\s+(?:by\s+)?word\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_kw246:
+        if _m_kw246.group(1) is not None:
+            import math as _m246
+            _raw_kld = re.findall(r"-?\d+(?:\.\d+)?", _m_kw246.group(1))
+            if len(_raw_kld) < 2:
+                return "Master, please provide at least two numbers for KLD."
+            _vals_kld = [float(x) for x in _raw_kld]
+            if any(x < 0 for x in _vals_kld):
+                return "Master, KLD weights cannot be negative."
+            _tot_kld = sum(_vals_kld)
+            if _tot_kld <= 0:
+                return "Master, KLD weight sum must be positive."
+            _k_kld = len(_vals_kld)
+            _p_kld = [x / _tot_kld for x in _vals_kld]
+            _u_kld = 1.0 / _k_kld
+            _h_p246 = -sum(pi * _m246.log2(pi) for pi in _p_kld if pi > 0)
+            _kld_v = max(0.0, _m246.log2(_k_kld) - _h_p246)
+            _kw246_out = f"{_kld_v:.6f}".rstrip("0").rstrip(".")
+            _kw246_lbl = f"KLD ({_k_kld})"
+        else:
+            _wv_dir246 = (_m_kw246.group(2) or "asc").lower()
+            _wv_in246 = (_m_kw246.group(3) or "").strip()
+            if not _wv_in246 or _wv_in246.lower() == "clipboard":
+                _rget_kw246 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wv_in246 = (_rget_kw246.stdout or "").strip()
+                if not _wv_in246:
+                    return "Your clipboard is empty right now, Master."
+            def _word_var_246(_s):
+                _lens = [len(w) for w in _s.split()]
+                if not _lens:
+                    return 0.0
+                _mu = sum(_lens) / len(_lens)
+                return sum((x - _mu) ** 2 for x in _lens) / len(_lens)
+            _wv_items246 = [ln.strip() for ln in _wv_in246.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wv_sorted246 = sorted(
+                _wv_items246,
+                key=lambda s: (_word_var_246(s), s.lower()),
+                reverse=(_wv_dir246 == "desc"),
+            )
+            _kw246_out = "\n".join(_wv_sorted246)
+            _kw246_lbl = f"Word-var sorted ({len(_wv_sorted246)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _kw246_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_kw246_lbl}] {_kw246_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_kw246_lbl}: {_kw246_out[:90]} (copied to your clipboard), Master."
+
     # Offline JSD vs Uniform & Whitespace-Count Line Sorter ("jsd 10,20,30", "sort by ws count")
     _m_jw245 = re.match(
         r"^(?:jsd\s+(.+)|sort\s+(?:by\s+)?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
