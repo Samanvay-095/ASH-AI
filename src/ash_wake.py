@@ -1684,6 +1684,76 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Link & Email Extractor ("extract links", "extract emails", "find urls", "find emails")
+    _m_ex150 = re.match(
+        r"^(?:extract|find)\s+(links|urls|emails)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_ex150:
+        _ex_kind = _m_ex150.group(1).lower()
+        _ex_in = (_m_ex150.group(2) or "").strip()
+        if not _ex_in or _ex_in.lower() == "clipboard":
+            _rget_ex = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _ex_in = (_rget_ex.stdout or "").strip()
+            if not _ex_in:
+                return "Your clipboard is empty right now, Master."
+        if _ex_kind == "emails":
+            _ex_hits = re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", _ex_in)
+            _ex_lbl = "email(s)"
+        else:
+            _ex_hits = re.findall(r"https?://[^\s<>\"')\]}]+", _ex_in)
+            _ex_lbl = "link(s)"
+        _ex_uniq = list(dict.fromkeys(_ex_hits))
+        if not _ex_uniq:
+            return f"No {_ex_lbl} were found in that text, Master."
+        _ex_out = "\n".join(_ex_uniq)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ex_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== EXTRACTED {_ex_lbl.upper()} ({len(_ex_uniq)}) ===\n  - " + "\n  - ".join(_ex_uniq[:15]) + "\n(copied to clipboard)", flush=True)
+        return f"Extracted {len(_ex_uniq)} {_ex_lbl}: {', '.join(_ex_uniq[:3])} (copied to clipboard), Master."
+
+    # Windows Installed Software Inspector ("installed apps", "installed apps <query>", "find program <query>")
+    _m_app150 = re.match(
+        r"^(?:installed\s+(?:apps|programs|software)|find\s+(?:app|program))(?:\s+([A-Za-z0-9_.\- ]+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_app150:
+        _app_q = (_m_app150.group(1) or "").strip()
+        _safe_q = re.sub(r"[^A-Za-z0-9_.\- ]", "", _app_q)
+        _filter_ps = f"Where-Object {{ $_.DisplayName -like '*{_safe_q}*' }} | " if _safe_q else ""
+        _ps_apps = (
+            "$paths = @('HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+            "'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+            "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); "
+            "Get-ItemProperty $paths -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.DisplayName -and $_.DisplayName.Trim() -ne '' } | "
+            f"{_filter_ps}"
+            "Sort-Object DisplayName -Unique | Select-Object -First 15 | "
+            "ForEach-Object { "
+            "$v = if ($_.DisplayVersion) { \" ($($_.DisplayVersion))\" } else { '' }; "
+            "\"$($_.DisplayName.Trim())$v\" "
+            "}"
+        )
+        _rapps = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_apps],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _alist150 = [ln.strip() for ln in (_rapps.stdout or "").splitlines() if ln.strip()]
+        if _alist150:
+            _hdr_a = f"INSTALLED APPS MATCHING '{_safe_q}'" if _safe_q else "INSTALLED APPS"
+            print(f"\n=== {_hdr_a} ({len(_alist150)}) ===\n  - " + "\n  - ".join(_alist150), flush=True)
+            return f"Found {len(_alist150)} installed app(s): {'; '.join(_alist150[:4])}, Master."
+        if _safe_q:
+            return f"No installed programs matching '{_safe_q}' were found, Master."
+        return "Master, I couldn't read installed Windows applications right now."
+
     # Offline JWT Header & Payload Decoder ("jwt decode <token>", "decode jwt")
     _m_jwt149 = re.match(
         r"^(?:jwt\s+decode|decode\s+jwt|inspect\s+jwt)(?:\s+(.+))?$",

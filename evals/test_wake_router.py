@@ -2362,3 +2362,21 @@ def test_jwt_decoder_and_display_info_regexes():
     assert mj2 is not None and mj2.group(1) is None
     assert re.search(r"\b(?:display\s+info|monitor\s+info|screen\s+resolution|monitors\s+list|display\s+resolution)\b", "display info") is not None
     assert re.search(r"\b(?:display\s+info|monitor\s+info|screen\s+resolution|monitors\s+list|display\s+resolution)\b", "screen resolution") is not None
+
+
+def test_link_email_extractor_and_installed_apps_present():
+    text = _read_wake()
+    assert "Offline Link & Email Extractor" in text
+    assert "Windows Installed Software Inspector" in text
+    assert "CurrentVersion\\\\Uninstall" in text
+
+
+def test_link_email_extractor_and_installed_apps_regexes():
+    me1 = re.match(r"^(?:extract|find)\s+(links|urls|emails)(?:\s+(.+))?$", "extract links", re.I)
+    assert me1 is not None and me1.group(1).lower() == "links" and me1.group(2) is None
+    me2 = re.match(r"^(?:extract|find)\s+(links|urls|emails)(?:\s+(.+))?$", "extract emails contact a@b.com", re.I)
+    assert me2 is not None and me2.group(1).lower() == "emails" and me2.group(2) == "contact a@b.com"
+    ma1 = re.match(r"^(?:installed\s+(?:apps|programs|software)|find\s+(?:app|program))(?:\s+([A-Za-z0-9_.\- ]+))?$", "installed apps python", re.I)
+    assert ma1 is not None and ma1.group(1) == "python"
+    ma2 = re.match(r"^(?:installed\s+(?:apps|programs|software)|find\s+(?:app|program))(?:\s+([A-Za-z0-9_.\- ]+))?$", "installed software", re.I)
+    assert ma2 is not None and ma2.group(1) is None
