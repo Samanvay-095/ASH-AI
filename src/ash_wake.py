@@ -2417,6 +2417,73 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline R2 Dispersion & Punct-Count Line Sorter ("r2 1,2,3,4", "sort by punct count")
+    _m_rp235 = re.match(
+        r"^(?:r2\s+(.+)|sort\s+(?:by\s+)?punct(?:uation)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rp235:
+        if _m_rp235.group(1) is not None:
+            _raw_r2 = re.findall(r"-?\d+(?:\.\d+)?", _m_rp235.group(1))
+            if len(_raw_r2) < 2:
+                return "Master, please provide at least two numbers for R2."
+            _vals_r2 = [float(x) for x in _raw_r2]
+            _mean_r2 = sum(_vals_r2) / len(_vals_r2)
+            _tss_r2 = sum((x - _mean_r2) ** 2 for x in _vals_r2)
+            if _tss_r2 == 0:
+                return "Master, total sum of squares is zero."
+            _step_diffs = [_vals_r2[i] - _vals_r2[i - 1] for i in range(1, len(_vals_r2))]
+            _rss_r2 = sum(d ** 2 for d in _step_diffs)
+            _r2_v = max(0.0, min(1.0, 1.0 - (_rss_r2 / _tss_r2)))
+            _rp235_out = f"{_r2_v:.6f}".rstrip("0").rstrip(".")
+            _rp235_lbl = f"R2 ({len(_vals_r2)})"
+        else:
+            import string as _str235
+            _pc_dir235 = (_m_rp235.group(2) or "asc").lower()
+            _pc_in235 = (_m_rp235.group(3) or "").strip()
+            if not _pc_in235 or _pc_in235.lower() == "clipboard":
+                _rget_rp235 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _pc_in235 = (_rget_rp235.stdout or "").strip()
+                if not _pc_in235:
+                    return "Your clipboard is empty right now, Master."
+            _pc_set = set(_str235.punctuation)
+            _pc_items235 = [ln.strip() for ln in _pc_in235.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _pc_sorted235 = sorted(
+                _pc_items235,
+                key=lambda s: (sum(ch in _pc_set for ch in s), s.lower()),
+                reverse=(_pc_dir235 == "desc"),
+            )
+            _rp235_out = "\n".join(_pc_sorted235)
+            _rp235_lbl = f"Punct-count sorted ({len(_pc_sorted235)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rp235_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rp235_lbl}] {_rp235_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rp235_lbl}: {_rp235_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Firewall Profile Summary Inspector ("outbound firewall summary")
+    if re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_ofs = (
+            "Get-NetFirewallRule -Direction Outbound -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rofs235 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ofs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ofs_items = [ln.strip() for ln in (_rofs235.stdout or "").splitlines() if ln.strip()]
+        if _ofs_items:
+            _ofs235_out = ", ".join(_ofs_items)
+            print(f"\n=== OUTBOUND FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_ofs_items), flush=True)
+            return f"Outbound firewall summary: {_ofs235_out}, Master."
+        return "Master, I couldn't retrieve outbound firewall summary right now."
+
     # Offline RMSLE & Alpha-Count Line Sorter ("rmsle 10,12,8", "sort by alpha count")
     _m_ra234 = re.match(
         r"^(?:rmsle\s+(.+)|sort\s+(?:by\s+)?alpha(?:betic)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",

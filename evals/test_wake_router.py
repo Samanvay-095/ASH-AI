@@ -3643,3 +3643,18 @@ def test_rmsle_alpha_count_and_inbound_firewall_summary_234_regexes():
     sa1 = re.match(r"^(?:rmsle\s+(.+)|sort\s+(?:by\s+)?alpha(?:betic)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by alpha count", re.I | re.DOTALL)
     assert sa1 is not None
     assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound firewall summary") is not None
+
+
+def test_r2_punct_count_and_outbound_firewall_summary_235_present():
+    text = _read_wake()
+    assert "Offline R2 Dispersion & Punct-Count Line Sorter" in text
+    assert "Windows Outbound Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Direction Outbound" in text
+
+
+def test_r2_punct_count_and_outbound_firewall_summary_235_regexes():
+    mr1 = re.match(r"^(?:r2\s+(.+)|sort\s+(?:by\s+)?punct(?:uation)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "r2 1, 2, 3, 4", re.I | re.DOTALL)
+    assert mr1 is not None and "1" in mr1.group(1) and "4" in mr1.group(1)
+    sp1 = re.match(r"^(?:r2\s+(.+)|sort\s+(?:by\s+)?punct(?:uation)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by punct count", re.I | re.DOTALL)
+    assert sp1 is not None
+    assert re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound firewall summary") is not None
