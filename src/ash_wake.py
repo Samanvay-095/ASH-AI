@@ -2417,6 +2417,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Number Sum & Edge Trimmer ("sum nums 4,1,9", "trim edges 2 abcdef")
+    _m_se196 = re.match(
+        r"^(?:sum\s+nums?\s+(.+)|trim\s+edges\s+(\d+)\s+(.+))$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_se196:
+        if _m_se196.group(1) is not None:
+            _raw_sm = re.findall(r"-?\d+(?:\.\d+)?", _m_se196.group(1))
+            if not _raw_sm:
+                return "Master, no numbers were found to sum."
+            _vals_sm = [float(x) if "." in x else int(x) for x in _raw_sm]
+            _tot_v = sum(_vals_sm)
+            _se_out = f"{_tot_v:g}" if isinstance(_tot_v, float) else str(_tot_v)
+            _se_lbl = f"Sum ({len(_vals_sm)})"
+        else:
+            _ed_n = min(256, int(_m_se196.group(2)))
+            _txt_ed = _m_se196.group(3)
+            if _txt_ed.strip().lower() == "clipboard":
+                _rget_se = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _txt_ed = (_rget_se.stdout or "").strip()
+                if not _txt_ed:
+                    return "Your clipboard is empty right now, Master."
+            _se_out = _txt_ed[_ed_n:len(_txt_ed) - _ed_n] if len(_txt_ed) > 2 * _ed_n else ""
+            _se_lbl = f"Trim edges ({_ed_n})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _se_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_se_lbl}] {_se_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_se_lbl}: {_se_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Listening TCP Ports Count Inspector ("listen count", "listening ports count")
+    if re.search(r"\b(?:listen(?:ing)?\s+(?:ports?\s+)?count|open\s+ports\s+count)\b", _low_nl):
+        _ps_lc = (
+            "(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+            "Select-Object -ExpandProperty LocalPort -Unique | Measure-Object).Count"
+        )
+        _rlc196 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_lc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _lc196_out = (_rlc196.stdout or "").strip()
+        if _lc196_out:
+            print(f"\n=== LISTENING PORTS ===\n  - {_lc196_out} unique listening ports", flush=True)
+            return f"Listening ports: {_lc196_out}, Master."
+        return "Master, I couldn't count listening TCP ports right now."
+
     # Offline Numeric Range & Text Replacer ("range 4,1,9", "replace text foo=bar foobar")
     _m_rr195 = re.match(
         r"^(?:range\s+(.+)|replace\s+text\s+old=(\S+)\s+new=(\S+)\s+(.+))$",

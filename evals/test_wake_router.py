@@ -3073,3 +3073,18 @@ def test_range_replace_and_udp_count_195_regexes():
     rp1 = re.match(r"^(?:range\s+(.+)|replace\s+text\s+old=(\S+)\s+new=(\S+)\s+(.+))$", "replace text old=foo new=bar foobar", re.I | re.DOTALL)
     assert rp1 is not None and rp1.group(2) == "foo" and rp1.group(3) == "bar" and rp1.group(4) == "foobar"
     assert re.search(r"\b(?:udp\s+(?:count|endpoints)|active\s+udp)\b", "udp count") is not None
+
+
+def test_sum_trim_edges_and_listen_count_196_present():
+    text = _read_wake()
+    assert "Offline Number Sum & Edge Trimmer" in text
+    assert "Windows Listening TCP Ports Count Inspector" in text
+    assert "-State Listen" in text
+
+
+def test_sum_trim_edges_and_listen_count_196_regexes():
+    ms1 = re.match(r"^(?:sum\s+nums?\s+(.+)|trim\s+edges\s+(\d+)\s+(.+))$", "sum nums 4, 1, 9", re.I | re.DOTALL)
+    assert ms1 is not None and "4" in ms1.group(1) and "9" in ms1.group(1)
+    me1 = re.match(r"^(?:sum\s+nums?\s+(.+)|trim\s+edges\s+(\d+)\s+(.+))$", "trim edges 2 abcdef", re.I | re.DOTALL)
+    assert me1 is not None and me1.group(2) == "2" and me1.group(3) == "abcdef"
+    assert re.search(r"\b(?:listen(?:ing)?\s+(?:ports?\s+)?count|open\s+ports\s+count)\b", "listen count") is not None
