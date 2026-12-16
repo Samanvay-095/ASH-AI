@@ -1260,3 +1260,19 @@ def test_slugify_and_drive_space_regexes():
     assert ms2 is not None and "snake" in ms2.group(1).lower()
     assert re.search(r"\b(?:disk\s+space|drive\s+space|free\s+space|logical\s+drives|volumes)\b", "disk space") is not None
     assert re.search(r"\b(?:disk\s+space|drive\s+space|free\s+space|logical\s+drives|volumes)\b", "free space") is not None
+
+
+def test_case_converter_and_uptime_present():
+    text = _read_wake()
+    assert "Title-Case & Camel-Case Converter" in text
+    assert "Windows System Uptime & Last Boot Inspector" in text
+    assert "Win32_OperatingSystem" in text
+
+
+def test_case_converter_and_uptime_regexes():
+    mc1 = re.match(r"^(title\s+case|camel\s+case)\s+(.+)$", "title case ash wake router", re.I)
+    assert mc1 is not None and "title" in mc1.group(1).lower()
+    mc2 = re.match(r"^(title\s+case|camel\s+case)\s+(.+)$", "camel case ash wake router", re.I)
+    assert mc2 is not None and "camel" in mc2.group(1).lower()
+    assert re.search(r"\b(?:system\s+uptime|pc\s+uptime|boot\s+time|last\s+boot|uptime)\b", "system uptime") is not None
+    assert re.search(r"\b(?:system\s+uptime|pc\s+uptime|boot\s+time|last\s+boot|uptime)\b", "boot time") is not None

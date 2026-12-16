@@ -1496,6 +1496,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Rev & Display  : 'reverse text <text>' | 'reverse clipboard' | 'display info' | 'screen resolution'\n"
             "  JWT & Procs    : 'decode jwt' | 'jwt decode <tok>' | 'top processes' | 'ram hogs'\n"
             "  Slug & Drives  : 'slugify <text>' | 'snake case <text>' | 'disk space' | 'free space'\n"
+            "  Case & Uptime  : 'title case <text>' | 'camel case <text>' | 'system uptime' | 'boot time'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1655,6 +1656,55 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Title-Case & Camel-Case Converter ("title case <text>", "camel case <text>")
+    _m_case = re.match(r"^(title\s+case|camel\s+case)\s+(.+)$", command.strip(), re.I)
+    if _m_case:
+        _cmode = _m_case.group(1).lower()
+        _carg = _m_case.group(2).strip()
+        if _carg.lower() == "clipboard":
+            _rget_c = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _carg = (_rget_c.stdout or "").strip()
+            if not _carg:
+                return "Your clipboard is empty right now, Master."
+        if "camel" in _cmode:
+            _words = [w for w in re.split(r"[^A-Za-z0-9]+", _carg) if w]
+            if not _words:
+                return "Master, there were no alphanumeric words to convert."
+            _cout = _words[0].lower() + "".join(w[:1].upper() + w[1:].lower() for w in _words[1:])
+            _clabel = "Camel-case"
+        else:
+            _cout = " ".join(w[:1].upper() + w[1:].lower() for w in _carg.split())
+            _clabel = "Title-case"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cout],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_clabel}] {_cout} (copied to clipboard)", flush=True)
+        return f"{_clabel} '{_cout}' copied to your clipboard, Master."
+
+    # Windows System Uptime & Last Boot Inspector ("system uptime", "boot time", "last boot", "uptime")
+    if re.search(r"\b(?:system\s+uptime|pc\s+uptime|boot\s+time|last\s+boot|uptime)\b", _low_nl):
+        _ps_up = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+            "if ($os -and $os.LastBootUpTime) { "
+            "$boot = $os.LastBootUpTime; "
+            "$span = (Get-Date) - $boot; "
+            "Write-Output \"$($span.Days)d $($span.Hours)h $($span.Minutes)m (booted $($boot.ToString('yyyy-MM-dd HH:mm:ss')))\" "
+            "}"
+        )
+        _rup = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_up],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _up_out = (_rup.stdout or "").strip()
+        if _up_out:
+            print(f"\n[System Uptime] {_up_out}", flush=True)
+            return f"System uptime is {_up_out}, Master."
+        return "Master, I couldn't read system uptime right now."
 
     # Slugify / Kebab-Case / Snake-Case Converter ("slugify <text>", "kebab case <text>", "snake case <text>")
     _m_slug = re.match(r"^(slugify|kebab\s+case|snake\s+case)\s+(.+)$", command.strip(), re.I)
