@@ -1492,6 +1492,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  UUID & GPU     : 'new uuid' | 'generate uuid' | 'gpu info' | 'vram status'\n"
             "  Hash & Wi-Fi   : 'sha256 <text>' | 'md5 <text>' | 'wifi status' | 'wifi signal'\n"
             "  Epoch & Audio  : 'to epoch' | 'from epoch <ts>' | 'audio devices' | 'sound devices'\n"
+            "  Pass & BT      : 'new password' | 'new token' | 'bluetooth devices' | 'bluetooth status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1651,6 +1652,50 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Password & Hex Token Generator ("new password", "generate password 20", "new token")
+    _m_pwd = re.search(r"\b(?:new|generate)\s+password(?:\s+(\d{1,2}))?\b", _low_nl)
+    if _m_pwd:
+        import secrets as _sec
+        import string as _str
+        _plen = int(_m_pwd.group(1)) if _m_pwd.group(1) else 16
+        _plen = max(8, min(64, _plen))
+        _alpha = _str.ascii_letters + _str.digits + "!@#$%^&*-_=+"
+        _pval = "".join(_sec.choice(_alpha) for _ in range(_plen))
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Password] Generated {_plen}-char password (copied to clipboard)", flush=True)
+        return f"Generated a {_plen}-character password and copied it to your clipboard, Master."
+
+    if re.search(r"\b(?:new\s+token|generate\s+token|random\s+token)\b", _low_nl):
+        import secrets as _sec
+        _tval = _sec.token_hex(16)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tval],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Token] Generated 32-char hex token (copied to clipboard)", flush=True)
+        return "Generated a 32-character hex token and copied it to your clipboard, Master."
+
+    # Windows Bluetooth Devices Inspector ("bluetooth devices", "bluetooth status", "paired bluetooth")
+    if re.search(r"\b(?:bluetooth\s+devices|bluetooth\s+status|paired\s+bluetooth)\b", _low_nl):
+        _ps_bt = (
+            "Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName -and $_.FriendlyName -notlike '*Enumerator*' } | "
+            "ForEach-Object { \"$($_.FriendlyName) [$($_.Status)]\" } | "
+            "Sort-Object -Unique | Select-Object -First 15"
+        )
+        _rbt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bt],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _btlist = [ln.strip() for ln in (_rbt.stdout or "").splitlines() if ln.strip()]
+        if _btlist:
+            print(f"\n=== BLUETOOTH DEVICES ({len(_btlist)}) ===\n  - " + "\n  - ".join(_btlist), flush=True)
+            return f"Found {len(_btlist)} active Bluetooth device(s), Master. Printed them in the terminal."
+        return "No active Bluetooth devices found right now, Master."
 
     # Unix Epoch Timestamp Converter ("to epoch", "from epoch <ts>")
     if re.search(r"\b(?:to\s+epoch|current\s+epoch|unix\s+timestamp)\b", _low_nl):

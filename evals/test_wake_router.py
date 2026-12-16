@@ -1197,3 +1197,18 @@ def test_epoch_converter_and_audio_devices_regexes():
     assert me is not None and me.group(1) == "1735689600"
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+check|mic\s+check)\b", "audio devices") is not None
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+check|mic\s+check)\b", "sound devices") is not None
+
+
+def test_password_generator_and_bluetooth_inspector_present():
+    text = _read_wake()
+    assert "Password & Hex Token Generator" in text
+    assert "Windows Bluetooth Devices Inspector" in text
+    assert "=== BLUETOOTH DEVICES" in text
+
+
+def test_password_generator_and_bluetooth_inspector_regexes():
+    mp = re.search(r"\b(?:new|generate)\s+password(?:\s+(\d{1,2}))?\b", "generate password 20")
+    assert mp is not None and mp.group(1) == "20"
+    assert re.search(r"\b(?:new\s+token|generate\s+token|random\s+token)\b", "new token") is not None
+    assert re.search(r"\b(?:bluetooth\s+devices|bluetooth\s+status|paired\s+bluetooth)\b", "bluetooth devices") is not None
+    assert re.search(r"\b(?:bluetooth\s+devices|bluetooth\s+status|paired\s+bluetooth)\b", "bluetooth status") is not None
