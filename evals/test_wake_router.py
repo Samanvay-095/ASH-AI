@@ -2832,3 +2832,19 @@ def test_sort_nums_bin_and_ping_host_179_regexes():
     assert mb1 is not None and mb1.group(4) == "42"
     mp1 = re.match(r"^ping(?:\s+host)?\s+([A-Za-z0-9_.\-]+)$", "ping host 127.0.0.1", re.I)
     assert mp1 is not None and mp1.group(1) == "127.0.0.1"
+
+
+def test_hex_prime_and_bios_info_180_present():
+    text = _read_wake()
+    assert "Offline Int-Hex Codec & Primality Checker" in text
+    assert "Windows BIOS & Motherboard Inspector" in text
+    assert "Win32_BIOS" in text
+
+
+def test_hex_prime_and_bios_info_180_regexes():
+    mh1 = re.match(r"^(?:(to|from)\s+hex(?:\s+([0-9a-fA-FxX]+))?|is\s+prime\s+(-?\d+))$", "to hex 255", re.I)
+    assert mh1 is not None and mh1.group(1).lower() == "to" and mh1.group(2) == "255"
+    mp1 = re.match(r"^(?:(to|from)\s+hex(?:\s+([0-9a-fA-FxX]+))?|is\s+prime\s+(-?\d+))$", "is prime 97", re.I)
+    assert mp1 is not None and mp1.group(3) == "97"
+    assert re.search(r"\b(?:bios\s+(?:info|version|date)|motherboard\s+(?:info|product)|baseboard\s+info)\b", "bios info") is not None
+    assert re.search(r"\b(?:bios\s+(?:info|version|date)|motherboard\s+(?:info|product)|baseboard\s+info)\b", "motherboard info") is not None

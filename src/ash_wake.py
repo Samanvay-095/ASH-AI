@@ -2417,6 +2417,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Int-Hex Codec & Primality Checker ("to hex 255", "from hex ff", "is prime 97")
+    _m_hp180 = re.match(
+        r"^(?:(to|from)\s+hex(?:\s+([0-9a-fA-FxX]+))?|is\s+prime\s+(-?\d+))$",
+        command.strip(),
+        re.I,
+    )
+    if _m_hp180:
+        if _m_hp180.group(3) is not None:
+            _n_pr = int(_m_hp180.group(3))
+            if _n_pr < 2:
+                _is_p = False
+            elif _n_pr == 2:
+                _is_p = True
+            elif _n_pr % 2 == 0:
+                _is_p = False
+            else:
+                _is_p = True
+                _d = 3
+                while _d * _d <= _n_pr:
+                    if _n_pr % _d == 0:
+                        _is_p = False
+                        break
+                    _d += 2
+            _hp_out = f"{_n_pr} is {'prime' if _is_p else 'not prime'}"
+            _hp_lbl = "Prime check"
+        else:
+            _h_dir = (_m_hp180.group(1) or "to").lower()
+            _h_in = (_m_hp180.group(2) or "").strip()
+            if not _h_in or _h_in.lower() == "clipboard":
+                _rget_hp = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _h_in = (_rget_hp.stdout or "").strip()
+                if not _h_in:
+                    return "Your clipboard is empty right now, Master."
+            if _h_dir == "to":
+                try:
+                    _iv_h = int(_h_in, 0)
+                except ValueError:
+                    return f"Master, '{_h_in}' is not a valid integer for hex conversion."
+                _hp_out = format(_iv_h, "x") if _iv_h >= 0 else "-" + format(abs(_iv_h), "x")
+                _hp_lbl = f"Hex ({_iv_h})"
+            else:
+                _clean_h = _h_in.lower().removeprefix("0x").strip()
+                try:
+                    _hp_out = str(int(_clean_h, 16))
+                except ValueError:
+                    return f"Master, '{_h_in}' is not valid hexadecimal."
+                _hp_lbl = f"Decimal (0x{_clean_h})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hp_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_hp_lbl}] {_hp_out} (copied to clipboard)", flush=True)
+        return f"{_hp_lbl}: {_hp_out} (copied to your clipboard), Master."
+
     # Offline Number Sorter & Binary/Hex Base Converter ("sort nums 3,1,2", "to bin 42", "from bin 101010")
     _m_sb179 = re.match(
         r"^(?:sort\s+nums?(?:\s+(asc|desc))?\s+(.+)|(to|from)\s+bin(?:\s+([01 _-]+))?)$",
