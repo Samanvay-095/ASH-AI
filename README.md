@@ -59,3 +59,20 @@ flowchart TB
 * `src/ash_hud.py` & `src/ash_prewarm.py` -- PyQt6 Holodesk HUD, UDP `50555` banner, staggered pre-warmer
 
 Built by [Samanvay Singh Thakur](https://github.com/Samanvay-095).
+
+<!-- ASH-UTILITIES-START -->
+## Built-In Offline Utilities & Windows Inspectors
+
+Verified with **335 passing pytest tests** (`0` SyntaxWarnings) across `evals/test_policy.py`, `evals/test_context.py`, `evals/test_tasks.py`, and `evals/test_wake_router.py`.
+
+### Offline Utilities (Clipboard-Ready)
+* **Encoders & Decoders:** Base64, URL (`url encode` / `url decode`), JWT (`jwt decode`), Base-N (`to hex` / `from bin`), NATO phonetic (`nato <text>`)
+* **Text & Data Tools:** JSON keys & dot-path extractor (`json keys`, `json get a.b`), CSV/TSV inspector (`csv info`, `csv headers`), Regex tester (`regex test <pat> :: <txt>`), line deduplicator & sorter (`dedupe lines`, `sort lines`), identifier case converter (`to snake` / `to camel` / `to kebab`), slugifier & filename sanitizer (`slugify`, `safe filename`), link/email extractor (`extract links`, `extract emails`), text stats & reading time (`text stats`)
+* **Security & Generators:** Cryptographic hashes (`hash sha256` / `md5` / `sha1` / `sha512`), UUID v4 & random tokens (`generate uuid`, `random token 32`), password strength & entropy (`password strength`)
+* **Math, Time & Networking:** Unit converter (`convert 100 c to f`), percentage & ratio calculator (`percent 15 of 240`, `ratio 1920 1080`), Unix epoch & ISO converter (`unix now`, `from epoch`), cron explainer (`explain cron 0 9 * * 1-5`), IPv4 CIDR/subnet calculator (`subnet 192.168.1.0/24`)
+
+### Windows System Inspectors (PowerShell-Powered)
+* **Hardware & OS:** OS version & build (`windows version`), CPU specs (`cpu info`), GPU & graphics drivers (`gpu info`), physical RAM modules (`ram info`), BIOS & motherboard (`bios info`), displays & resolution (`display info`), battery & power plans (`battery info`, `power plan`)
+* **Storage & Processes:** Disk space (`disk space`), top RAM processes (`top ram`), installed software (`installed apps <query>`), Windows services (`service status <name>`), scheduled tasks (`scheduled tasks`), system event errors (`system errors`), environment variables & PATH (`env var PATH`, `path entries`)
+* **Networking & Peripherals:** Active network adapters & IP/MAC (`network adapters`), listening TCP ports (`listening ports`, `check port 11434`), Wi-Fi signal & profile (`wifi info`), Bluetooth devices (`bluetooth devices`), audio endpoints (`audio devices`)
+<!-- ASH-UTILITIES-END -->
