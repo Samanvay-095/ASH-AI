@@ -1684,6 +1684,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Unix Epoch & ISO Timestamp Converter ("unix now", "from epoch 1700000000", "to epoch 2026-12-16")
+    _m_ep_now = re.match(r"^(?:unix\s+now|epoch\s+now|unix\s+time)$", command.strip(), re.I)
+    _m_ep_from = re.match(r"^(?:from\s+(?:epoch|unix)|epoch\s+to\s+date)\s+(\d{9,13})$", command.strip(), re.I)
+    _m_ep_to = re.match(r"^(?:to\s+(?:epoch|unix)|date\s+to\s+epoch)\s+([0-9T:+-]{8,25})$", command.strip(), re.I)
+    if _m_ep_now or _m_ep_from or _m_ep_to:
+        from datetime import datetime as _dt144, timezone as _tz144
+        if _m_ep_now:
+            _now_ts = int(_dt144.now(_tz144.utc).timestamp())
+            _ep_copy = str(_now_ts)
+            _ep_out = f"Unix now: {_now_ts}"
+        elif _m_ep_from:
+            _raw_ts = int(_m_ep_from.group(1))
+            _sec_ts = _raw_ts / 1000.0 if len(_m_ep_from.group(1)) >= 12 else float(_raw_ts)
+            _utc_s = _dt144.fromtimestamp(_sec_ts, tz=_tz144.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            _loc_s = _dt144.fromtimestamp(_sec_ts).strftime("%Y-%m-%d %H:%M:%S local")
+            _ep_copy = _utc_s
+            _ep_out = f"Epoch {_raw_ts} -> {_utc_s} ({_loc_s})"
+        else:
+            _iso_s = _m_ep_to.group(1).strip()
+            try:
+                _parsed_dt = _dt144.fromisoformat(_iso_s)
+                if _parsed_dt.tzinfo is None:
+                    _parsed_dt = _parsed_dt.replace(tzinfo=_tz144.utc)
+                _ts_val = int(_parsed_dt.timestamp())
+            except ValueError as _ve144:
+                return f"Master, '{_iso_s}' is not a valid ISO date/time ({_ve144})."
+            _ep_copy = str(_ts_val)
+            _ep_out = f"{_iso_s} -> {_ts_val}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ep_copy],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Epoch] {_ep_out} (copied '{_ep_copy}' to clipboard)", flush=True)
+        return f"{_ep_out} (copied '{_ep_copy}' to your clipboard), Master."
+
+    # Windows CPU & Processor Specs Inspector ("cpu info", "processor info", "cpu specs", "core count")
+    if re.search(r"\b(?:cpu\s+info|processor\s+info|cpu\s+specs|core\s+count|processor\s+specs)\b", _low_nl):
+        _ps_cpu = (
+            "Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | "
+            "Select-Object -First 4 | "
+            "ForEach-Object { "
+            "$ghz = if ($_.MaxClockSpeed) { \"$([math]::Round($_.MaxClockSpeed / 1000, 2)) GHz\" } else { 'n/a' }; "
+            "\"$($_.Name.Trim()) | Cores: $($_.NumberOfCores) | Threads: $($_.NumberOfLogicalProcessors) | MaxClock: $ghz\" "
+            "}"
+        )
+        _rcpu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_cpu],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _clist144 = [ln.strip() for ln in (_rcpu.stdout or "").splitlines() if ln.strip()]
+        if _clist144:
+            print(f"\n=== WINDOWS CPU SPECS ===\n  - " + "\n  - ".join(_clist144), flush=True)
+            return f"CPU: {'; '.join(_clist144[:2])}, Master."
+        return "Master, I couldn't read Windows processor details right now."
+
     # Windows Physical Memory / RAM Modules Inspector ("ram info", "memory modules", "memory specs", "dimm info")
     if re.search(r"\b(?:ram\s+info|memory\s+modules|memory\s+specs|dimm\s+info|ram\s+sticks)\b", _low_nl):
         _ps_ram = (

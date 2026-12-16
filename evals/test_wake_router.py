@@ -2268,3 +2268,19 @@ def test_cron_explainer_and_ram_modules_regexes():
     assert mc1 is not None and mc1.group(1) == "0 9 * * 1-5"
     assert re.search(r"\b(?:ram\s+info|memory\s+modules|memory\s+specs|dimm\s+info|ram\s+sticks)\b", "ram info") is not None
     assert re.search(r"\b(?:ram\s+info|memory\s+modules|memory\s+specs|dimm\s+info|ram\s+sticks)\b", "memory modules") is not None
+
+
+def test_epoch_converter_and_cpu_specs_present():
+    text = _read_wake()
+    assert "Offline Unix Epoch & ISO Timestamp Converter" in text
+    assert "Windows CPU & Processor Specs Inspector" in text
+    assert "Win32_Processor" in text
+
+
+def test_epoch_converter_and_cpu_specs_regexes():
+    me1 = re.match(r"^(?:unix\s+now|epoch\s+now|unix\s+time)$", "unix now", re.I)
+    assert me1 is not None
+    me2 = re.match(r"^(?:from\s+(?:epoch|unix)|epoch\s+to\s+date)\s+(\d{9,13})$", "from epoch 1700000000", re.I)
+    assert me2 is not None and me2.group(1) == "1700000000"
+    assert re.search(r"\b(?:cpu\s+info|processor\s+info|cpu\s+specs|core\s+count|processor\s+specs)\b", "cpu info") is not None
+    assert re.search(r"\b(?:cpu\s+info|processor\s+info|cpu\s+specs|core\s+count|processor\s+specs)\b", "core count") is not None
