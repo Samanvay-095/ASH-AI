@@ -1508,6 +1508,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  CIDR & RAM     : 'cidr 192.168.1.0/24' | 'subnet 10.0.0.1/16' | 'ram specs' | 'dimm info'\n"
             "  CSV & CPU      : 'csv to json' | 'convert csv' | 'cpu specs' | 'processor info'\n"
             "  Query & BIOS   : 'parse query' | 'parse url <url>' | 'bios info' | 'os build'\n"
+            "  J2CSV & Power  : 'json to csv' | 'convert json to csv' | 'power plan' | 'power plans'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1667,6 +1668,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard JSON-to-CSV Converter ("json to csv", "convert json to csv", "json clipboard to csv")
+    if re.search(r"\b(?:json\s+to\s+csv|convert\s+json\s+to\s+csv|json\s+clipboard\s+to\s+csv)\b", _low_nl):
+        import csv as _csv92
+        import io as _io92
+        import json as _json92
+        _rj2c = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _j_raw = (_rj2c.stdout or "").strip()
+        if not _j_raw:
+            return "Your clipboard is empty right now, Master."
+        try:
+            _j_data = _json92.loads(_j_raw)
+        except Exception as _je92:
+            return f"Master, clipboard text is not valid JSON ({_je92})."
+        if isinstance(_j_data, dict):
+            _j_rows = [_j_data]
+        elif isinstance(_j_data, list) and _j_data and all(isinstance(r, dict) for r in _j_data):
+            _j_rows = _j_data
+        else:
+            return "Master, clipboard JSON must be an object or a non-empty array of objects."
+        _j_cols = list(dict.fromkeys(k for row in _j_rows for k in row.keys()))
+        if not _j_cols:
+            return "Master, the JSON objects had no keys to convert into CSV columns."
+        _j_buf = _io92.StringIO()
+        _j_wr = _csv92.DictWriter(_j_buf, fieldnames=_j_cols, lineterminator="\n")
+        _j_wr.writeheader()
+        for _row in _j_rows:
+            _flat = {
+                k: (_json92.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
+                for k, v in _row.items()
+            }
+            _j_wr.writerow(_flat)
+        _csv_out = _j_buf.getvalue().rstrip("\n")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _csv_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[JSON -> CSV] Converted {len(_j_rows)} row(s), {len(_j_cols)} col(s) (copied to clipboard)", flush=True)
+        return f"Converted {len(_j_rows)} JSON row(s) into {len(_j_cols)} CSV column(s) and copied to your clipboard, Master."
+
+    # Windows Power Plans & Active Scheme Inspector ("power plan", "power plans", "power scheme", "active power plan")
+    if re.search(r"\b(?:power\s+plans?|power\s+scheme|active\s+power\s+plan|powercfg)\b", _low_nl):
+        _ps_pwr = (
+            "powercfg /list 2>$null | "
+            "Where-Object { $_ -match 'Power Scheme GUID:' } | "
+            "ForEach-Object { "
+            "$act = if ($_ -match '\\*\\s*$') { ' [ACTIVE]' } else { '' }; "
+            "if ($_ -match '\\((.+)\\)') { \"$($Matches[1])$act\" } else { $_.Trim() } "
+            "}"
+        )
+        _rpwr = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_pwr],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _plist92 = [ln.strip() for ln in (_rpwr.stdout or "").splitlines() if ln.strip()]
+        if _plist92:
+            print(f"\n=== WINDOWS POWER PLANS ({len(_plist92)}) ===\n  - " + "\n  - ".join(_plist92), flush=True)
+            _active_p = next((ln.replace(" [ACTIVE]", "") for ln in _plist92 if "[ACTIVE]" in ln), _plist92[0])
+            return f"Active power plan is {_active_p} ({len(_plist92)} total plans), Master."
+        return "Master, I couldn't read Windows power plans right now."
 
     # URL & Query-String Parser ("parse query", "query to json", "parse url <url>")
     _m_qurl = re.match(r"^(?:parse\s+url|parse\s+query|query\s+to\s+json)(?:\s+(.+))?$", command.strip(), re.I)

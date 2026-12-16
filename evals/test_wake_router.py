@@ -1445,3 +1445,17 @@ def test_query_parser_and_bios_inspector_regexes():
     assert mq2 is not None
     assert re.search(r"\b(?:bios\s+info|motherboard\s+info|system\s+board|os\s+build|windows\s+build)\b", "bios info") is not None
     assert re.search(r"\b(?:bios\s+info|motherboard\s+info|system\s+board|os\s+build|windows\s+build)\b", "os build") is not None
+
+
+def test_json_to_csv_and_power_plan_present():
+    text = _read_wake()
+    assert "Clipboard JSON-to-CSV Converter" in text
+    assert "Windows Power Plans & Active Scheme Inspector" in text
+    assert "powercfg /list" in text
+
+
+def test_json_to_csv_and_power_plan_regexes():
+    assert re.search(r"\b(?:json\s+to\s+csv|convert\s+json\s+to\s+csv|json\s+clipboard\s+to\s+csv)\b", "json to csv") is not None
+    assert re.search(r"\b(?:json\s+to\s+csv|convert\s+json\s+to\s+csv|json\s+clipboard\s+to\s+csv)\b", "convert json to csv") is not None
+    assert re.search(r"\b(?:power\s+plans?|power\s+scheme|active\s+power\s+plan|powercfg)\b", "power plan") is not None
+    assert re.search(r"\b(?:power\s+plans?|power\s+scheme|active\s+power\s+plan|powercfg)\b", "active power plan") is not None
