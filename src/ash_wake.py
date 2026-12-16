@@ -1684,6 +1684,46 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Case Converter & Slugifier ("to snake <text>", "to camel <text>", "to kebab <text>", "slugify <text>")
+    _m_cs165 = re.match(
+        r"^(?:to\s+(snake|camel|kebab)|slugify)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_cs165:
+        _cs_mode = (_m_cs165.group(1) or "slug").lower()
+        _cs_in = (_m_cs165.group(2) or "").strip()
+        if not _cs_in or _cs_in.lower() == "clipboard":
+            _rget_cs = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _cs_in = (_rget_cs.stdout or "").strip()
+            if not _cs_in:
+                return "Your clipboard is empty right now, Master."
+        _spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", _cs_in)
+        _words_cs = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", _spaced)]
+        if not _words_cs:
+            return "Master, no alphanumeric words were found to transform."
+        if _cs_mode == "snake":
+            _cs_out = "_".join(_words_cs)
+            _cs_lbl = "snake_case"
+        elif _cs_mode == "kebab":
+            _cs_out = "-".join(_words_cs)
+            _cs_lbl = "kebab-case"
+        elif _cs_mode == "camel":
+            _cs_out = _words_cs[0] + "".join(w.capitalize() for w in _words_cs[1:])
+            _cs_lbl = "camelCase"
+        else:
+            _cs_out = "-".join(_words_cs)
+            _cs_lbl = "Slug"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cs_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cs_lbl}] {_cs_out} (copied to clipboard)", flush=True)
+        return f"{_cs_lbl}: {_cs_out} (copied to your clipboard), Master."
+
     # Offline Base64 & JSON Formatter Utility ("b64 encode <text>", "b64 decode <text>", "json pretty", "json minify")
     _m_bj164 = re.match(
         r"^(?:b64\s+(encode|decode)|json\s+(pretty|minify|format))(?:\s+(.+))?$",

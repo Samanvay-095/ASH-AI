@@ -2593,3 +2593,19 @@ def test_b64_json_and_audio_endpoints_regexes():
     assert mb2 is not None and mb2.group(2).lower() == "pretty" and mb2.group(3) is None
     assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "audio devices") is not None
     assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "sound devices") is not None
+
+
+def test_case_slugifier_and_firewall_status_present():
+    text = _read_wake()
+    assert "Offline Case Converter & Slugifier" in text
+    assert "Windows Firewall Profiles Status Inspector" in text
+    assert "Get-NetFirewallProfile" in text
+
+
+def test_case_slugifier_and_firewall_status_regexes():
+    mc1 = re.match(r"^(?:to\s+(snake|camel|kebab)|slugify)(?:\s+(.+))?$", "to snake Hello World", re.I)
+    assert mc1 is not None and mc1.group(1).lower() == "snake" and mc1.group(2) == "Hello World"
+    mc2 = re.match(r"^(?:to\s+(snake|camel|kebab)|slugify)(?:\s+(.+))?$", "slugify My Post Title!", re.I)
+    assert mc2 is not None and mc2.group(1) is None and mc2.group(2) == "My Post Title!"
+    assert re.search(r"\b(?:firewall\s+(?:status|profiles|info)|defender\s+firewall)\b", "firewall status") is not None
+    assert re.search(r"\b(?:firewall\s+(?:status|profiles|info)|defender\s+firewall)\b", "firewall profiles") is not None
