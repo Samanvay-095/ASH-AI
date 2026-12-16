@@ -1684,6 +1684,81 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline URL Encoder/Decoder & Query-String Parser ("url encode <text>", "url decode <text>", "parse query <url/qs>")
+    _m_urlq = re.match(
+        r"^(?:url\s+(encode|decode)|parse\s+query|query\s+params)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_urlq:
+        import json as _json113
+        import urllib.parse as _up113
+        _uq_cmd = _m_urlq.group(1) or ""
+        _uq_in = (_m_urlq.group(2) or "").strip()
+        if not _uq_in or _uq_in.lower() == "clipboard":
+            _rget_uq = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _uq_in = (_rget_uq.stdout or "").strip()
+            if not _uq_in:
+                return "Your clipboard is empty right now, Master."
+        if _uq_cmd.lower() == "encode":
+            _uq_out = _up113.quote(_uq_in, safe="")
+            _uq_lbl = "URL-encoded"
+        elif _uq_cmd.lower() == "decode":
+            _uq_out = _up113.unquote_plus(_uq_in)
+            _uq_lbl = "URL-decoded"
+        else:
+            _parsed_u = _up113.urlparse(_uq_in)
+            _qs_src = _parsed_u.query if _parsed_u.query else _uq_in.lstrip("?")
+            _q_pairs = _up113.parse_qsl(_qs_src, keep_blank_values=True)
+            _q_dict = {}
+            for _qk, _qv in _q_pairs:
+                if _qk in _q_dict:
+                    if isinstance(_q_dict[_qk], list):
+                        _q_dict[_qk].append(_qv)
+                    else:
+                        _q_dict[_qk] = [_q_dict[_qk], _qv]
+                else:
+                    _q_dict[_qk] = _qv
+            _uq_out = _json113.dumps(_q_dict, indent=2, ensure_ascii=False)
+            _uq_lbl = f"Parsed {len(_q_pairs)} query param(s)"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _uq_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _prev113 = _uq_out.splitlines()[0][:120] if _uq_out else ""
+        print(f"\n[{_uq_lbl}] {_prev113} (copied to clipboard)", flush=True)
+        return f"{_uq_lbl} and copied to your clipboard, Master."
+
+    # Windows Local Users & Logged-In Sessions Inspector ("logged in users", "local users", "who is logged in", "session info")
+    if re.search(r"\b(?:logged\s+in\s+users|local\s+users|who\s+is\s+logged\s+in|session\s+info|user\s+sessions)\b", _low_nl):
+        _ps_usr = (
+            "$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($cs -and $cs.UserName) { Write-Output \"Active Console User: $($cs.UserName)\" }; "
+            "$q = @(quser 2>$null); "
+            "if ($q.Count -gt 1) { "
+            "$q | Select-Object -Skip 1 -First 8 | ForEach-Object { Write-Output \"Session: $($_.Trim())\" } "
+            "}; "
+            "$lu = @(Get-LocalUser -ErrorAction SilentlyContinue | Select-Object -First 12 | "
+            "ForEach-Object { "
+            "$en = if ($_.Enabled) { 'Enabled' } else { 'Disabled' }; "
+            "$ll = if ($_.LastLogon) { $_.LastLogon.ToString('yyyy-MM-dd') } else { 'never' }; "
+            "\"LocalUser $($_.Name) [$en] (LastLogon: $ll)\" "
+            "}); "
+            "$lu"
+        )
+        _rusr = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_usr],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ulist113 = [ln.strip() for ln in (_rusr.stdout or "").splitlines() if ln.strip()]
+        if _ulist113:
+            print(f"\n=== WINDOWS USERS & SESSIONS ({len(_ulist113)}) ===\n  - " + "\n  - ".join(_ulist113), flush=True)
+            return f"Windows users/sessions: {'; '.join(_ulist113[:3])}, Master."
+        return "Master, I couldn't query Windows user session details right now."
+
     # Offline Base64URL Decoder & Hex/ASCII Dump Inspector ("base64url decode <str>", "hex dump <text>", "ascii dump")
     _m_b64u = re.match(r"^(?:base64url\s+(?:decode|encode)|b64url\s+(?:decode|encode))(?:\s+(.+))?$", command.strip(), re.I)
     _m_hdump = re.match(r"^(?:hex\s+dump|hexdump|ascii\s+dump)(?:\s+(.+))?$", command.strip(), re.I)

@@ -1794,8 +1794,24 @@ def test_base64url_hexdump_and_tcp_connections_present():
 
 def test_base64url_hexdump_and_tcp_connections_regexes():
     mb1 = re.match(r"^(?:base64url\s+(?:decode|encode)|b64url\s+(?:decode|encode))(?:\s+(.+))?$", "base64url decode SGVsbG8", re.I)
-    assert mb1 is not None and mb1.group(2) == "SGVsbG8"
+    assert mb1 is not None and mb1.group(1) == "SGVsbG8"
     mh1 = re.match(r"^(?:hex\s+dump|hexdump|ascii\s+dump)(?:\s+(.+))?$", "hex dump ASH-AI", re.I)
     assert mh1 is not None and mh1.group(1) == "ASH-AI"
     assert re.search(r"\b(?:active\s+connections|tcp\s+connections|established\s+connections|network\s+connections)\b", "active connections") is not None
     assert re.search(r"\b(?:active\s+connections|tcp\s+connections|established\s+connections|network\s+connections)\b", "tcp connections") is not None
+
+
+def test_url_codec_and_local_users_present():
+    text = _read_wake()
+    assert "Offline URL Encoder/Decoder & Query-String Parser" in text
+    assert "Windows Local Users & Logged-In Sessions Inspector" in text
+    assert "Get-LocalUser" in text
+
+
+def test_url_codec_and_local_users_regexes():
+    mu1 = re.match(r"^(?:url\s+(encode|decode)|parse\s+query|query\s+params)(?:\s+(.+))?$", "url encode a b&c", re.I)
+    assert mu1 is not None and mu1.group(1).lower() == "encode" and mu1.group(2) == "a b&c"
+    mu2 = re.match(r"^(?:url\s+(encode|decode)|parse\s+query|query\s+params)(?:\s+(.+))?$", "parse query", re.I)
+    assert mu2 is not None and mu2.group(2) is None
+    assert re.search(r"\b(?:logged\s+in\s+users|local\s+users|who\s+is\s+logged\s+in|session\s+info|user\s+sessions)\b", "logged in users") is not None
+    assert re.search(r"\b(?:logged\s+in\s+users|local\s+users|who\s+is\s+logged\s+in|session\s+info|user\s+sessions)\b", "local users") is not None
