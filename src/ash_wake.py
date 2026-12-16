@@ -1520,6 +1520,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  HTTP & Battery : 'http status 429' | 'status code 502' | 'battery health' | 'battery status'\n"
             "  Chmod & Wi-Fi  : 'chmod 755' | 'chmod rwxr-xr-x' | 'wifi status' | 'wifi signal'\n"
             "  Size & Startup : 'convert bytes 1048576' | 'data size 2.5 gb' | 'startup apps'\n"
+            "  Time & Tools   : 'format seconds 93784' | 'to seconds 1d 4h 30m' | 'dev tools'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1679,6 +1680,81 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Duration & Human-Readable Time Converter ("format seconds 93784", "to seconds 1d 4h 30m", "convert duration 2h 15m")
+    _m_dur = re.match(
+        r"^(format\s+seconds|seconds\s+to\s+time|to\s+seconds|parse\s+duration|convert\s+duration)\s+(.+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_dur:
+        _d_cmd = _m_dur.group(1).lower()
+        _d_arg = _m_dur.group(2).strip()
+        _d_units = {
+            "w": 604800, "wk": 604800, "wks": 604800, "week": 604800, "weeks": 604800,
+            "d": 86400, "day": 86400, "days": 86400,
+            "h": 3600, "hr": 3600, "hrs": 3600, "hour": 3600, "hours": 3600,
+            "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60,
+            "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+        }
+        if re.fullmatch(r"\d+(?:\.\d+)?", _d_arg):
+            _tot_sec = int(round(float(_d_arg)))
+        else:
+            _toks = re.findall(r"(\d+(?:\.\d+)?)\s*([a-zA-Z]+)", _d_arg)
+            _remainder = re.sub(r"\d+(?:\.\d+)?\s*[a-zA-Z]+", "", _d_arg).strip(" ,+")
+            if not _toks or _remainder or any(u.lower() not in _d_units for _, u in _toks):
+                return f"Master, '{_d_arg}' is not a valid duration (try e.g. '93784' or '1d 4h 30m')."
+            _tot_sec = int(round(sum(float(v) * _d_units[u.lower()] for v, u in _toks)))
+        _rem = _tot_sec
+        _dd, _rem = divmod(_rem, 86400)
+        _hh, _rem = divmod(_rem, 3600)
+        _mm, _ss = divmod(_rem, 60)
+        _h_parts = []
+        if _dd:
+            _h_parts.append(f"{_dd}d")
+        if _hh:
+            _h_parts.append(f"{_hh}h")
+        if _mm:
+            _h_parts.append(f"{_mm}m")
+        if _ss or not _h_parts:
+            _h_parts.append(f"{_ss}s")
+        _human = " ".join(_h_parts)
+        _d_out = f"{_tot_sec:,}s = {_human} ({_tot_sec / 60:,.2f} min | {_tot_sec / 3600:,.2f} hr)"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _d_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Duration] {_d_arg} -> {_d_out} (copied to clipboard)", flush=True)
+        return f"Duration {_d_out} (copied to your clipboard), Master."
+
+    # Windows Dev Toolchains Version Inspector ("dev tools", "toolchain versions", "check dev tools", "compiler versions")
+    if re.search(r"\b(?:dev\s+tools|toolchain\s+versions|check\s+dev\s+tools|compiler\s+versions|dev\s+toolchains)\b", _low_nl):
+        _ps_dev = (
+            "$tools = @("
+            "@{ Name='Python'; Cmd='python'; Args=@('--version') },"
+            "@{ Name='Git'; Cmd='git'; Args=@('--version') },"
+            "@{ Name='GCC'; Cmd='gcc'; Args=@('--version') },"
+            "@{ Name='G++'; Cmd='g++'; Args=@('--version') },"
+            "@{ Name='Node'; Cmd='node'; Args=@('--version') },"
+            "@{ Name='Ollama'; Cmd='ollama'; Args=@('--version') },"
+            "@{ Name='uv'; Cmd='uv'; Args=@('--version') }"
+            "); "
+            "foreach ($t in $tools) { "
+            "if (Get-Command $t.Cmd -ErrorAction SilentlyContinue) { "
+            "$v = (& $t.Cmd @($t.Args) 2>&1 | Select-Object -First 1); "
+            "if ($v) { Write-Output \"$($t.Name): $($v.ToString().Trim())\" } "
+            "} "
+            "}"
+        )
+        _rdev = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dev],
+            capture_output=True, text=True, timeout=10, creationflags=0x08000000,
+        )
+        _devlist104 = [ln.strip() for ln in (_rdev.stdout or "").splitlines() if ln.strip()]
+        if _devlist104:
+            print(f"\n=== INSTALLED DEV TOOLCHAINS ({len(_devlist104)}) ===\n  - " + "\n  - ".join(_devlist104), flush=True)
+            return f"Detected {len(_devlist104)} dev toolchain(s): {'; '.join(_devlist104[:4])}, Master."
+        return "No standard developer toolchains were found on PATH right now, Master."
 
     # Offline Data Size & Storage Unit Converter ("convert bytes 1048576", "data size 2.5 gb", "storage size 8 gib")
     _m_dsz = re.match(

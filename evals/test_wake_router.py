@@ -1628,3 +1628,19 @@ def test_data_size_converter_and_startup_apps_regexes():
     assert md2 is not None and md2.group(1) == "2.5" and md2.group(2).lower() == "gb"
     assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps|autorun\s+apps|startup\s+items)\b", "startup apps") is not None
     assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps|autorun\s+apps|startup\s+items)\b", "startup programs") is not None
+
+
+def test_duration_converter_and_dev_toolchains_present():
+    text = _read_wake()
+    assert "Offline Duration & Human-Readable Time Converter" in text
+    assert "Windows Dev Toolchains Version Inspector" in text
+    assert "=== INSTALLED DEV TOOLCHAINS" in text
+
+
+def test_duration_converter_and_dev_toolchains_regexes():
+    md1 = re.match(r"^(format\s+seconds|seconds\s+to\s+time|to\s+seconds|parse\s+duration|convert\s+duration)\s+(.+)$", "format seconds 93784", re.I)
+    assert md1 is not None and md1.group(2) == "93784"
+    md2 = re.match(r"^(format\s+seconds|seconds\s+to\s+time|to\s+seconds|parse\s+duration|convert\s+duration)\s+(.+)$", "to seconds 1d 4h 30m", re.I)
+    assert md2 is not None and md2.group(2) == "1d 4h 30m"
+    assert re.search(r"\b(?:dev\s+tools|toolchain\s+versions|check\s+dev\s+tools|compiler\s+versions|dev\s+toolchains)\b", "dev tools") is not None
+    assert re.search(r"\b(?:dev\s+tools|toolchain\s+versions|check\s+dev\s+tools|compiler\s+versions|dev\s+toolchains)\b", "toolchain versions") is not None
