@@ -2417,6 +2417,66 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline 95% CI & Line Prefixer ("ci 10,12,14", "prefix lines > ")
+    _m_cp219 = re.match(
+        r"^(?:ci\s+(.+)|prefix\s+lines\s+(\S+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cp219:
+        if _m_cp219.group(1) is not None:
+            import math as _m219
+            _raw_ci = re.findall(r"-?\d+(?:\.\d+)?", _m_cp219.group(1))
+            if len(_raw_ci) < 2:
+                return "Master, please provide at least two numbers for confidence interval."
+            _vals_ci = [float(x) for x in _raw_ci]
+            _n_ci = len(_vals_ci)
+            _mean_ci = sum(_vals_ci) / _n_ci
+            _sd_ci = _m219.sqrt(sum((x - _mean_ci) ** 2 for x in _vals_ci) / _n_ci)
+            _moe_ci = 1.959963984540054 * (_sd_ci / _m219.sqrt(_n_ci))
+            _lo_ci = f"{(_mean_ci - _moe_ci):.6f}".rstrip("0").rstrip(".")
+            _hi_ci = f"{(_mean_ci + _moe_ci):.6f}".rstrip("0").rstrip(".")
+            _cp219_out = f"[{_lo_ci}, {_hi_ci}]"
+            _cp219_lbl = f"95% CI ({_n_ci})"
+        else:
+            _px_str = _m_cp219.group(2)
+            _px_in = (_m_cp219.group(3) or "").strip()
+            if not _px_in or _px_in.lower() == "clipboard":
+                _rget_cp = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _px_in = (_rget_cp.stdout or "").strip()
+                if not _px_in:
+                    return "Your clipboard is empty right now, Master."
+            _px_items = [ln.strip() for ln in _px_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _px_prefixed = [f"{_px_str}{ln}" for ln in _px_items]
+            _cp219_out = "\n".join(_px_prefixed)
+            _cp219_lbl = f"Prefixed lines ({len(_px_prefixed)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cp219_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cp219_lbl}] {_cp219_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cp219_lbl}: {_cp219_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Network Profile Summary Inspector ("netprofile summary", "network profiles summary")
+    if re.search(r"\b(?:net(?:work)?\s*profiles?\s+summary|connection\s+profiles?\s+summary)\b", _low_nl):
+        _ps_ps = (
+            "Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.NetworkCategory)\" }"
+        )
+        _rps219 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ps],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ps_items = [ln.strip() for ln in (_rps219.stdout or "").splitlines() if ln.strip()]
+        if _ps_items:
+            _ps219_out = ", ".join(_ps_items)
+            print(f"\n=== NET PROFILES SUMMARY ===\n  - " + "\n  - ".join(_ps_items), flush=True)
+            return f"Net profiles: {_ps219_out}, Master."
+        return "Master, I couldn't retrieve network profile summary right now."
+
     # Offline Standard Error & Line Dedenter ("stderr 10,12,14", "dedent lines 4")
     _m_sd218 = re.match(
         r"^(?:std\s*-?err(?:or)?\s+(.+)|dedent\s+lines\s+(\d+)(?:\s+(.+))?)$",

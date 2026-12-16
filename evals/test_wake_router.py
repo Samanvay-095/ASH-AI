@@ -3403,3 +3403,18 @@ def test_stderr_dedent_lines_and_netprofile_count_218_regexes():
     md1 = re.match(r"^(?:std\s*-?err(?:or)?\s+(.+)|dedent\s+lines\s+(\d+)(?:\s+(.+))?)$", "dedent lines 4", re.I | re.DOTALL)
     assert md1 is not None and md1.group(2) == "4"
     assert re.search(r"\b(?:net(?:work)?\s*profiles?\s+count|connection\s+profiles?\s+count)\b", "netprofile count") is not None
+
+
+def test_ci_prefix_lines_and_netprofile_summary_219_present():
+    text = _read_wake()
+    assert "Offline 95% CI & Line Prefixer" in text
+    assert "Windows Network Profile Summary Inspector" in text
+    assert "NetworkCategory" in text
+
+
+def test_ci_prefix_lines_and_netprofile_summary_219_regexes():
+    mc1 = re.match(r"^(?:ci\s+(.+)|prefix\s+lines\s+(\S+)(?:\s+(.+))?)$", "ci 10, 12, 14", re.I | re.DOTALL)
+    assert mc1 is not None and "10" in mc1.group(1) and "14" in mc1.group(1)
+    mp1 = re.match(r"^(?:ci\s+(.+)|prefix\s+lines\s+(\S+)(?:\s+(.+))?)$", "prefix lines #", re.I | re.DOTALL)
+    assert mp1 is not None and mp1.group(2) == "#"
+    assert re.search(r"\b(?:net(?:work)?\s*profiles?\s+summary|connection\s+profiles?\s+summary)\b", "netprofile summary") is not None
