@@ -2432,3 +2432,19 @@ def test_subnet_calc_and_scheduled_tasks_regexes():
     assert mt1 is not None and mt1.group(1) is None
     mt2 = re.match(r"^(?:scheduled\s+tasks|task\s+scheduler(?:\s+list)?)(?:\s+([A-Za-z0-9_.\- ]+))?$", "scheduled tasks google", re.I)
     assert mt2 is not None and mt2.group(1) == "google"
+
+
+def test_regex_tester_and_env_inspector_present():
+    text = _read_wake()
+    assert "Offline Regex Pattern Tester" in text
+    assert "Windows Environment Variables & PATH Inspector" in text
+    assert "GetEnvironmentVariable" in text
+
+
+def test_regex_tester_and_env_inspector_regexes():
+    mr1 = re.match(r"^regex\s+(?:test|find|match)\s+(.+)$", r"regex test \d+ :: a1 b22", re.I)
+    assert mr1 is not None and r"\d+ :: a1 b22" in mr1.group(1)
+    me1 = re.match(r"^(?:env\s+var|get\s+env)\s+([A-Za-z_][A-Za-z0-9_]*)$", "env var USERNAME", re.I)
+    assert me1 is not None and me1.group(1) == "USERNAME"
+    assert re.search(r"\b(?:path\s+entries|env\s+list|environment\s+variables)\b", "path entries") is not None
+    assert re.search(r"\b(?:path\s+entries|env\s+list|environment\s+variables)\b", "env list") is not None

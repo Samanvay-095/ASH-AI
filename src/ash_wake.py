@@ -1684,6 +1684,40 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Regex Pattern Tester ("regex test <pattern> :: <text>", "regex find <pattern>")
+    _m_rx154 = re.match(
+        r"^regex\s+(?:test|find|match)\s+(.+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_rx154:
+        _rx_raw = _m_rx154.group(1).strip()
+        if "::" in _rx_raw:
+            _rx_pat, _rx_txt = [p.strip() for p in _rx_raw.split("::", 1)]
+        else:
+            _rx_pat = _rx_raw
+            _rget_rx = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _rx_txt = (_rget_rx.stdout or "").strip()
+            if not _rx_txt:
+                return "Your clipboard is empty right now, Master. Provide text after '::' or copy text first."
+        try:
+            _rx_hits = re.findall(_rx_pat, _rx_txt)
+        except re.error as _rxe154:
+            return f"Master, invalid regex pattern '{_rx_pat}' ({_rxe154})."
+        if not _rx_hits:
+            return f"No matches found for regex '{_rx_pat}', Master."
+        _rx_strs = [h if isinstance(h, str) else " | ".join(str(x) for x in h) for h in _rx_hits]
+        _rx_out = "\n".join(_rx_strs)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rx_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== REGEX MATCHES ({len(_rx_strs)}) ===\n  - " + "\n  - ".join(_rx_strs[:15]) + "\n(copied to clipboard)", flush=True)
+        return f"Regex matched {len(_rx_strs)} item(s): {', '.join(_rx_strs[:4])} (copied to clipboard), Master."
+
     # Offline IPv4 CIDR / Subnet Calculator ("subnet 192.168.1.0/24", "cidr 10.0.0.1/16")
     _m_sub153 = re.match(
         r"^(?:subnet|cidr)\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$",
