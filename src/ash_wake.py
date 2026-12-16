@@ -2417,6 +2417,59 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Geometric Mean & Line Trimmer ("geomean 2,8", "trim lines 1")
+    _m_gt207 = re.match(
+        r"^(?:geo(?:metric)?\s*mean\s+(.+)|trim\s+lines\s+(\d+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_gt207:
+        if _m_gt207.group(1) is not None:
+            import math as _m207
+            _raw_gm = re.findall(r"-?\d+(?:\.\d+)?", _m_gt207.group(1))
+            if not _raw_gm:
+                return "Master, no numbers were found for geometric mean."
+            _vals_gm = [float(x) for x in _raw_gm]
+            if any(x <= 0 for x in _vals_gm):
+                return "Master, geometric mean requires strictly positive numbers."
+            _gm_v = _m207.exp(sum(_m207.log(x) for x in _vals_gm) / len(_vals_gm))
+            _gt207_out = f"{_gm_v:.6f}".rstrip("0").rstrip(".")
+            _gt207_lbl = f"GeoMean ({len(_vals_gm)})"
+        else:
+            _tl_n = min(256, int(_m_gt207.group(2)))
+            _tl_in = (_m_gt207.group(3) or "").strip()
+            if not _tl_in or _tl_in.lower() == "clipboard":
+                _rget_gt = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _tl_in = (_rget_gt.stdout or "").strip()
+                if not _tl_in:
+                    return "Your clipboard is empty right now, Master."
+            _tl_items = [ln.strip() for ln in _tl_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _tl_kept = _tl_items[_tl_n:len(_tl_items) - _tl_n] if len(_tl_items) > 2 * _tl_n else []
+            _gt207_out = "\n".join(_tl_kept)
+            _gt207_lbl = f"Trimmed lines ({len(_tl_kept)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _gt207_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_gt207_lbl}] {_gt207_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_gt207_lbl}: {_gt207_out[:90]} (copied to your clipboard), Master."
+
+    # Windows SynRecv TCP Connections Count Inspector ("synrecv tcp count", "syn recv count")
+    if re.search(r"\b(?:syn\s*recv\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+syn\s*recv\s+count)\b", _low_nl):
+        _ps_sr = "(Get-NetTCPConnection -State SynRecv -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rsr207 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_sr],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _sr207_out = (_rsr207.stdout or "").strip()
+        if _sr207_out:
+            print(f"\n=== SYNRECV TCP ===\n  - {_sr207_out} SynRecv TCP connections", flush=True)
+            return f"SynRecv TCP: {_sr207_out}, Master."
+        return "Master, I couldn't count SynRecv TCP connections right now."
+
     # Offline Excess Kurtosis & Line Numberer ("kurtosis 1,2,3,4,10", "number lines")
     _m_kn206 = re.match(
         r"^(?:kurt(?:osis)?\s+(.+)|number\s+lines(?:\s+(.+))?)$",

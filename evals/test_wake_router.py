@@ -3238,3 +3238,18 @@ def test_kurtosis_number_lines_and_listen_tcp_206_regexes():
     mn1 = re.match(r"^(?:kurt(?:osis)?\s+(.+)|number\s+lines(?:\s+(.+))?)$", "number lines", re.I | re.DOTALL)
     assert mn1 is not None
     assert re.search(r"\b(?:listen\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+listen\s+count)\b", "listen tcp count") is not None
+
+
+def test_geomean_trim_lines_and_synrecv_tcp_207_present():
+    text = _read_wake()
+    assert "Offline Geometric Mean & Line Trimmer" in text
+    assert "Windows SynRecv TCP Connections Count Inspector" in text
+    assert "-State SynRecv" in text
+
+
+def test_geomean_trim_lines_and_synrecv_tcp_207_regexes():
+    mg1 = re.match(r"^(?:geo(?:metric)?\s*mean\s+(.+)|trim\s+lines\s+(\d+)(?:\s+(.+))?)$", "geomean 2, 8", re.I | re.DOTALL)
+    assert mg1 is not None and "2" in mg1.group(1) and "8" in mg1.group(1)
+    mt1 = re.match(r"^(?:geo(?:metric)?\s*mean\s+(.+)|trim\s+lines\s+(\d+)(?:\s+(.+))?)$", "trim lines 1", re.I | re.DOTALL)
+    assert mt1 is not None and mt1.group(2) == "1"
+    assert re.search(r"\b(?:syn\s*recv\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+syn\s*recv\s+count)\b", "synrecv tcp count") is not None
