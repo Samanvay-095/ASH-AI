@@ -1961,3 +1961,19 @@ def test_text_cleaner_and_startup_summary_regexes():
     assert mc2 is not None and mc2.group(1) is None
     assert re.search(r"\b(?:startup\s+summary|boot\s+apps|startup\s+count|startup\s+entries)\b", "startup summary") is not None
     assert re.search(r"\b(?:startup\s+summary|boot\s+apps|startup\s+count|startup\s+entries)\b", "boot apps") is not None
+
+
+def test_slugify_markdown_and_audio_devices_present():
+    text = _read_wake()
+    assert "Offline Slugify & Markdown Formatter" in text
+    assert "Windows Audio Devices Inspector" in text
+    assert "Win32_SoundDevice" in text
+
+
+def test_slugify_markdown_and_audio_devices_regexes():
+    ms1 = re.match(r"^(?:slugify|make\s+slug|to\s+markdown\s+(?:bullets|list|table))(?:\s+(.+))?$", "slugify ASH AI Wake Router", re.I)
+    assert ms1 is not None and ms1.group(1) == "ASH AI Wake Router"
+    ms2 = re.match(r"^(?:slugify|make\s+slug|to\s+markdown\s+(?:bullets|list|table))(?:\s+(.+))?$", "to markdown bullets", re.I)
+    assert ms2 is not None and ms2.group(1) is None
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speaker\s+info|microphone\s+info|audio\s+endpoints)\b", "audio devices") is not None
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speaker\s+info|microphone\s+info|audio\s+endpoints)\b", "sound devices") is not None

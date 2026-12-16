@@ -1684,6 +1684,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Slugify & Markdown Formatter ("slugify <text>", "to markdown bullets", "to markdown table")
+    _m_smd = re.match(
+        r"^(?:slugify|make\s+slug|to\s+markdown\s+(?:bullets|list|table))(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_smd:
+        _smd_cmd = command.strip().lower()
+        _smd_in = (_m_smd.group(1) or "")
+        if not _smd_in.strip() or _smd_in.strip().lower() == "clipboard":
+            _rget_smd = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _smd_in = (_rget_smd.stdout or "").rstrip("\r\n")
+            if not _smd_in.strip():
+                return "Your clipboard is empty right now, Master."
+        if "bullet" in _smd_cmd or "list" in _smd_cmd:
+            _blines = [f"- {ln.strip()}" for ln in _smd_in.splitlines() if ln.strip()]
+            _smd_out = "\n".join(_blines)
+            _smd_lbl = f"Markdown bullets ({len(_blines)} item(s))"
+        elif "table" in _smd_cmd:
+            _trows = [ln.strip() for ln in _smd_in.splitlines() if ln.strip()]
+            _sep_ch = "\t" if any("\t" in r for r in _trows) else ("," if any("," in r for r in _trows) else "|")
+            _parsed_t = [[c.strip() for c in r.strip("|").split(_sep_ch)] for r in _trows]
+            _ncols = max((len(r) for r in _parsed_t), default=1)
+            _norm_t = [r + [""] * (_ncols - len(r)) for r in _parsed_t]
+            _hdr_t = "| " + " | ".join(_norm_t[0]) + " |"
+            _div_t = "| " + " | ".join("---" for _ in range(_ncols)) + " |"
+            _body_t = ["| " + " | ".join(r) + " |" for r in _norm_t[1:]]
+            _smd_out = "\n".join([_hdr_t, _div_t] + _body_t)
+            _smd_lbl = f"Markdown table ({len(_norm_t)} row(s))"
+        else:
+            _slug_s = re.sub(r"[^a-z0-9]+", "-", _smd_in.lower()).strip("-")
+            _smd_out = _slug_s or "item"
+            _smd_lbl = f"Slug '{_smd_out}'"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _smd_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_smd_lbl}] copied to clipboard", flush=True)
+        return f"{_smd_lbl} copied to your clipboard, Master."
+
+    # Windows Audio Devices Inspector ("audio devices", "sound devices", "speaker info", "microphone info")
+    if re.search(r"\b(?:audio\s+devices|sound\s+devices|speaker\s+info|microphone\s+info|audio\s+endpoints)\b", _low_nl):
+        _ps_aud = (
+            "Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$st = if ($_.Status) { $_.Status } else { 'Unknown' }; "
+            "$mfr = if ($_.Manufacturer) { \" [$($_.Manufacturer)]\" } else { '' }; "
+            "\"$($_.Name)$mfr -> $st\" "
+            "} | Sort-Object -Unique | Select-Object -First 12"
+        )
+        _raud = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_aud],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _alist124 = [ln.strip() for ln in (_raud.stdout or "").splitlines() if ln.strip()]
+        if _alist124:
+            print(f"\n=== WINDOWS AUDIO DEVICES ({len(_alist124)}) ===\n  - " + "\n  - ".join(_alist124), flush=True)
+            return f"Audio devices ({len(_alist124)}): {'; '.join(_alist124[:3])}, Master."
+        return "Master, I couldn't read Windows sound devices right now."
+
     # Offline Text Case & Whitespace Cleaner ("trim whitespace", "collapse spaces", "title case <text>", "sentence case <text>")
     _m_cln = re.match(
         r"^(?:trim\s+whitespace|collapse\s+spaces|clean\s+whitespace|title\s+case|sentence\s+case)(?:\s+(.+))?$",
