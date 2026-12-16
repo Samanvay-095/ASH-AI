@@ -2158,3 +2158,19 @@ def test_uuid_token_and_usb_devices_regexes():
     assert mi2 is not None and mi2.group(1).lower() == "hex" and mi2.group(2) == "16"
     assert re.search(r"\b(?:usb\s+devices|connected\s+usb|usb\s+hubs|usb\s+status|usb\s+controllers)\b", "usb devices") is not None
     assert re.search(r"\b(?:usb\s+devices|connected\s+usb|usb\s+hubs|usb\s+status|usb\s+controllers)\b", "usb status") is not None
+
+
+def test_url_codec_and_printers_inspector_present():
+    text = _read_wake()
+    assert "Offline URL Encoder & Decoder" in text
+    assert "Windows Installed Printers & Status Inspector" in text
+    assert "Get-Printer" in text
+
+
+def test_url_codec_and_printers_inspector_regexes():
+    mu1 = re.match(r"^(url\s*encode|url\s*decode)(?:\s+(.+))?$", "url encode hello world&a=1", re.I)
+    assert mu1 is not None and mu1.group(1).lower() == "url encode" and mu1.group(2) == "hello world&a=1"
+    mu2 = re.match(r"^(url\s*encode|url\s*decode)(?:\s+(.+))?$", "urldecode hello%20world", re.I)
+    assert mu2 is not None and mu2.group(1).lower() == "urldecode" and mu2.group(2) == "hello%20world"
+    assert re.search(r"\b(?:printers\s+list|installed\s+printers|default\s+printer|printer\s+status|list\s+printers)\b", "printers list") is not None
+    assert re.search(r"\b(?:printers\s+list|installed\s+printers|default\s+printer|printer\s+status|list\s+printers)\b", "printer status") is not None

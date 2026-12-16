@@ -1684,6 +1684,23 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Installed Printers & Status Inspector ("printers list", "installed printers", "default printer", "printer status")
+    if re.search(r"\b(?:printers\s+list|installed\s+printers|default\s+printer|printer\s+status|list\s+printers)\b", _low_nl):
+        _ps_prn = (
+            "Get-Printer -ErrorAction SilentlyContinue | "
+            "Select-Object -First 15 | "
+            "ForEach-Object { \"$($_.Name) [$($_.PrinterStatus)] (Port: $($_.PortName))\" }"
+        )
+        _rprn = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_prn],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _plist137 = [ln.strip() for ln in (_rprn.stdout or "").splitlines() if ln.strip()]
+        if _plist137:
+            print(f"\n=== WINDOWS PRINTERS ({len(_plist137)}) ===\n  - " + "\n  - ".join(_plist137), flush=True)
+            return f"Printers ({len(_plist137)}): {'; '.join(_plist137[:3])}, Master."
+        return "No installed printers were reported by Windows right now, Master."
+
     # Offline UUID & Cryptographic Token Generator ("gen uuid", "gen uuid 3", "gen hex 16", "gen token 32")
     _m_id136 = re.match(
         r"^(?:gen(?:erate)?|new|random)\s+(uuid|guid|hex|token)(?:\s+(\d{1,3}))?$",
