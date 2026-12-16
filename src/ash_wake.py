@@ -1684,6 +1684,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline ROT13 & Caesar Cipher Utility ("rot13 <text>", "caesar 3 <text>", "caesar -3 <text>")
+    _m_cp163 = re.match(
+        r"^(rot13|caesar(?:\s+(-?\d+))?)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_cp163:
+        _cp_kind = _m_cp163.group(1).lower()
+        _cp_shift = 13 if _cp_kind.startswith("rot13") else int(_m_cp163.group(2) or 3)
+        _cp_in = (_m_cp163.group(3) or "").strip()
+        if not _cp_in or _cp_in.lower() == "clipboard":
+            _rget_cp = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _cp_in = (_rget_cp.stdout or "").rstrip("\r\n")
+            if not _cp_in:
+                return "Your clipboard is empty right now, Master."
+        _s = _cp_shift % 26
+        _chars_cp = []
+        for _ch in _cp_in:
+            if "a" <= _ch <= "z":
+                _chars_cp.append(chr((ord(_ch) - 97 + _s) % 26 + 97))
+            elif "A" <= _ch <= "Z":
+                _chars_cp.append(chr((ord(_ch) - 65 + _s) % 26 + 65))
+            else:
+                _chars_cp.append(_ch)
+        _cp_out = "".join(_chars_cp)
+        _cp_lbl = "ROT13" if _cp_kind.startswith("rot13") else f"Caesar ({_cp_shift:+d})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cp_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cp_lbl}] {_cp_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cp_lbl}: {_cp_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Power Plan & Battery / AC Inspector ("power plan", "active power plan", "power scheme")
+    if re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|power\s+mode)\b", _low_nl):
+        _ps_pw = (
+            "$sch = (powercfg /getactivescheme 2>$null) -join ' '; "
+            "$bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$parts = @(); "
+            "if ($sch) { $parts += \"Scheme: $($sch.Trim())\" }; "
+            "if ($bat) { $parts += \"Battery: $($bat.EstimatedChargeRemaining)% (Status: $($bat.BatteryStatus))\" }; "
+            "Write-Output ($parts -join ' | ')"
+        )
+        _rpw = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_pw],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _pwout163 = (_rpw.stdout or "").strip()
+        if _pwout163:
+            print(f"\n=== WINDOWS POWER STATUS ===\n  - {_pwout163}", flush=True)
+            return f"Power status: {_pwout163}, Master."
+        return "Master, I couldn't read the Windows power plan right now."
+
     # Windows Active User Sessions & Uptime Inspector ("uptime info", "boot time", "logged in users")
     if re.search(r"\b(?:uptime\s+info|system\s+uptime|boot\s+time|last\s+boot|logged\s+in\s+users)\b", _low_nl):
         _ps_up = (

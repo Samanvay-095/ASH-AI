@@ -2561,3 +2561,19 @@ def test_morse_codec_and_uptime_inspector_regexes():
     assert mm2 is not None and mm2.group(1).lower() == "decode" and mm2.group(2) == "... --- ..."
     assert re.search(r"\b(?:uptime\s+info|system\s+uptime|boot\s+time|last\s+boot|logged\s+in\s+users)\b", "uptime info") is not None
     assert re.search(r"\b(?:uptime\s+info|system\s+uptime|boot\s+time|last\s+boot|logged\s+in\s+users)\b", "boot time") is not None
+
+
+def test_cipher_and_power_plan_present():
+    text = _read_wake()
+    assert "Offline ROT13 & Caesar Cipher Utility" in text
+    assert "Windows Power Plan & Battery / AC Inspector" in text
+    assert "powercfg /getactivescheme" in text
+
+
+def test_cipher_and_power_plan_regexes():
+    mc1 = re.match(r"^(rot13|caesar(?:\s+(-?\d+))?)(?:\s+(.+))?$", "rot13 hello", re.I)
+    assert mc1 is not None and mc1.group(1).lower() == "rot13" and mc1.group(3) == "hello"
+    mc2 = re.match(r"^(rot13|caesar(?:\s+(-?\d+))?)(?:\s+(.+))?$", "caesar -4 secret", re.I)
+    assert mc2 is not None and mc2.group(2) == "-4" and mc2.group(3) == "secret"
+    assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|power\s+mode)\b", "power plan") is not None
+    assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|power\s+mode)\b", "power scheme") is not None
