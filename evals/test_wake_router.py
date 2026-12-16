@@ -3538,3 +3538,18 @@ def test_rmsd_first_word_and_allow_firewall_count_227_regexes():
     mf1 = re.match(r"^(?:rmsd\s+(.+)|sort\s+(?:by\s+)?first\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by first word", re.I | re.DOTALL)
     assert mf1 is not None
     assert re.search(r"\ballow\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "allow firewall rule count") is not None
+
+
+def test_mae_word_count_and_inbound_allow_firewall_count_228_present():
+    text = _read_wake()
+    assert "Offline MAE & Word-Count Line Sorter" in text
+    assert "Windows Inbound Allow Firewall Rule Count Inspector" in text
+    assert "-Direction Inbound -Action Allow" in text
+
+
+def test_mae_word_count_and_inbound_allow_firewall_count_228_regexes():
+    mm1 = re.match(r"^(?:mae\s+(.+)|sort\s+(?:by\s+)?word\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mae 1, 2, 3, 4", re.I | re.DOTALL)
+    assert mm1 is not None and "1" in mm1.group(1) and "4" in mm1.group(1)
+    mw1 = re.match(r"^(?:mae\s+(.+)|sort\s+(?:by\s+)?word\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count", re.I | re.DOTALL)
+    assert mw1 is not None
+    assert re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "inbound allow firewall rule count") is not None
