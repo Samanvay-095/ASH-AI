@@ -2417,6 +2417,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Excess Kurtosis & Line Numberer ("kurtosis 1,2,3,4,10", "number lines")
+    _m_kn206 = re.match(
+        r"^(?:kurt(?:osis)?\s+(.+)|number\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_kn206:
+        if _m_kn206.group(1) is not None:
+            _raw_kr = re.findall(r"-?\d+(?:\.\d+)?", _m_kn206.group(1))
+            if len(_raw_kr) < 4:
+                return "Master, please provide at least four numbers for kurtosis."
+            _vals_kr = [float(x) for x in _raw_kr]
+            _n_kr = len(_vals_kr)
+            _mean_kr = sum(_vals_kr) / _n_kr
+            _m2_kr = sum((x - _mean_kr) ** 2 for x in _vals_kr) / _n_kr
+            if _m2_kr == 0:
+                _krt_v = 0.0
+            else:
+                _m4_kr = sum((x - _mean_kr) ** 4 for x in _vals_kr) / _n_kr
+                _krt_v = (_m4_kr / (_m2_kr ** 2)) - 3.0
+            _kn206_out = f"{_krt_v:.6f}".rstrip("0").rstrip(".")
+            _kn206_lbl = f"Kurtosis ({_n_kr})"
+        else:
+            _nl_in206 = (_m_kn206.group(2) or "").strip()
+            if not _nl_in206 or _nl_in206.lower() == "clipboard":
+                _rget_kn = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _nl_in206 = (_rget_kn.stdout or "").strip()
+                if not _nl_in206:
+                    return "Your clipboard is empty right now, Master."
+            _nl_items = [ln for ln in _nl_in206.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _numbered = [f"{idx + 1}. {ln.strip()}" for idx, ln in enumerate(_nl_items)]
+            _kn206_out = "\n".join(_numbered)
+            _kn206_lbl = f"Numbered lines ({len(_numbered)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _kn206_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_kn206_lbl}] {_kn206_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_kn206_lbl}: {_kn206_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Listen TCP Connections Count Inspector ("listen tcp count", "tcp listen count")
+    if re.search(r"\b(?:listen\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+listen\s+count)\b", _low_nl):
+        _ps_lt = "(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rlt206 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_lt],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _lt206_out = (_rlt206.stdout or "").strip()
+        if _lt206_out:
+            print(f"\n=== LISTEN TCP ===\n  - {_lt206_out} Listen TCP connections", flush=True)
+            return f"Listen TCP: {_lt206_out}, Master."
+        return "Master, I couldn't count Listen TCP connections right now."
+
     # Offline Skewness & Blank Line Stripper ("skew 1,2,3,4,10", "strip blank lines")
     _m_sb205 = re.match(
         r"^(?:skew\s+(.+)|strip\s+blank\s+lines(?:\s+(.+))?)$",

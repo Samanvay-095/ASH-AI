@@ -3223,3 +3223,18 @@ def test_skew_strip_blank_and_bound_tcp_205_regexes():
     mb1 = re.match(r"^(?:skew\s+(.+)|strip\s+blank\s+lines(?:\s+(.+))?)$", "strip blank lines", re.I | re.DOTALL)
     assert mb1 is not None
     assert re.search(r"\b(?:bound\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+bound\s+count)\b", "bound tcp count") is not None
+
+
+def test_kurtosis_number_lines_and_listen_tcp_206_present():
+    text = _read_wake()
+    assert "Offline Excess Kurtosis & Line Numberer" in text
+    assert "Windows Listen TCP Connections Count Inspector" in text
+    assert "LISTEN TCP" in text
+
+
+def test_kurtosis_number_lines_and_listen_tcp_206_regexes():
+    mk1 = re.match(r"^(?:kurt(?:osis)?\s+(.+)|number\s+lines(?:\s+(.+))?)$", "kurtosis 1, 2, 3, 4, 10", re.I | re.DOTALL)
+    assert mk1 is not None and "1" in mk1.group(1) and "10" in mk1.group(1)
+    mn1 = re.match(r"^(?:kurt(?:osis)?\s+(.+)|number\s+lines(?:\s+(.+))?)$", "number lines", re.I | re.DOTALL)
+    assert mn1 is not None
+    assert re.search(r"\b(?:listen\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+listen\s+count)\b", "listen tcp count") is not None
