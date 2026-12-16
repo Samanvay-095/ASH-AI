@@ -2691,3 +2691,17 @@ def test_csv_inspector_and_network_adapters_regexes():
     assert mc2 is not None and mc2.group(1).lower() == "col" and "name" in mc2.group(2)
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|net\s+interfaces|network\s+interfaces)\b", "network adapters") is not None
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|net\s+interfaces|network\s+interfaces)\b", "ip info") is not None
+
+
+def test_env_path_and_scheduled_tasks_present():
+    text = _read_wake()
+    assert "Offline Environment Variable & PATH Inspector" in text
+    assert "Windows Scheduled Tasks Inspector" in text
+    assert "Get-ScheduledTask" in text
+
+
+def test_env_path_and_scheduled_tasks_regexes():
+    me1 = re.match(r"^(?:env\s+var|get\s+env|env)\s+([A-Za-z_][A-Za-z0-9_]*)$", "env var PATH", re.I)
+    assert me1 is not None and me1.group(1).upper() == "PATH"
+    assert re.search(r"\b(?:path\s+entries|list\s+path|path\s+folders)\b", "path entries") is not None
+    assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|tasks\s+list)\b", "scheduled tasks") is not None

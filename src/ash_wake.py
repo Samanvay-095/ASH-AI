@@ -1779,6 +1779,41 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print(f"\n[{_cs_lbl}] {_cs_out} (copied to clipboard)", flush=True)
         return f"{_cs_lbl}: {_cs_out} (copied to your clipboard), Master."
 
+    # Offline Environment Variable & PATH Inspector ("env var PATH", "get env <VAR>", "path entries")
+    _m_ev171 = re.match(
+        r"^(?:env\s+var|get\s+env|env)\s+([A-Za-z_][A-Za-z0-9_]*)$",
+        command.strip(),
+        re.I,
+    )
+    _is_path_entries171 = bool(re.search(r"\b(?:path\s+entries|list\s+path|path\s+folders)\b", _low_nl))
+    if _m_ev171 or _is_path_entries171:
+        import os as _os171
+        if _is_path_entries171 or _m_ev171.group(1).upper() == "PATH":
+            _raw_p = _os171.environ.get("PATH", "")
+            _p_parts = [p.strip() for p in _raw_p.split(_os171.pathsep) if p.strip()]
+            _p_out = "\n".join(_p_parts)
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _p_out],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n=== PATH ENTRIES ({len(_p_parts)}) ===\n  - " + "\n  - ".join(_p_parts[:15]), flush=True)
+            return f"PATH has {len(_p_parts)} entries: {'; '.join(_p_parts[:3])} (copied to your clipboard), Master."
+        _ev_name = _m_ev171.group(1)
+        _ev_val = _os171.environ.get(_ev_name)
+        if _ev_val is None:
+            for _k_ev, _v_ev in _os171.environ.items():
+                if _k_ev.lower() == _ev_name.lower():
+                    _ev_name, _ev_val = _k_ev, _v_ev
+                    break
+        if _ev_val is None:
+            return f"Environment variable '{_m_ev171.group(1)}' is not set, Master."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ev_val],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Env {_ev_name}] {_ev_val[:120]} (copied to clipboard)", flush=True)
+        return f"{_ev_name}: {_ev_val[:90]} (copied to your clipboard), Master."
+
     # Offline CSV / TSV Column & Row Inspector ("csv headers", "csv rows", "csv col <name/idx>")
     _m_cv170 = re.match(
         r"^(?:csv|tsv)\s+(headers|rows|col)(?:\s+(.+))?$",
