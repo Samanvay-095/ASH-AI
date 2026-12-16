@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline QCD & Vowel-Count Line Sorter ("qcd 1,2,3,4,5,6", "sort by vowel count")
+    _m_qv237 = re.match(
+        r"^(?:qcd\s+(.+)|sort\s+(?:by\s+)?vowels?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_qv237:
+        if _m_qv237.group(1) is not None:
+            _raw_qcd = re.findall(r"-?\d+(?:\.\d+)?", _m_qv237.group(1))
+            if len(_raw_qcd) < 4:
+                return "Master, please provide at least four numbers for QCD."
+            _vals_qcd = sorted(float(x) for x in _raw_qcd)
+            _n_qcd = len(_vals_qcd)
+            _q1_v = _vals_qcd[_n_qcd // 4]
+            _q3_v = _vals_qcd[(3 * _n_qcd) // 4]
+            _denom_qcd = _q3_v + _q1_v
+            if _denom_qcd == 0:
+                return "Master, Q3 + Q1 is zero so QCD is undefined."
+            _qcd_v = ((_q3_v - _q1_v) / _denom_qcd) * 100.0
+            _qv237_out = f"{_qcd_v:.6f}".rstrip("0").rstrip(".") + "%"
+            _qv237_lbl = f"QCD ({_n_qcd})"
+        else:
+            _vw_dir237 = (_m_qv237.group(2) or "asc").lower()
+            _vw_in237 = (_m_qv237.group(3) or "").strip()
+            if not _vw_in237 or _vw_in237.lower() == "clipboard":
+                _rget_qv237 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _vw_in237 = (_rget_qv237.stdout or "").strip()
+                if not _vw_in237:
+                    return "Your clipboard is empty right now, Master."
+            _vowels237 = set("aeiouAEIOU")
+            _vw_items237 = [ln.strip() for ln in _vw_in237.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _vw_sorted237 = sorted(
+                _vw_items237,
+                key=lambda s: (sum(ch in _vowels237 for ch in s), s.lower()),
+                reverse=(_vw_dir237 == "desc"),
+            )
+            _qv237_out = "\n".join(_vw_sorted237)
+            _qv237_lbl = f"Vowel-count sorted ({len(_vw_sorted237)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _qv237_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_qv237_lbl}] {_qv237_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_qv237_lbl}: {_qv237_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Blocked Firewall Profile Summary Inspector ("blocked firewall summary")
+    if re.search(r"\bblocked\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_bfs = (
+            "Get-NetFirewallRule -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Direction | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rbfs237 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bfs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _bfs_items = [ln.strip() for ln in (_rbfs237.stdout or "").splitlines() if ln.strip()]
+        if _bfs_items:
+            _bfs237_out = ", ".join(_bfs_items)
+            print(f"\n=== BLOCKED FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_bfs_items), flush=True)
+            return f"Blocked firewall summary: {_bfs237_out}, Master."
+        return "Master, I couldn't retrieve blocked firewall summary right now."
+
     # Offline CoV & Digit-Sum Line Sorter ("cov 10,12,14", "sort by digit sum")
     _m_cd236 = re.match(
         r"^(?:cov\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+sum(?:\s+(asc|desc))?(?:\s+(.+))?)$",

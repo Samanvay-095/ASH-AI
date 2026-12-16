@@ -3673,3 +3673,18 @@ def test_cov_digit_sum_and_active_firewall_summary_236_regexes():
     sd1 = re.match(r"^(?:cov\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+sum(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by digit sum", re.I | re.DOTALL)
     assert sd1 is not None
     assert re.search(r"\bactive\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "active firewall summary") is not None
+
+
+def test_qcd_vowel_count_and_blocked_firewall_summary_237_present():
+    text = _read_wake()
+    assert "Offline QCD & Vowel-Count Line Sorter" in text
+    assert "Windows Blocked Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Action Block" in text
+
+
+def test_qcd_vowel_count_and_blocked_firewall_summary_237_regexes():
+    mq1 = re.match(r"^(?:qcd\s+(.+)|sort\s+(?:by\s+)?vowels?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "qcd 1, 2, 3, 4, 5, 6", re.I | re.DOTALL)
+    assert mq1 is not None and "1" in mq1.group(1) and "6" in mq1.group(1)
+    sv1 = re.match(r"^(?:qcd\s+(.+)|sort\s+(?:by\s+)?vowels?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by vowel count", re.I | re.DOTALL)
+    assert sv1 is not None
+    assert re.search(r"\bblocked\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "blocked firewall summary") is not None
