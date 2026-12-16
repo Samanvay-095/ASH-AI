@@ -1684,6 +1684,66 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Regex Match & Extract Tester ("regex match <pattern> | <text>", "regex find <pattern> | <text>")
+    _m_rx131 = re.match(
+        r"^(?:regex\s+(?:match|find|extract|test))\s+(.+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_rx131:
+        _rx_body = _m_rx131.group(1).strip()
+        if "|" in _rx_body:
+            _rx_pat_s, _rx_txt = _rx_body.split("|", 1)
+            _rx_pat_s = _rx_pat_s.strip()
+            _rx_txt = _rx_txt.strip()
+        else:
+            _rx_pat_s = _rx_body
+            _rx_txt = ""
+        if not _rx_txt or _rx_txt.lower() == "clipboard":
+            _rget_rx = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _rx_txt = (_rget_rx.stdout or "").rstrip("\r\n")
+            if not _rx_txt:
+                return "Your clipboard is empty right now, Master."
+        try:
+            _rx_comp = re.compile(_rx_pat_s)
+        except re.error as _rxe:
+            return f"Master, invalid regex pattern ({_rxe})."
+        _rx_hits = _rx_comp.findall(_rx_txt)
+        if not _rx_hits:
+            return f"No matches found for pattern '{_rx_pat_s}', Master."
+        _rx_flat = [
+            " ".join(str(x) for x in h) if isinstance(h, tuple) else str(h)
+            for h in _rx_hits
+        ]
+        _rx_out = "\n".join(_rx_flat)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rx_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== REGEX MATCHES ({len(_rx_flat)}) ===\n  - " + "\n  - ".join(_rx_flat[:15]) + "\n(copied to clipboard)", flush=True)
+        return f"Found {len(_rx_flat)} regex match(es): {', '.join(_rx_flat[:4])} (copied to clipboard), Master."
+
+    # Windows Custom Scheduled Tasks Inspector ("scheduled tasks", "task scheduler", "custom tasks", "active scheduled tasks")
+    if re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|custom\s+tasks|active\s+scheduled\s+tasks)\b", _low_nl):
+        _ps_sch = (
+            "Get-ScheduledTask -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.TaskPath -notlike '\\Microsoft\\*' } | "
+            "Select-Object -First 15 | "
+            "ForEach-Object { \"$($_.TaskName) [$($_.State)] ($($_.TaskPath))\" }"
+        )
+        _rsch = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_sch],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _schlist131 = [ln.strip() for ln in (_rsch.stdout or "").splitlines() if ln.strip()]
+        if _schlist131:
+            print(f"\n=== CUSTOM SCHEDULED TASKS ({len(_schlist131)}) ===\n  - " + "\n  - ".join(_schlist131), flush=True)
+            return f"Found {len(_schlist131)} custom scheduled task(s): {'; '.join(_schlist131[:3])}, Master."
+        return "No non-Microsoft scheduled tasks were found right now, Master."
+
     # Offline Line Sorter, Deduplicator & Line-Numberer ("sort lines", "dedupe lines", "number lines")
     _m_l130 = re.match(
         r"^(?:sort\s+lines(?:\s+desc)?|dedupe\s+lines|unique\s+lines|number\s+lines)(?:\s+(.+))?$",
