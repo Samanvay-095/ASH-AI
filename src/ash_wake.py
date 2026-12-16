@@ -1494,6 +1494,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Epoch & Audio  : 'to epoch' | 'from epoch <ts>' | 'audio devices' | 'sound devices'\n"
             "  Pass & BT      : 'new password' | 'new token' | 'bluetooth devices' | 'bluetooth status'\n"
             "  Rev & Display  : 'reverse text <text>' | 'reverse clipboard' | 'display info' | 'screen resolution'\n"
+            "  JWT & Procs    : 'decode jwt' | 'jwt decode <tok>' | 'top processes' | 'ram hogs'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1653,6 +1654,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # JWT Header & Payload Decoder ("decode jwt", "inspect jwt", "jwt decode <token>")
+    _m_jwt_in = re.match(r"^jwt\s+decode\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?)$", command.strip(), re.I)
+    _is_jwt_cb = bool(re.search(r"\b(?:decode\s+jwt|inspect\s+jwt|jwt\s+clipboard)\b", _low_nl))
+    if _m_jwt_in or _is_jwt_cb:
+        import base64 as _b64j
+        import datetime as _dtj
+        import json as _jsonj
+        if _m_jwt_in:
+            _jtok = _m_jwt_in.group(1).strip()
+        else:
+            _rjwt = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _jtok = (_rjwt.stdout or "").strip()
+        if not _jtok:
+            return "Your clipboard is empty right now, Master."
+        _jparts = _jtok.split(".")
+        if len(_jparts) < 2:
+            return "Master, that text does not look like a valid JWT."
+        try:
+            def _b64u_json(seg: str):
+                pad = "=" * (-len(seg) % 4)
+                return _jsonj.loads(_b64j.urlsafe_b64decode((seg + pad).encode("ascii")).decode("utf-8"))
+
+            _jhdr = _b64u_json(_jparts[0])
+            _jpay = _b64u_json(_jparts[1])
+        except Exception as _je:
+            return f"Master, I couldn't decode that JWT ({type(_je).__name__})."
+        _jpretty = _jsonj.dumps({"header": _jhdr, "payload": _jpay}, indent=2)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jpretty],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _exp_note = ""
+        if isinstance(_jpay, dict) and isinstance(_jpay.get("exp"), (int, float)):
+            _exp_utc = _dtj.datetime.fromtimestamp(float(_jpay["exp"]), tz=_dtj.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            _exp_note = f" (exp: {_exp_utc})"
+        print(f"\n=== DECODED JWT{_exp_note} ===\n{_jpretty}\n(copied to clipboard)", flush=True)
+        return f"Decoded JWT header and payload{_exp_note} and copied to your clipboard, Master."
+
+    # Windows Top Processes by RAM Inspector ("top processes", "heavy processes", "ram hogs")
+    if re.search(r"\b(?:top\s+processes|heavy\s+processes|ram\s+hogs|memory\s+hogs)\b", _low_nl):
+        _ps_proc = (
+            "Get-Process -ErrorAction SilentlyContinue | "
+            "Sort-Object WorkingSet64 -Descending | "
+            "Select-Object -First 10 | "
+            "ForEach-Object { "
+            "$mb = [math]::Round($_.WorkingSet64 / 1MB, 1); "
+            "\"$($_.ProcessName) (PID $($_.Id)): $mb MB\" "
+            "}"
+        )
+        _rproc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_proc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _plist = [ln.strip() for ln in (_rproc.stdout or "").splitlines() if ln.strip()]
+        if _plist:
+            print(f"\n=== TOP PROCESSES BY RAM ({len(_plist)}) ===\n  - " + "\n  - ".join(_plist), flush=True)
+            return f"Top memory processes: {'; '.join(_plist[:3])}, Master. Full top 10 printed in terminal."
+        return "Master, I couldn't read running process memory usage right now."
 
     # Text Reverser & Palindrome Checker ("reverse text <text>", "reverse clipboard", "check palindrome <text>")
     _m_rev = re.match(r"^reverse\s+text\s+(.+)$", command.strip(), re.I)

@@ -1229,3 +1229,18 @@ def test_text_reverser_and_display_inspector_regexes():
     assert mp is not None and mp.group(1) == "racecar"
     assert re.search(r"\b(?:display\s+info|monitor\s+resolution|screen\s+resolution|display\s+resolution)\b", "display info") is not None
     assert re.search(r"\b(?:display\s+info|monitor\s+resolution|screen\s+resolution|display\s+resolution)\b", "screen resolution") is not None
+
+
+def test_jwt_decoder_and_top_processes_present():
+    text = _read_wake()
+    assert "JWT Header & Payload Decoder" in text
+    assert "Windows Top Processes by RAM Inspector" in text
+    assert "=== TOP PROCESSES BY RAM" in text
+
+
+def test_jwt_decoder_and_top_processes_regexes():
+    mj = re.match(r"^jwt\s+decode\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?)$", "jwt decode eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig", re.I)
+    assert mj is not None
+    assert re.search(r"\b(?:decode\s+jwt|inspect\s+jwt|jwt\s+clipboard)\b", "decode jwt") is not None
+    assert re.search(r"\b(?:top\s+processes|heavy\s+processes|ram\s+hogs|memory\s+hogs)\b", "top processes") is not None
+    assert re.search(r"\b(?:top\s+processes|heavy\s+processes|ram\s+hogs|memory\s+hogs)\b", "ram hogs") is not None
