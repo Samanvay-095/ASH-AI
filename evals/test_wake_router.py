@@ -2414,3 +2414,21 @@ def test_line_dedupe_sort_and_disk_space_regexes():
     assert ml2 is not None and ml2.group(1).lower() == "sort" and ml2.group(2).lower() == "desc"
     assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+info|disk\s+info|free\s+space)\b", "disk space") is not None
     assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+info|disk\s+info|free\s+space)\b", "storage info") is not None
+
+
+def test_subnet_calc_and_scheduled_tasks_present():
+    text = _read_wake()
+    assert "Offline IPv4 CIDR / Subnet Calculator" in text
+    assert "Windows Scheduled Tasks Inspector" in text
+    assert "Get-ScheduledTask" in text
+
+
+def test_subnet_calc_and_scheduled_tasks_regexes():
+    ms1 = re.match(r"^(?:subnet|cidr)\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$", "subnet 192.168.1.0/24", re.I)
+    assert ms1 is not None and ms1.group(1) == "192.168.1.0/24"
+    ms2 = re.match(r"^(?:subnet|cidr)\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$", "cidr 10.0.0.1/16", re.I)
+    assert ms2 is not None and ms2.group(1) == "10.0.0.1/16"
+    mt1 = re.match(r"^(?:scheduled\s+tasks|task\s+scheduler(?:\s+list)?)(?:\s+([A-Za-z0-9_.\- ]+))?$", "scheduled tasks", re.I)
+    assert mt1 is not None and mt1.group(1) is None
+    mt2 = re.match(r"^(?:scheduled\s+tasks|task\s+scheduler(?:\s+list)?)(?:\s+([A-Za-z0-9_.\- ]+))?$", "scheduled tasks google", re.I)
+    assert mt2 is not None and mt2.group(1) == "google"

@@ -1684,6 +1684,32 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline IPv4 CIDR / Subnet Calculator ("subnet 192.168.1.0/24", "cidr 10.0.0.1/16")
+    _m_sub153 = re.match(
+        r"^(?:subnet|cidr)\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$",
+        command.strip(),
+        re.I,
+    )
+    if _m_sub153:
+        import ipaddress as _ip153
+        _cidr_in = _m_sub153.group(1).strip()
+        try:
+            _net = _ip153.ip_network(_cidr_in, strict=False)
+        except ValueError as _ve153:
+            return f"Master, '{_cidr_in}' is not a valid IPv4 CIDR block ({_ve153})."
+        _usable = max(0, _net.num_addresses - 2) if _net.prefixlen < 31 else _net.num_addresses
+        _sub_out = (
+            f"{_net.with_prefixlen} | Netmask: {_net.netmask} | "
+            f"Network: {_net.network_address} | Broadcast: {_net.broadcast_address} | "
+            f"Usable hosts: {_usable}"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sub_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Subnet] {_sub_out} (copied to clipboard)", flush=True)
+        return f"Subnet {_sub_out} (copied to your clipboard), Master."
+
     # Offline Clipboard Line Deduplicator & Sorter ("dedupe lines", "unique lines", "sort lines", "sort lines desc")
     _m_ln152 = re.match(
         r"^(dedupe|deduplicate|unique|sort)\s+lines(?:\s+(asc|desc|reverse))?$",
