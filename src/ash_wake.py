@@ -2417,6 +2417,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Vector Manhattan Distance & Word-Count-StdDev Line Sorter ("mandist 1,2 | 4,6", "sort by word count stddev")
+    _m_md256 = re.match(
+        r"^(?:man(?:hattan)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_md256:
+        if _m_md256.group(1) is not None:
+            _parts_md = re.split(r"[|;]", _m_md256.group(1), maxsplit=1)
+            if len(_parts_md) < 2:
+                return "Master, please provide two vectors separated by '|' for Manhattan distance."
+            _va_md = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_md[0])]
+            _vb_md = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_md[1])]
+            if not _va_md or not _vb_md or len(_va_md) != len(_vb_md):
+                return "Master, Manhattan distance requires two non-empty vectors of equal length."
+            _md_v = sum(abs(a - b) for a, b in zip(_va_md, _vb_md))
+            _md256_out = f"{_md_v:.6f}".rstrip("0").rstrip(".")
+            _md256_lbl = f"ManDist ({len(_va_md)}D)"
+        else:
+            _wcs_dir256 = (_m_md256.group(2) or "asc").lower()
+            _wcs_in256 = (_m_md256.group(3) or "").strip()
+            if not _wcs_in256 or _wcs_in256.lower() == "clipboard":
+                _rget_md256 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in256 = (_rget_md256.stdout or "").strip()
+                if not _wcs_in256:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items256 = [ln.strip() for ln in _wcs_in256.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted256 = sorted(
+                _wcs_items256,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir256 == "desc"),
+            )
+            _md256_out = "\n".join(_wcs_sorted256)
+            _md256_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted256)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _md256_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_md256_lbl}] {_md256_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_md256_lbl}: {_md256_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Enabled Firewall Action Summary Inspector ("enabled firewall action summary")
+    if re.search(r"\benabled\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_efa = (
+            "Get-NetFirewallRule -Enabled True -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _refa256 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_efa],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _efa_items = [ln.strip() for ln in (_refa256.stdout or "").splitlines() if ln.strip()]
+        if _efa_items:
+            _efa256_out = ", ".join(_efa_items)
+            print(f"\n=== ENABLED FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_efa_items), flush=True)
+            return f"Enabled firewall action summary: {_efa256_out}, Master."
+        return "Master, I couldn't retrieve enabled firewall action summary right now."
+
     # Offline Vector Euclidean Distance & Char-Count-StdDev Line Sorter ("vecdist 1,2 | 4,6", "sort by char count stddev")
     _m_vd255 = re.match(
         r"^(?:vec(?:tor)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

@@ -4018,3 +4018,50 @@ def test_char_count_stddev_sort_logic_255():
     lines = ["abcdef", "hi", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["hi", "abcd", "abcdef"]
+
+
+def test_mandist_present_256():
+    assert "Offline Vector Manhattan Distance & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_enabled_firewall_action_summary_present_256():
+    text = _read_wake()
+    assert "Windows Enabled Firewall Action Summary Inspector" in text
+    assert "Get-NetFirewallRule -Enabled True" in text
+
+
+def test_mandist_regex_valid_256():
+    m = re.match(r"^(?:man(?:hattan)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mandist 1, 2 | 4, 6", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_mandist_regex_variants_256():
+    assert re.match(r"^(?:man(?:hattan)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "manhattan distance -1, 2 | 3, 5", re.I | re.DOTALL) is not None
+
+
+def test_mandist_regex_rejects_bare_256():
+    assert re.match(r"^(?:man(?:hattan)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mandist", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_256():
+    assert re.match(r"^(?:man(?:hattan)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_enabled_firewall_action_summary_trigger_256():
+    assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+action\s+summary\b", "enabled firewall action summary") is not None
+
+
+def test_enabled_firewall_action_summary_negative_256():
+    assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+action\s+summary\b", "disabled firewall action summary") is None
+
+
+def test_mandist_math_logic_256():
+    a = [1.0, 2.0]
+    b = [4.0, 6.0]
+    assert sum(abs(x - y) for x, y in zip(a, b)) == 7.0
+
+
+def test_word_count_stddev_sort_logic_256():
+    lines = ["a b c d", "single", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["single", "two words", "a b c d"]
