@@ -1684,6 +1684,74 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline JWT Payload & Header Inspector ("decode jwt <token>", "jwt info <token>", "inspect jwt")
+    _m_jwt = re.match(r"^(?:decode\s+jwt|jwt\s+(?:info|decode|inspect)|inspect\s+jwt)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_jwt:
+        import base64 as _b64_121
+        import json as _json121
+        _jwt_raw = (_m_jwt.group(1) or "").strip()
+        if not _jwt_raw or _jwt_raw.lower() == "clipboard":
+            _rget_jw = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _jwt_raw = (_rget_jw.stdout or "").strip()
+            if not _jwt_raw:
+                return "Your clipboard is empty right now, Master."
+        _jwt_tok = _jwt_raw.strip('"').strip("'")
+        if _jwt_tok.lower().startswith("bearer "):
+            _jwt_tok = _jwt_tok[7:].strip()
+        _parts_j = _jwt_tok.split(".")
+        if len(_parts_j) < 2:
+            return "Master, that does not look like a dot-separated JWT token."
+
+        def _b64u_dec(seg: str) -> dict:
+            _pad = "=" * (-len(seg) % 4)
+            _raw_j = _b64_121.urlsafe_b64decode((seg + _pad).encode("ascii")).decode("utf-8")
+            _parsed_j = _json121.loads(_raw_j)
+            return _parsed_j if isinstance(_parsed_j, dict) else {"value": _parsed_j}
+
+        try:
+            _hdr_obj = _b64u_dec(_parts_j[0])
+            _pay_obj = _b64u_dec(_parts_j[1])
+        except Exception as _je121:
+            return f"Master, I couldn't decode that JWT token ({_je121})."
+        _hdr_pretty = _json121.dumps(_hdr_obj, indent=2, ensure_ascii=False)
+        _pay_pretty = _json121.dumps(_pay_obj, indent=2, ensure_ascii=False)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pay_pretty],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _alg121 = _hdr_obj.get("alg", "unknown")
+        _keys121 = ", ".join(list(_pay_obj.keys())[:8])
+        print(
+            f"\n=== JWT INSPECTOR (alg={_alg121}) ===\nHeader:\n{_hdr_pretty}\nPayload:\n{_pay_pretty}\n(payload copied to clipboard)",
+            flush=True,
+        )
+        return f"Decoded JWT (alg={_alg121}, claims: {_keys121 or 'none'}) and copied payload to clipboard, Master."
+
+    # Windows Current Clipboard Stats & Preview Inspector ("clipboard info", "clipboard stats", "inspect clipboard")
+    if re.search(r"\b(?:clipboard\s+info|clipboard\s+stats|inspect\s+clipboard|clip\s+stats)\b", _low_nl):
+        _rget_ci = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _ci_raw = (_rget_ci.stdout or "")
+        if not _ci_raw:
+            return "Your clipboard is currently empty, Master."
+        _ci_chars = len(_ci_raw)
+        _ci_bytes = len(_ci_raw.encode("utf-8"))
+        _ci_lines = len(_ci_raw.splitlines())
+        _ci_words = len(_ci_raw.split())
+        _ci_non_ascii = sum(1 for _ch in _ci_raw if ord(_ch) > 127)
+        _ci_prev = re.sub(r"\s+", " ", _ci_raw).strip()[:90]
+        _ci_out = (
+            f"Chars: {_ci_chars:,} | UTF-8 Bytes: {_ci_bytes:,} | Words: {_ci_words:,} | "
+            f"Lines: {_ci_lines:,} | Non-ASCII: {_ci_non_ascii} | Preview: '{_ci_prev}'"
+        )
+        print(f"\n[Clipboard Info] {_ci_out}", flush=True)
+        return f"{_ci_out}, Master."
+
     # Offline JSON Pretty-Printer, Minifier & Stats Inspector ("format json", "minify json", "json stats")
     _m_j120 = re.match(
         r"^(?:format\s+json|pretty\s+json|minify\s+json|compact\s+json|json\s+stats)(?:\s+(.+))?$",

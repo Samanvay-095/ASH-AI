@@ -1905,3 +1905,19 @@ def test_json_formatter_and_ollama_models_regexes():
     assert mj2 is not None and mj2.group(1) == '{"a":1}'
     assert re.search(r"\b(?:ollama\s+models|ollama\s+ps|list\s+models|loaded\s+models|local\s+models)\b", "ollama models") is not None
     assert re.search(r"\b(?:ollama\s+models|ollama\s+ps|list\s+models|loaded\s+models|local\s+models)\b", "ollama ps") is not None
+
+
+def test_jwt_inspector_and_clipboard_info_present():
+    text = _read_wake()
+    assert "Offline JWT Payload & Header Inspector" in text
+    assert "Windows Current Clipboard Stats & Preview Inspector" in text
+    assert "Get-Clipboard -Raw" in text
+
+
+def test_jwt_inspector_and_clipboard_info_regexes():
+    mj1 = re.match(r"^(?:decode\s+jwt|jwt\s+(?:info|decode|inspect)|inspect\s+jwt)(?:\s+(.+))?$", "decode jwt aaa.bbb.ccc", re.I)
+    assert mj1 is not None and mj1.group(1) == "aaa.bbb.ccc"
+    mj2 = re.match(r"^(?:decode\s+jwt|jwt\s+(?:info|decode|inspect)|inspect\s+jwt)(?:\s+(.+))?$", "jwt info", re.I)
+    assert mj2 is not None and mj2.group(1) is None
+    assert re.search(r"\b(?:clipboard\s+info|clipboard\s+stats|inspect\s+clipboard|clip\s+stats)\b", "clipboard info") is not None
+    assert re.search(r"\b(?:clipboard\s+info|clipboard\s+stats|inspect\s+clipboard|clip\s+stats)\b", "clipboard stats") is not None
