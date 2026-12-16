@@ -2417,6 +2417,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Skewness & Blank Line Stripper ("skew 1,2,3,4,10", "strip blank lines")
+    _m_sb205 = re.match(
+        r"^(?:skew\s+(.+)|strip\s+blank\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_sb205:
+        if _m_sb205.group(1) is not None:
+            import math as _m205
+            _raw_sk = re.findall(r"-?\d+(?:\.\d+)?", _m_sb205.group(1))
+            if len(_raw_sk) < 3:
+                return "Master, please provide at least three numbers for skewness."
+            _vals_sk = [float(x) for x in _raw_sk]
+            _n_sk = len(_vals_sk)
+            _mean_sk = sum(_vals_sk) / _n_sk
+            _m2_sk = sum((x - _mean_sk) ** 2 for x in _vals_sk) / _n_sk
+            _sd_sk = _m205.sqrt(_m2_sk)
+            if _sd_sk == 0:
+                _sk_v = 0.0
+            else:
+                _m3_sk = sum((x - _mean_sk) ** 3 for x in _vals_sk) / _n_sk
+                _sk_v = _m3_sk / (_sd_sk ** 3)
+            _sb205_out = f"{_sk_v:.6f}".rstrip("0").rstrip(".")
+            _sb205_lbl = f"Skew ({_n_sk})"
+        else:
+            _bl_in = (_m_sb205.group(2) or "").strip()
+            if not _bl_in or _bl_in.lower() == "clipboard":
+                _rget_sb = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _bl_in = (_rget_sb.stdout or "").strip()
+                if not _bl_in:
+                    return "Your clipboard is empty right now, Master."
+            _bl_items = [ln for ln in _bl_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _sb205_out = "\n".join(_bl_items)
+            _sb205_lbl = f"Non-blank lines ({len(_bl_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sb205_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sb205_lbl}] {_sb205_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_sb205_lbl}: {_sb205_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Bound TCP Connections Count Inspector ("bound tcp count", "tcp bound count")
+    if re.search(r"\b(?:bound\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+bound\s+count)\b", _low_nl):
+        _ps_bd = "(Get-NetTCPConnection -State Bound -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rbd205 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bd],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _bd205_out = (_rbd205.stdout or "").strip()
+        if _bd205_out:
+            print(f"\n=== BOUND TCP ===\n  - {_bd205_out} Bound TCP connections", flush=True)
+            return f"Bound TCP: {_bd205_out}, Master."
+        return "Master, I couldn't count Bound TCP connections right now."
+
     # Offline IQR Calculator & Dedup-Sorted Lines ("iqr 1,2,3,4,5,6,7,8", "dedup sort lines")
     _m_id204 = re.match(
         r"^(?:iqr\s+(.+)|dedup\s+sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$",

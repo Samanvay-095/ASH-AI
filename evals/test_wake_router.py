@@ -3208,3 +3208,18 @@ def test_iqr_dedup_sort_and_closing_tcp_204_regexes():
     md1 = re.match(r"^(?:iqr\s+(.+)|dedup\s+sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "dedup sort lines asc", re.I | re.DOTALL)
     assert md1 is not None and md1.group(2).lower() == "asc"
     assert re.search(r"\b(?:closing\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+closing\s+count)\b", "closing tcp count") is not None
+
+
+def test_skew_strip_blank_and_bound_tcp_205_present():
+    text = _read_wake()
+    assert "Offline Skewness & Blank Line Stripper" in text
+    assert "Windows Bound TCP Connections Count Inspector" in text
+    assert "-State Bound" in text
+
+
+def test_skew_strip_blank_and_bound_tcp_205_regexes():
+    ms1 = re.match(r"^(?:skew\s+(.+)|strip\s+blank\s+lines(?:\s+(.+))?)$", "skew 1, 2, 3, 4, 10", re.I | re.DOTALL)
+    assert ms1 is not None and "1" in ms1.group(1) and "10" in ms1.group(1)
+    mb1 = re.match(r"^(?:skew\s+(.+)|strip\s+blank\s+lines(?:\s+(.+))?)$", "strip blank lines", re.I | re.DOTALL)
+    assert mb1 is not None
+    assert re.search(r"\b(?:bound\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+bound\s+count)\b", "bound tcp count") is not None
