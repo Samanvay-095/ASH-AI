@@ -1684,6 +1684,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline HTML Entity Encoder & Decoder ("html escape <text>", "html unescape <text>", "html encode", "html decode")
+    _m_h138 = re.match(
+        r"^(html\s*(?:escape|unescape|encode|decode))(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_h138:
+        import html as _html138
+        _h_mode = _m_h138.group(1).lower().replace(" ", "")
+        _h_in = (_m_h138.group(2) or "")
+        if not _h_in.strip() or _h_in.strip().lower() == "clipboard":
+            _rget_h138 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _h_in = (_rget_h138.stdout or "").rstrip("\r\n")
+            if not _h_in:
+                return "Your clipboard is empty right now, Master."
+        if _h_mode in ("htmlunescape", "htmldecode"):
+            _h_out = _html138.unescape(_h_in)
+            _h_lbl = "HTML unescaped"
+        else:
+            _h_out = _html138.escape(_h_in, quote=True)
+            _h_lbl = "HTML escaped"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _h_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_h_lbl}] {_h_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_h_lbl} ({len(_h_out)} char(s)) and copied to your clipboard, Master."
+
+    # Windows Event Log Recent Errors Inspector ("recent errors", "event log errors", "system errors", "app errors")
+    if re.search(r"\b(?:recent\s+errors|event\s+log\s+errors|system\s+errors|app\s+errors|windows\s+errors)\b", _low_nl):
+        _log_name = "Application" if "app" in _low_nl else "System"
+        _ps_ev = (
+            f"Get-WinEvent -FilterHashtable @{{LogName='{_log_name}'; Level=@(1,2)}} -MaxEvents 8 -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$msg = (($_.Message -replace '\\s+', ' ').Trim()); "
+            "if ($msg.Length -gt 80) { $msg = $msg.Substring(0, 77) + '...' }; "
+            "\"$($_.TimeCreated.ToString('MM-dd HH:mm')) [$($_.ProviderName) #$($_.Id)] $msg\" "
+            "}"
+        )
+        _rev = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ev],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _evlist138 = [ln.strip() for ln in (_rev.stdout or "").splitlines() if ln.strip()]
+        if _evlist138:
+            print(f"\n=== WINDOWS {_log_name.upper()} LOG ERRORS ({len(_evlist138)}) ===\n  - " + "\n  - ".join(_evlist138), flush=True)
+            return f"Recent {_log_name} errors ({len(_evlist138)}): {'; '.join(_evlist138[:2])}, Master."
+        return f"No recent Critical/Error events found in the Windows {_log_name} log, Master."
+
     # Windows Installed Printers & Status Inspector ("printers list", "installed printers", "default printer", "printer status")
     if re.search(r"\b(?:printers\s+list|installed\s+printers|default\s+printer|printer\s+status|list\s+printers)\b", _low_nl):
         _ps_prn = (

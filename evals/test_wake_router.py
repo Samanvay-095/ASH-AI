@@ -2174,3 +2174,19 @@ def test_url_codec_and_printers_inspector_regexes():
     assert mu2 is not None and mu2.group(1).lower() == "urldecode" and mu2.group(2) == "hello%20world"
     assert re.search(r"\b(?:printers\s+list|installed\s+printers|default\s+printer|printer\s+status|list\s+printers)\b", "printers list") is not None
     assert re.search(r"\b(?:printers\s+list|installed\s+printers|default\s+printer|printer\s+status|list\s+printers)\b", "printer status") is not None
+
+
+def test_html_codec_and_event_log_errors_present():
+    text = _read_wake()
+    assert "Offline HTML Entity Encoder & Decoder" in text
+    assert "Windows Event Log Recent Errors Inspector" in text
+    assert "Get-WinEvent -FilterHashtable" in text
+
+
+def test_html_codec_and_event_log_errors_regexes():
+    mh1 = re.match(r"^(html\s*(?:escape|unescape|encode|decode))(?:\s+(.+))?$", "html escape <b>hi</b>", re.I)
+    assert mh1 is not None and mh1.group(1).lower() == "html escape" and mh1.group(2) == "<b>hi</b>"
+    mh2 = re.match(r"^(html\s*(?:escape|unescape|encode|decode))(?:\s+(.+))?$", "html unescape &lt;b&gt;", re.I)
+    assert mh2 is not None and mh2.group(1).lower() == "html unescape" and mh2.group(2) == "&lt;b&gt;"
+    assert re.search(r"\b(?:recent\s+errors|event\s+log\s+errors|system\s+errors|app\s+errors|windows\s+errors)\b", "recent errors") is not None
+    assert re.search(r"\b(?:recent\s+errors|event\s+log\s+errors|system\s+errors|app\s+errors|windows\s+errors)\b", "app errors") is not None
