@@ -3523,3 +3523,18 @@ def test_georange_last_word_and_blocked_firewall_count_226_regexes():
     ml1 = re.match(r"^(?:geo\s*-?range\s+(.+)|sort\s+(?:by\s+)?last\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by last word", re.I | re.DOTALL)
     assert ml1 is not None
     assert re.search(r"\bblocked\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "blocked firewall rule count") is not None
+
+
+def test_rmsd_first_word_and_allow_firewall_count_227_present():
+    text = _read_wake()
+    assert "Offline RMSD & First-Word Line Sorter" in text
+    assert "Windows Allow Firewall Rule Count Inspector" in text
+    assert "-Action Allow" in text
+
+
+def test_rmsd_first_word_and_allow_firewall_count_227_regexes():
+    mr1 = re.match(r"^(?:rmsd\s+(.+)|sort\s+(?:by\s+)?first\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$", "rmsd 1, 2, 3, 4", re.I | re.DOTALL)
+    assert mr1 is not None and "1" in mr1.group(1) and "4" in mr1.group(1)
+    mf1 = re.match(r"^(?:rmsd\s+(.+)|sort\s+(?:by\s+)?first\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by first word", re.I | re.DOTALL)
+    assert mf1 is not None
+    assert re.search(r"\ballow\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "allow firewall rule count") is not None

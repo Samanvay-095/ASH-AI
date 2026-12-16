@@ -2417,6 +2417,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline RMSD & First-Word Line Sorter ("rmsd 1,2,3,4", "sort by first word")
+    _m_rf227 = re.match(
+        r"^(?:rmsd\s+(.+)|sort\s+(?:by\s+)?first\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rf227:
+        if _m_rf227.group(1) is not None:
+            import math as _m227
+            _raw_rm = re.findall(r"-?\d+(?:\.\d+)?", _m_rf227.group(1))
+            if not _raw_rm:
+                return "Master, no numbers were found for RMSD."
+            _vals_rm = [float(x) for x in _raw_rm]
+            _mean_rm = sum(_vals_rm) / len(_vals_rm)
+            _rmsd_v = _m227.sqrt(sum((x - _mean_rm) ** 2 for x in _vals_rm) / len(_vals_rm))
+            _rf227_out = f"{_rmsd_v:.6f}".rstrip("0").rstrip(".")
+            _rf227_lbl = f"RMSD ({len(_vals_rm)})"
+        else:
+            _fw_dir = (_m_rf227.group(2) or "asc").lower()
+            _fw_in = (_m_rf227.group(3) or "").strip()
+            if not _fw_in or _fw_in.lower() == "clipboard":
+                _rget_rf = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _fw_in = (_rget_rf.stdout or "").strip()
+                if not _fw_in:
+                    return "Your clipboard is empty right now, Master."
+            _fw_items = [ln.strip() for ln in _fw_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            def _first_word_key_227(_s):
+                _toks = _s.split()
+                return (_toks[0].lower() if _toks else "", _s.lower())
+            _fw_sorted = sorted(_fw_items, key=_first_word_key_227, reverse=(_fw_dir == "desc"))
+            _rf227_out = "\n".join(_fw_sorted)
+            _rf227_lbl = f"First-word sorted ({len(_fw_sorted)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rf227_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rf227_lbl}] {_rf227_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rf227_lbl}: {_rf227_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Allow Firewall Rule Count Inspector ("allow firewall rule count")
+    if re.search(r"\ballow\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_al = "(Get-NetFirewallRule -Action Allow -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _ral227 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_al],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _al227_out = (_ral227.stdout or "").strip()
+        if _al227_out:
+            print(f"\n=== ALLOW FIREWALL RULES ===\n  - {_al227_out} allow firewall rules", flush=True)
+            return f"Allow firewall rules: {_al227_out}, Master."
+        return "Master, I couldn't count allow firewall rules right now."
+
     # Offline Geometric Range & Last-Word Line Sorter ("georange 2,8", "sort by last word")
     _m_gl226 = re.match(
         r"^(?:geo\s*-?range\s+(.+)|sort\s+(?:by\s+)?last\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$",
