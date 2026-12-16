@@ -2419,7 +2419,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
 
     # Offline Harmonic Mean & Line Padder ("hmean 2,6", "pad lines 0 4")
     _m_hp208 = re.match(
-        r"^(?:harm(?:onic)?\s*mean\s+(.+)|pad\s+lines\s+(.)\s+(\d+)(?:\s+(.+))?)$",
+        r"^(?:hmean|harm(?:onic)?\s*-?mean)\s+(.+)|pad\s+lines\s+(.)\s+(\d+)(?:\s+(.+))?$",
         command.strip(),
         re.I | re.DOTALL,
     )
