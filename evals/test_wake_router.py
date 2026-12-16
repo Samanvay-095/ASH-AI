@@ -2049,3 +2049,19 @@ def test_semver_and_env_inspector_regexes():
     assert me1 is not None and me1.group(1) == "PATH"
     assert re.search(r"\b(?:path\s+entries|env\s+path|path\s+list)\b", "path entries") is not None
     assert re.search(r"\b(?:env\s+vars|environment\s+variables|list\s+env)\b", "env vars") is not None
+
+
+def test_case_reverse_and_net_adapters_present():
+    text = _read_wake()
+    assert "Offline Flip-Case, Reverse Text & Char Frequency Inspector" in text
+    assert "Windows Active Network Adapters & IP/MAC Inspector" in text
+    assert "Get-NetAdapter -Physical" in text
+
+
+def test_case_reverse_and_net_adapters_regexes():
+    mc1 = re.match(r"^(?:flip\s+case|swap\s+case|reverse\s+(?:text|string)|char\s+freq|character\s+frequency)(?:\s+(.+))?$", "flip case AshAI", re.I)
+    assert mc1 is not None and mc1.group(1) == "AshAI"
+    mc2 = re.match(r"^(?:flip\s+case|swap\s+case|reverse\s+(?:text|string)|char\s+freq|character\s+frequency)(?:\s+(.+))?$", "reverse text abc", re.I)
+    assert mc2 is not None and mc2.group(1) == "abc"
+    assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|adapters\s+info|net\s+adapters)\b", "network adapters") is not None
+    assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|adapters\s+info|net\s+adapters)\b", "ip info") is not None

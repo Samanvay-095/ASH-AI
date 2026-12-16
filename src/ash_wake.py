@@ -1684,6 +1684,42 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Flip-Case, Reverse Text & Char Frequency Inspector ("flip case <text>", "reverse text <text>", "char freq <text>")
+    _m_c129 = re.match(
+        r"^(?:flip\s+case|swap\s+case|reverse\s+(?:text|string)|char\s+freq|character\s+frequency)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_c129:
+        from collections import Counter as _Ctr129
+        _c129_head = command.strip().lower()
+        _c129_in = (_m_c129.group(1) or "")
+        if not _c129_in.strip() or _c129_in.strip().lower() == "clipboard":
+            _rget_c129 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _c129_in = (_rget_c129.stdout or "").rstrip("\r\n")
+            if not _c129_in:
+                return "Your clipboard is empty right now, Master."
+        if _c129_head.startswith("reverse"):
+            _c129_out = _c129_in[::-1]
+            _c129_lbl = "Reversed text"
+        elif _c129_head.startswith(("char freq", "character frequency")):
+            _freq129 = _Ctr129(ch for ch in _c129_in if not ch.isspace()).most_common(12)
+            _c129_out = ", ".join(f"{repr(k)}:{v}" for k, v in _freq129) or "empty"
+            _c129_lbl = "Char frequency"
+        else:
+            _c129_out = _c129_in.swapcase()
+            _c129_lbl = "Flipped case"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c129_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _prev129 = _c129_out.splitlines()[0][:120] if _c129_out else ""
+        print(f"\n[{_c129_lbl}] {_prev129} (copied to clipboard)", flush=True)
+        return f"{_c129_lbl} ({len(_c129_out)} char(s)) and copied to your clipboard, Master."
+
     # Offline SemVer Parser, Comparator & Bumper ("semver <v>", "compare semver <a > <b>", "bump semver <v> <part>")
     _m_sv_cmp = re.match(
         r"^(?:compare\s+semver|semver\s+cmp)\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)[,\s]+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$",
