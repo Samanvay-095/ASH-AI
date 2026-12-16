@@ -3898,3 +3898,18 @@ def test_manhattannorm_char_count_var_and_inbound_block_firewall_action_summary_
     sc1 = re.match(r"^(?:manhattan\s*-?norm\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count var", re.I | re.DOTALL)
     assert sc1 is not None
     assert re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+action\s+summary\b", "inbound block firewall action summary") is not None
+
+
+def test_chebyshevnorm_word_count_stddev_and_outbound_block_firewall_action_summary_252_present():
+    text = _read_wake()
+    assert "Offline Chebyshev Norm (L-inf) & Word-Count-StdDev Line Sorter" in text
+    assert "Windows Outbound Block Firewall Action Summary Inspector" in text
+    assert "-Direction Outbound -Action Block" in text
+
+
+def test_chebyshevnorm_word_count_stddev_and_outbound_block_firewall_action_summary_252_regexes():
+    mc1 = re.match(r"^(?:chebyshev\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "chebyshevnorm 3, -7, 2", re.I | re.DOTALL)
+    assert mc1 is not None and "3" in mc1.group(1) and "-7" in mc1.group(1)
+    sw1 = re.match(r"^(?:chebyshev\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev", re.I | re.DOTALL)
+    assert sw1 is not None
+    assert re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+action\s+summary\b", "outbound block firewall action summary") is not None

@@ -2417,6 +2417,65 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Chebyshev Norm (L-inf) & Word-Count-StdDev Line Sorter ("chebyshevnorm 3,-7,2", "sort by word count stddev")
+    _m_cw252 = re.match(
+        r"^(?:chebyshev\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cw252:
+        if _m_cw252.group(1) is not None:
+            _raw_cn = re.findall(r"-?\d+(?:\.\d+)?", _m_cw252.group(1))
+            if not _raw_cn:
+                return "Master, no numbers were found for Chebyshev norm."
+            _vals_cn = [float(x) for x in _raw_cn]
+            _cn_v = max(abs(x) for x in _vals_cn)
+            _cw252_out = f"{_cn_v:.6f}".rstrip("0").rstrip(".")
+            _cw252_lbl = f"LInfNorm ({len(_vals_cn)})"
+        else:
+            _wcs_dir252 = (_m_cw252.group(2) or "asc").lower()
+            _wcs_in252 = (_m_cw252.group(3) or "").strip()
+            if not _wcs_in252 or _wcs_in252.lower() == "clipboard":
+                _rget_cw252 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in252 = (_rget_cw252.stdout or "").strip()
+                if not _wcs_in252:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items252 = [ln.strip() for ln in _wcs_in252.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted252 = sorted(
+                _wcs_items252,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir252 == "desc"),
+            )
+            _cw252_out = "\n".join(_wcs_sorted252)
+            _cw252_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted252)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cw252_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cw252_lbl}] {_cw252_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cw252_lbl}: {_cw252_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Block Firewall Action Summary Inspector ("outbound block firewall action summary")
+    if re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_oba = (
+            "Get-NetFirewallRule -Direction Outbound -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _roba252 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_oba],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _oba_items = [ln.strip() for ln in (_roba252.stdout or "").splitlines() if ln.strip()]
+        if _oba_items:
+            _oba252_out = ", ".join(_oba_items)
+            print(f"\n=== OUTBOUND BLOCK FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_oba_items), flush=True)
+            return f"Outbound block firewall action summary: {_oba252_out}, Master."
+        return "Master, I couldn't retrieve outbound block firewall action summary right now."
+
     # Offline Manhattan Norm (L1) & Char-Count-Variance Line Sorter ("manhattannorm 3,-4", "sort by char count var")
     _m_mc251 = re.match(
         r"^(?:manhattan\s*-?norm\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
