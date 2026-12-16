@@ -1503,6 +1503,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Color & DNS    : 'hex to rgb #ff6600' | 'rgb to hex 255 102 0' | 'dns servers'\n"
             "  Extract & IP   : 'extract ips' | 'extract emails' | 'extract urls' | 'local ip'\n"
             "  Lines & NICs   : 'sort lines' | 'dedupe lines' | 'network adapters' | 'link speed'\n"
+            "  Base & Ports   : 'to binary 42' | 'from hex 0xFF' | 'listening ports' | 'open ports'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1662,6 +1663,52 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Number Base Converter (Dec/Bin/Hex) ("to binary <n>", "to hex <n>", "from binary <bits>", "from hex <val>")
+    _m_base = re.match(r"^(to|from)\s+(bin|binary|hex)\s+([+-]?(?:0[bx])?[0-9a-f]+)$", command.strip(), re.I)
+    if _m_base:
+        _bdir = _m_base.group(1).lower()
+        _bkind = _m_base.group(2).lower()
+        _bval = _m_base.group(3).strip()
+        try:
+            if _bdir == "to":
+                _bnum = int(_bval, 10)
+                if _bkind.startswith("bin"):
+                    _bout = f"-0b{abs(_bnum):b}" if _bnum < 0 else f"0b{_bnum:b}"
+                else:
+                    _bout = f"-0x{abs(_bnum):X}" if _bnum < 0 else f"0x{_bnum:X}"
+            else:
+                _radix = 2 if _bkind.startswith("bin") else 16
+                _bout = str(int(_bval, _radix))
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _bout],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[Base {_bdir} {_bkind}] {_bval} -> {_bout} (copied to clipboard)", flush=True)
+            return f"{_bval} converts to {_bout} (copied to your clipboard), Master."
+        except ValueError:
+            return f"Master, '{_bval}' is not a valid number for that base conversion."
+
+    # Windows Listening TCP Ports Inspector ("open ports", "listening ports", "tcp ports", "check ports")
+    if re.search(r"\b(?:open\s+ports|listening\s+ports|tcp\s+ports|check\s+ports)\b", _low_nl):
+        _ps_ports = (
+            "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+            "Sort-Object LocalPort -Unique | Select-Object -First 15 | "
+            "ForEach-Object { "
+            "$p = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName; "
+            "if (-not $p) { $p = 'pid:' + $_.OwningProcess }; "
+            "\"$($_.LocalAddress):$($_.LocalPort) -> $p (PID $($_.OwningProcess))\" "
+            "}"
+        )
+        _rports = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ports],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _plist87 = [ln.strip() for ln in (_rports.stdout or "").splitlines() if ln.strip()]
+        if _plist87:
+            print(f"\n=== LISTENING TCP PORTS ({len(_plist87)}) ===\n  - " + "\n  - ".join(_plist87), flush=True)
+            return f"Found {len(_plist87)} listening TCP port(s), Master. Printed them in the terminal."
+        return "No listening TCP ports found right now, Master."
 
     # Windows Active Network Adapters & Link Speed Inspector ("network adapters", "nic status", "link speed")
     if re.search(r"\b(?:network\s+adapters|nic\s+status|link\s+speed|ethernet\s+status)\b", _low_nl):

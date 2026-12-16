@@ -1367,3 +1367,19 @@ def test_line_sorter_and_nic_inspector_regexes():
     assert re.search(r"\b(?:sort\s+lines|sort\s+clipboard|dedupe\s+lines|unique\s+lines|deduplicate\s+lines)\b", "dedupe lines") is not None
     assert re.search(r"\b(?:network\s+adapters|nic\s+status|link\s+speed|ethernet\s+status)\b", "network adapters") is not None
     assert re.search(r"\b(?:network\s+adapters|nic\s+status|link\s+speed|ethernet\s+status)\b", "link speed") is not None
+
+
+def test_number_base_and_listening_ports_present():
+    text = _read_wake()
+    assert "Number Base Converter (Dec/Bin/Hex)" in text
+    assert "Windows Listening TCP Ports Inspector" in text
+    assert "Get-NetTCPConnection" in text
+
+
+def test_number_base_and_listening_ports_regexes():
+    mb1 = re.match(r"^(to|from)\s+(bin|binary|hex)\s+([+-]?(?:0[bx])?[0-9a-f]+)$", "to binary 42", re.I)
+    assert mb1 is not None and mb1.group(1).lower() == "to" and mb1.group(3) == "42"
+    mb2 = re.match(r"^(to|from)\s+(bin|binary|hex)\s+([+-]?(?:0[bx])?[0-9a-f]+)$", "from hex 0xFF", re.I)
+    assert mb2 is not None and mb2.group(1).lower() == "from" and mb2.group(3) == "0xFF"
+    assert re.search(r"\b(?:open\s+ports|listening\s+ports|tcp\s+ports|check\s+ports)\b", "open ports") is not None
+    assert re.search(r"\b(?:open\s+ports|listening\s+ports|tcp\s+ports|check\s+ports)\b", "listening ports") is not None
