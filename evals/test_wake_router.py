@@ -2675,3 +2675,19 @@ def test_json_path_and_installed_apps_regexes():
     assert ma1 is not None and ma1.group(1) is None
     ma2 = re.match(r"^(?:installed\s+(?:apps|programs|software)|list\s+apps)(?:\s+([A-Za-z0-9_.\-+ ]+))?$", "installed apps python", re.I)
     assert ma2 is not None and ma2.group(1) == "python"
+
+
+def test_csv_inspector_and_network_adapters_present():
+    text = _read_wake()
+    assert "Offline CSV / TSV Column & Row Inspector" in text
+    assert "Windows Active Network Adapters & IP Inspector" in text
+    assert "Get-NetAdapter -Physical" in text
+
+
+def test_csv_inspector_and_network_adapters_regexes():
+    mc1 = re.match(r"^(?:csv|tsv)\s+(headers|rows|col)(?:\s+(.+))?$", "csv headers", re.I)
+    assert mc1 is not None and mc1.group(1).lower() == "headers" and mc1.group(2) is None
+    mc2 = re.match(r"^(?:csv|tsv)\s+(headers|rows|col)(?:\s+(.+))?$", "csv col name :: name,age\nAsh,18", re.I)
+    assert mc2 is not None and mc2.group(1).lower() == "col" and "name" in mc2.group(2)
+    assert re.search(r"\b(?:network\s+adapters|ip\s+info|net\s+interfaces|network\s+interfaces)\b", "network adapters") is not None
+    assert re.search(r"\b(?:network\s+adapters|ip\s+info|net\s+interfaces|network\s+interfaces)\b", "ip info") is not None

@@ -1779,6 +1779,90 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print(f"\n[{_cs_lbl}] {_cs_out} (copied to clipboard)", flush=True)
         return f"{_cs_lbl}: {_cs_out} (copied to your clipboard), Master."
 
+    # Offline CSV / TSV Column & Row Inspector ("csv headers", "csv rows", "csv col <name/idx>")
+    _m_cv170 = re.match(
+        r"^(?:csv|tsv)\s+(headers|rows|col)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_cv170:
+        import csv as _csv170
+        import io as _io170
+        _cv_act = _m_cv170.group(1).lower()
+        _cv_arg = (_m_cv170.group(2) or "").strip()
+        _cv_col = ""
+        _cv_raw = ""
+        if _cv_act == "col":
+            if "::" in _cv_arg:
+                _cv_col, _cv_raw = [p.strip() for p in _cv_arg.split("::", 1)]
+            else:
+                _cv_col = _cv_arg
+        else:
+            _cv_raw = _cv_arg
+        if not _cv_raw or _cv_raw.lower() == "clipboard":
+            _rget_cv = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _cv_raw = (_rget_cv.stdout or "").strip()
+            if not _cv_raw:
+                return "Your clipboard is empty right now, Master."
+        _delim = "\t" if ("\t" in _cv_raw and "," not in _cv_raw.splitlines()[0]) else ","
+        _rows_cv = list(_csv170.reader(_io170.StringIO(_cv_raw), delimiter=_delim))
+        if not _rows_cv:
+            return "Master, no CSV/TSV rows were found in that input."
+        _hdrs_cv = [h.strip() for h in _rows_cv[0]]
+        if _cv_act == "headers":
+            _cv_out = ", ".join(_hdrs_cv)
+            _cv_lbl = f"CSV headers ({len(_hdrs_cv)})"
+        elif _cv_act == "rows":
+            _data_rows = max(0, len(_rows_cv) - 1)
+            _cv_out = f"{_data_rows} data row(s) across {len(_hdrs_cv)} column(s)"
+            _cv_lbl = "CSV row summary"
+        else:
+            if not _cv_col:
+                return "Master, please specify a column name or index after 'csv col'."
+            _idx_cv = None
+            if _cv_col.isdigit() and int(_cv_col) < len(_hdrs_cv):
+                _idx_cv = int(_cv_col)
+            else:
+                for _i_h, _h_name in enumerate(_hdrs_cv):
+                    if _h_name.lower() == _cv_col.lower():
+                        _idx_cv = _i_h
+                        break
+            if _idx_cv is None:
+                return f"Master, column '{_cv_col}' was not found in headers ({', '.join(_hdrs_cv)})."
+            _vals_cv = [r[_idx_cv].strip() for r in _rows_cv[1:] if len(r) > _idx_cv]
+            _cv_out = "\n".join(_vals_cv)
+            _cv_lbl = f"CSV col '{_hdrs_cv[_idx_cv]}' ({len(_vals_cv)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cv_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cv_lbl}] {_cv_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cv_lbl}: {_cv_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Active Network Adapters & IP Inspector ("network adapters", "ip info", "net interfaces")
+    if re.search(r"\b(?:network\s+adapters|ip\s+info|net\s+interfaces|network\s+interfaces)\b", _low_nl):
+        _ps_na = (
+            "Get-NetAdapter -Physical -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Status -eq 'Up' } | Select-Object -First 8 | ForEach-Object { "
+            "$ifIdx = $_.ifIndex; "
+            "$ip4 = (Get-NetIPAddress -InterfaceIndex $ifIdx -AddressFamily IPv4 -ErrorAction SilentlyContinue | "
+            "Select-Object -First 1 -ExpandProperty IPAddress); "
+            "\"$($_.Name) ($($_.Status), $($_.LinkSpeed)) -> IPv4: $(if ($ip4) { $ip4 } else { 'none' }) | MAC: $($_.MacAddress)\" "
+            "}"
+        )
+        _rna = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_na],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _nalist170 = [ln.strip() for ln in (_rna.stdout or "").splitlines() if ln.strip()]
+        if _nalist170:
+            print(f"\n=== ACTIVE NETWORK ADAPTERS ({len(_nalist170)}) ===\n  - " + "\n  - ".join(_nalist170), flush=True)
+            return f"Network adapters ({len(_nalist170)}): {'; '.join(_nalist170[:3])}, Master."
+        return "No active physical network adapters were reported right now, Master."
+
     # Offline JSON Path & Key Inspector ("json keys", "json get <path>")
     _m_jp169 = re.match(
         r"^json\s+(keys|get)(?:\s+(.+))?$",
