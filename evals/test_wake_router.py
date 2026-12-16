@@ -2497,3 +2497,19 @@ def test_uuid_token_and_bluetooth_devices_regexes():
     assert mu2 is not None and mu2.group(1) == "32"
     assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+list)\b", "bluetooth devices") is not None
     assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+list)\b", "bt devices") is not None
+
+
+def test_unit_converter_and_system_errors_present():
+    text = _read_wake()
+    assert "Offline Unit Converter" in text
+    assert "Windows System Event Errors Inspector" in text
+    assert "Get-WinEvent" in text
+
+
+def test_unit_converter_and_system_errors_regexes():
+    mu1 = re.match(r"^convert\s+(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|in)\s+([a-zA-Z]+)$", "convert 100 c to f", re.I)
+    assert mu1 is not None and mu1.group(1) == "100" and mu1.group(2).lower() == "c" and mu1.group(3).lower() == "f"
+    mu2 = re.match(r"^convert\s+(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(?:to|in)\s+([a-zA-Z]+)$", "convert 10 gb to mb", re.I)
+    assert mu2 is not None and mu2.group(1) == "10" and mu2.group(2).lower() == "gb" and mu2.group(3).lower() == "mb"
+    assert re.search(r"\b(?:system\s+errors|event\s+errors|recent\s+crashes|event\s+log\s+errors)\b", "system errors") is not None
+    assert re.search(r"\b(?:system\s+errors|event\s+errors|recent\s+crashes|event\s+log\s+errors)\b", "recent crashes") is not None

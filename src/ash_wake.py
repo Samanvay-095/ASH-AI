@@ -1684,6 +1684,26 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows System Event Errors Inspector ("system errors", "event errors", "recent crashes", "event log errors")
+    if re.search(r"\b(?:system\s+errors|event\s+errors|recent\s+crashes|event\s+log\s+errors)\b", _low_nl):
+        _ps_ev = (
+            "Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2} -MaxEvents 8 -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$msg = ($_.Message -replace '\\s+', ' ').Trim(); "
+            "if ($msg.Length -gt 80) { $msg = $msg.Substring(0, 80) + '...' }; "
+            "\"[$($_.TimeCreated.ToString('MM-dd HH:mm'))] $($_.ProviderName) (ID $($_.Id)): $msg\" "
+            "}"
+        )
+        _rev = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ev],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _evlist159 = [ln.strip() for ln in (_rev.stdout or "").splitlines() if ln.strip()]
+        if _evlist159:
+            print(f"\n=== WINDOWS SYSTEM EVENT ERRORS ({len(_evlist159)}) ===\n  - " + "\n  - ".join(_evlist159), flush=True)
+            return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
+        return "No recent Critical or Error events were found in the Windows System log, Master."
+
     # Offline UUID v4 & Random Token Generator ("generate uuid", "new uuid", "random token 32", "hex token 16")
     _m_uu158 = re.match(
         r"^(?:(?:generate|new|gen)\s+uuid|uuid4?|(?:random|hex|gen)\s+token(?:\s+(\d{1,3}))?)$",
