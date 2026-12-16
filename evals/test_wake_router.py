@@ -2298,3 +2298,19 @@ def test_nato_speller_and_bios_info_regexes():
     assert mn1 is not None and mn1.group(1) == "ASH 95"
     assert re.search(r"\b(?:bios\s+info|motherboard\s+info|baseboard\s+info|system\s+serial|bios\s+version)\b", "bios info") is not None
     assert re.search(r"\b(?:bios\s+info|motherboard\s+info|baseboard\s+info|system\s+serial|bios\s+version)\b", "motherboard info") is not None
+
+
+def test_case_converter_and_battery_info_present():
+    text = _read_wake()
+    assert "Offline Identifier Case Converter" in text
+    assert "Windows Battery & Power Status Inspector" in text
+    assert "Win32_Battery" in text
+
+
+def test_case_converter_and_battery_info_regexes():
+    mc1 = re.match(r"^(?:to|convert\s+to)\s+(snake|camel|pascal|kebab|title)(?:\s+case)?(?:\s+(.+))?$", "to snake HelloWorld Test", re.I)
+    assert mc1 is not None and mc1.group(1).lower() == "snake" and mc1.group(2) == "HelloWorld Test"
+    mc2 = re.match(r"^(?:to|convert\s+to)\s+(snake|camel|pascal|kebab|title)(?:\s+case)?(?:\s+(.+))?$", "to camel my_var_name", re.I)
+    assert mc2 is not None and mc2.group(1).lower() == "camel" and mc2.group(2) == "my_var_name"
+    assert re.search(r"\b(?:battery\s+info|battery\s+status|battery\s+health|power\s+status|battery\s+level)\b", "battery info") is not None
+    assert re.search(r"\b(?:battery\s+info|battery\s+status|battery\s+health|power\s+status|battery\s+level)\b", "battery status") is not None

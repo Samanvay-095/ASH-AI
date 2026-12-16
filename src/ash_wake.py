@@ -1684,6 +1684,67 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Identifier Case Converter ("to snake <text>", "to camel <text>", "to kebab <text>", "to title <text>")
+    _m_cc146 = re.match(
+        r"^(?:to|convert\s+to)\s+(snake|camel|pascal|kebab|title)(?:\s+case)?(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_cc146:
+        _cc_style = _m_cc146.group(1).lower()
+        _cc_in = (_m_cc146.group(2) or "").strip()
+        if not _cc_in or _cc_in.lower() == "clipboard":
+            _rget_cc146 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _cc_in = (_rget_cc146.stdout or "").strip()
+            if not _cc_in:
+                return "Your clipboard is empty right now, Master."
+        _cc_norm = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", _cc_in)
+        _cc_words = [w for w in re.split(r"[^A-Za-z0-9]+", _cc_norm) if w]
+        if not _cc_words:
+            return "Master, no convertible words were found in that text."
+        if _cc_style == "snake":
+            _cc_out = "_".join(w.lower() for w in _cc_words)
+        elif _cc_style == "kebab":
+            _cc_out = "-".join(w.lower() for w in _cc_words)
+        elif _cc_style == "camel":
+            _cc_out = _cc_words[0].lower() + "".join(w.capitalize() for w in _cc_words[1:])
+        elif _cc_style == "pascal":
+            _cc_out = "".join(w.capitalize() for w in _cc_words)
+        else:
+            _cc_out = " ".join(w.capitalize() for w in _cc_words)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cc_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Case:{_cc_style}] {_cc_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cc_style} case: {_cc_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Battery & Power Status Inspector ("battery info", "battery status", "battery health", "power status")
+    if re.search(r"\b(?:battery\s+info|battery\s+status|battery\s+health|power\s+status|battery\s+level)\b", _low_nl):
+        _ps_bat = (
+            "$bats = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue); "
+            "if ($bats.Count -gt 0) { "
+            "$smap = @{1='Discharging';2='AC/Plugged';3='Fully Charged';4='Low';5='Critical';6='Charging';7='Charging+High';8='Charging+Low';9='Charging+Critical'}; "
+            "foreach ($b in $bats) { "
+            "$st = if ($smap.ContainsKey([int]$b.BatteryStatus)) { $smap[[int]$b.BatteryStatus] } else { \"Code $($b.BatteryStatus)\" }; "
+            "$rt = if ($b.EstimatedRunTime -and $b.EstimatedRunTime -lt 71582788) { \"$($b.EstimatedRunTime) min\" } else { 'AC/calc' }; "
+            "Write-Output \"$($b.Name): $($b.EstimatedChargeRemaining)% [$st] | EstRuntime: $rt\" "
+            "} "
+            "}"
+        )
+        _rbat = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bat],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _blist146 = [ln.strip() for ln in (_rbat.stdout or "").splitlines() if ln.strip()]
+        if _blist146:
+            print(f"\n=== WINDOWS BATTERY STATUS ===\n  - " + "\n  - ".join(_blist146), flush=True)
+            return f"Battery: {'; '.join(_blist146[:2])}, Master."
+        return "No battery was reported by Windows (desktop or AC-only system), Master."
+
     # Offline NATO Phonetic Alphabet Speller ("nato <text>", "phonetic <text>", "spell nato <text>")
     _m_n145 = re.match(
         r"^(?:spell\s+nato|nato(?:\s+spell)?|phonetic(?:\s+spell)?)(?:\s+(.+))?$",
