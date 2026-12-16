@@ -3043,3 +3043,18 @@ def test_avg_strip_prefix_and_proc_count_193_regexes():
     ms1 = re.match(r"^(?:avg|average)\s+(.+)|strip\s+prefix\s+(\S+)\s+(.+)$", "strip prefix foo_ foobar", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(2) == "foo_" and ms1.group(3) == "foobar"
     assert re.search(r"\b(?:process\s+count|running\s+processes\s+count|total\s+processes)\b", "process count") is not None
+
+
+def test_median_strip_suffix_and_tcp_count_194_present():
+    text = _read_wake()
+    assert "Offline Median Calculator & Suffix Stripper" in text
+    assert "Windows Active TCP Connection Count Inspector" in text
+    assert "Get-NetTCPConnection" in text
+
+
+def test_median_strip_suffix_and_tcp_count_194_regexes():
+    mm1 = re.match(r"^(?:median\s+(.+)|strip\s+suffix\s+(\S+)\s+(.+))$", "median 5, 1, 9", re.I | re.DOTALL)
+    assert mm1 is not None and "5" in mm1.group(1) and "9" in mm1.group(1)
+    ms1 = re.match(r"^(?:median\s+(.+)|strip\s+suffix\s+(\S+)\s+(.+))$", "strip suffix _bak file_bak", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(2) == "_bak" and ms1.group(3) == "file_bak"
+    assert re.search(r"\b(?:tcp\s+(?:count|connections)|active\s+connections\s+count)\b", "tcp count") is not None

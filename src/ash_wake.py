@@ -2417,6 +2417,55 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Median Calculator & Suffix Stripper ("median 5,1,9", "strip suffix _bak file_bak")
+    _m_ms194 = re.match(
+        r"^(?:median\s+(.+)|strip\s+suffix\s+(\S+)\s+(.+))$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ms194:
+        if _m_ms194.group(1) is not None:
+            import statistics as _st194
+            _raw_md = re.findall(r"-?\d+(?:\.\d+)?", _m_ms194.group(1))
+            if not _raw_md:
+                return "Master, no numbers were found for median."
+            _vals_md = [float(x) for x in _raw_md]
+            _med_v = _st194.median(_vals_md)
+            _ms194_out = f"{_med_v:.6f}".rstrip("0").rstrip(".")
+            _ms194_lbl = f"Median ({len(_vals_md)})"
+        else:
+            _sfx_s = _m_ms194.group(2)
+            _txt_ss = _m_ms194.group(3)
+            if _txt_ss.strip().lower() == "clipboard":
+                _rget_ms194 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _txt_ss = (_rget_ms194.stdout or "").strip()
+                if not _txt_ss:
+                    return "Your clipboard is empty right now, Master."
+            _ms194_out = _txt_ss.removesuffix(_sfx_s)
+            _ms194_lbl = f"Strip suffix '{_sfx_s}'"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ms194_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ms194_lbl}] {_ms194_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ms194_lbl}: {_ms194_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Active TCP Connection Count Inspector ("tcp count", "active connections count")
+    if re.search(r"\b(?:tcp\s+(?:count|connections)|active\s+connections\s+count)\b", _low_nl):
+        _ps_tc = "(Get-NetTCPConnection -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rtc194 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_tc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tc194_out = (_rtc194.stdout or "").strip()
+        if _tc194_out:
+            print(f"\n=== TCP CONNECTIONS ===\n  - {_tc194_out} TCP entries", flush=True)
+            return f"TCP connections: {_tc194_out}, Master."
+        return "Master, I couldn't count Windows TCP connections right now."
+
     # Offline Average Calculator & Prefix Stripper ("avg 10,20,30", "strip prefix foo_ foobar")
     _m_as193 = re.match(
         r"^(?:avg|average)\s+(.+)|strip\s+prefix\s+(\S+)\s+(.+)$",
