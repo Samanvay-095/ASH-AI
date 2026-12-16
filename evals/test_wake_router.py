@@ -1921,3 +1921,19 @@ def test_jwt_inspector_and_clipboard_info_regexes():
     assert mj2 is not None and mj2.group(1) is None
     assert re.search(r"\b(?:clipboard\s+info|clipboard\s+stats|inspect\s+clipboard|clip\s+stats)\b", "clipboard info") is not None
     assert re.search(r"\b(?:clipboard\s+info|clipboard\s+stats|inspect\s+clipboard|clip\s+stats)\b", "clipboard stats") is not None
+
+
+def test_epoch_converter_and_battery_status_present():
+    text = _read_wake()
+    assert "Offline Epoch / Unix Timestamp Converter" in text
+    assert "Windows Battery, Charger & Power State Inspector" in text
+    assert "Win32_Battery" in text
+
+
+def test_epoch_converter_and_battery_status_regexes():
+    me1 = re.match(r"^(?:epoch\s+to\s+date|unix\s+to\s+date|date\s+to\s+epoch|to\s+epoch|unix\s+time)(?:\s+(.+))?$", "epoch to date 1700000000", re.I)
+    assert me1 is not None and me1.group(1) == "1700000000"
+    me2 = re.match(r"^(?:epoch\s+to\s+date|unix\s+to\s+date|date\s+to\s+epoch|to\s+epoch|unix\s+time)(?:\s+(.+))?$", "date to epoch 2026-12-16 16:15", re.I)
+    assert me2 is not None and me2.group(1) == "2026-12-16 16:15"
+    assert re.search(r"\b(?:battery\s+status|battery\s+health|charging\s+status|power\s+state|battery\s+info)\b", "battery status") is not None
+    assert re.search(r"\b(?:battery\s+status|battery\s+health|charging\s+status|power\s+state|battery\s+info)\b", "charging status") is not None

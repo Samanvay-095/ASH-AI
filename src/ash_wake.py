@@ -1684,6 +1684,100 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Epoch / Unix Timestamp Converter ("epoch to date <ts>", "date to epoch <dt>", "unix time <val>")
+    _m_ep = re.match(
+        r"^(?:epoch\s+to\s+date|unix\s+to\s+date|date\s+to\s+epoch|to\s+epoch|unix\s+time)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_ep:
+        from datetime import datetime as _dt122, timezone as _tz122
+        _ep_cmd = _m_ep.group(0).split()[0].lower() if _m_ep.group(0) else ""
+        _ep_arg = (_m_ep.group(1) or "").strip()
+        if not _ep_arg or _ep_arg.lower() in ("now", "current"):
+            _now_dt = _dt122.now().astimezone()
+            _ep_sec = int(_now_dt.timestamp())
+            _ep_out = f"Now: {_ep_sec} | Local: {_now_dt.strftime('%Y-%m-%d %H:%M:%S %Z')} | UTC: {_now_dt.astimezone(_tz122.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}"
+            _ep_copy = str(_ep_sec)
+        elif re.fullmatch(r"-?\d+(?:\.\d+)?", _ep_arg):
+            _num_ep = float(_ep_arg)
+            if abs(_num_ep) > 1e11:
+                _sec_f = _num_ep / 1000.0
+                _unit_lbl = "ms"
+            else:
+                _sec_f = _num_ep
+                _unit_lbl = "s"
+            try:
+                _dt_loc = _dt122.fromtimestamp(_sec_f).astimezone()
+                _dt_utc = _dt122.fromtimestamp(_sec_f, tz=_tz122.utc)
+            except Exception as _ee122:
+                return f"Master, timestamp '{_ep_arg}' is out of range ({_ee122})."
+            _loc_s = _dt_loc.strftime("%Y-%m-%d %H:%M:%S %Z")
+            _utc_s = _dt_utc.strftime("%Y-%m-%d %H:%M:%S UTC")
+            _ep_out = f"Epoch({_unit_lbl}) {_ep_arg} -> Local: {_loc_s} | UTC: {_utc_s}"
+            _ep_copy = _loc_s
+        else:
+            _parsed_dt = None
+            for _fmt in (
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%d %H:%M",
+                "%Y-%m-%dT%H:%M:%S",
+                "%Y-%m-%dT%H:%M",
+                "%Y-%m-%d",
+                "%d-%m-%Y %H:%M:%S",
+                "%d-%m-%Y %H:%M",
+                "%d-%m-%Y",
+            ):
+                try:
+                    _parsed_dt = _dt122.strptime(_ep_arg, _fmt).astimezone()
+                    break
+                except ValueError:
+                    continue
+            if _parsed_dt is None:
+                return f"Master, I couldn't parse '{_ep_arg}' (try '2026-12-16 16:15' or a Unix timestamp)."
+            _ep_sec = int(_parsed_dt.timestamp())
+            _ep_out = f"'{_ep_arg}' -> Epoch: {_ep_sec} (ms: {_ep_sec * 1000}) | Local: {_parsed_dt.strftime('%Y-%m-%d %H:%M:%S')}"
+            _ep_copy = str(_ep_sec)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ep_copy],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Epoch] {_ep_out} (copied '{_ep_copy}' to clipboard)", flush=True)
+        return f"{_ep_out} (copied '{_ep_copy}' to clipboard), Master."
+
+    # Windows Battery, Charger & Power State Inspector ("battery status", "battery health", "charging status", "power state")
+    if re.search(r"\b(?:battery\s+status|battery\s+health|charging\s+status|power\s+state|battery\s+info)\b", _low_nl):
+        _ps_bat = (
+            "$bats = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue); "
+            "if (-not $bats -or $bats.Count -eq 0) { "
+            "$ps = Get-CimInstance -Namespace root\\wmi -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($ps) { "
+            "$ac = if ($ps.PowerOnLine) { 'AC Connected' } else { 'On Battery' }; "
+            "$ch = if ($ps.Charging) { 'Charging' } else { 'Not Charging' }; "
+            "Write-Output \"Power: $ac ($ch) | Remaining: $($ps.RemainingCapacity) mWh\" "
+            "} else { Write-Output 'No battery detected (desktop/AC power)' } "
+            "} else { "
+            "foreach ($b in $bats) { "
+            "$st = switch ($b.BatteryStatus) { "
+            "1 { 'Discharging' } 2 { 'AC Connected' } 3 { 'Fully Charged' } "
+            "4 { 'Low' } 5 { 'Critical' } 6 { 'Charging' } 7 { 'Charging High' } "
+            "8 { 'Charging Low' } 9 { 'Charging Critical' } default { \"Status $($b.BatteryStatus)\" } "
+            "}; "
+            "$rt = if ($b.EstimatedRunTime -and $b.EstimatedRunTime -lt 71582788) { \"$($b.EstimatedRunTime) min\" } else { 'n/a' }; "
+            "Write-Output \"Battery $($b.Name): $($b.EstimatedChargeRemaining)% | $st | EstRuntime: $rt\" "
+            "} "
+            "}"
+        )
+        _rbat = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bat],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _blist122 = [ln.strip() for ln in (_rbat.stdout or "").splitlines() if ln.strip()]
+        if _blist122:
+            print(f"\n=== BATTERY & POWER STATUS ===\n  - " + "\n  - ".join(_blist122), flush=True)
+            return f"{'; '.join(_blist122)}, Master."
+        return "Master, I couldn't read battery status right now."
+
     # Offline JWT Payload & Header Inspector ("decode jwt <token>", "jwt info <token>", "inspect jwt")
     _m_jwt = re.match(r"^(?:decode\s+jwt|jwt\s+(?:info|decode|inspect)|inspect\s+jwt)(?:\s+(.+))?$", command.strip(), re.I)
     if _m_jwt:
