@@ -1684,6 +1684,31 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Active User Sessions & Uptime Inspector ("uptime info", "boot time", "logged in users")
+    if re.search(r"\b(?:uptime\s+info|system\s+uptime|boot\s+time|last\s+boot|logged\s+in\s+users)\b", _low_nl):
+        _ps_up = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+            "if ($os -and $os.LastBootUpTime) { "
+            "$up = (Get-Date) - $os.LastBootUpTime; "
+            "$upStr = \"{0}d {1}h {2}m\" -f $up.Days, $up.Hours, $up.Minutes; "
+            "Write-Output \"Uptime: $upStr | LastBoot: $($os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm'))\" "
+            "}; "
+            "$qu = (query user 2>$null | Select-Object -Skip 1); "
+            "foreach ($ln in $qu) { "
+            "$t = ($ln -replace '^\\s*>', '' -replace '\\s+', ' ').Trim(); "
+            "if ($t) { Write-Output \"Session: $t\" } "
+            "}"
+        )
+        _rup = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_up],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _uplist162 = [ln.strip() for ln in (_rup.stdout or "").splitlines() if ln.strip()]
+        if _uplist162:
+            print(f"\n=== WINDOWS UPTIME & SESSIONS ===\n  - " + "\n  - ".join(_uplist162), flush=True)
+            return f"Uptime: {'; '.join(_uplist162[:3])}, Master."
+        return "Master, I couldn't read Windows uptime and session info right now."
+
     # Offline Base64URL & Hex String Codec ("b64url encode <text>", "to hex <text>", "from hex <hex>")
     _m_hx161 = re.match(
         r"^(?:b64url\s+(encode|decode)|(to|from)\s+hex)(?:\s+(.+))?$",

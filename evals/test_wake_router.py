@@ -2545,3 +2545,19 @@ def test_hex_codec_and_startup_apps_regexes():
     assert mh2 is not None and mh2.group(1).lower() == "encode" and mh2.group(3) == "hi"
     assert re.search(r"\b(?:startup\s+(?:apps|programs|list|items)|boot\s+apps)\b", "startup apps") is not None
     assert re.search(r"\b(?:startup\s+(?:apps|programs|list|items)|boot\s+apps)\b", "boot apps") is not None
+
+
+def test_morse_codec_and_uptime_inspector_present():
+    text = _read_wake()
+    assert "Offline Morse Code Encoder & Decoder" in text
+    assert "Windows Active User Sessions & Uptime Inspector" in text
+    assert "LastBootUpTime" in text
+
+
+def test_morse_codec_and_uptime_inspector_regexes():
+    mm1 = re.match(r"^morse\s+(encode|decode)(?:\s+(.+))?$", "morse encode SOS", re.I)
+    assert mm1 is not None and mm1.group(1).lower() == "encode" and mm1.group(2) == "SOS"
+    mm2 = re.match(r"^morse\s+(encode|decode)(?:\s+(.+))?$", "morse decode ... --- ...", re.I)
+    assert mm2 is not None and mm2.group(1).lower() == "decode" and mm2.group(2) == "... --- ..."
+    assert re.search(r"\b(?:uptime\s+info|system\s+uptime|boot\s+time|last\s+boot|logged\s+in\s+users)\b", "uptime info") is not None
+    assert re.search(r"\b(?:uptime\s+info|system\s+uptime|boot\s+time|last\s+boot|logged\s+in\s+users)\b", "boot time") is not None
