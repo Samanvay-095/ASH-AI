@@ -3703,3 +3703,18 @@ def test_logmean_consonant_count_and_allow_firewall_summary_238_regexes():
     sc1 = re.match(r"^(?:log\s*-?mean\s+(.+)|sort\s+(?:by\s+)?consonants?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by consonant count", re.I | re.DOTALL)
     assert sc1 is not None
     assert re.search(r"\ballow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "allow firewall summary") is not None
+
+
+def test_shannon_upper_count_and_inbound_block_firewall_summary_239_present():
+    text = _read_wake()
+    assert "Offline Shannon Weights & Uppercase-Count Line Sorter" in text
+    assert "Windows Inbound Block Firewall Profile Summary Inspector" in text
+    assert "-Direction Inbound -Action Block" in text
+
+
+def test_shannon_upper_count_and_inbound_block_firewall_summary_239_regexes():
+    ms1 = re.match(r"^(?:shannon\s+(.+)|sort\s+(?:by\s+)?upper(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "shannon 10, 20, 30", re.I | re.DOTALL)
+    assert ms1 is not None and "10" in ms1.group(1) and "30" in ms1.group(1)
+    su1 = re.match(r"^(?:shannon\s+(.+)|sort\s+(?:by\s+)?upper(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by upper count", re.I | re.DOTALL)
+    assert su1 is not None
+    assert re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound block firewall summary") is not None

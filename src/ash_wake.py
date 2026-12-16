@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Shannon Weights & Uppercase-Count Line Sorter ("shannon 10,20,30", "sort by upper count")
+    _m_su239 = re.match(
+        r"^(?:shannon\s+(.+)|sort\s+(?:by\s+)?upper(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_su239:
+        if _m_su239.group(1) is not None:
+            import math as _m239
+            _raw_shn = re.findall(r"-?\d+(?:\.\d+)?", _m_su239.group(1))
+            if len(_raw_shn) < 2:
+                return "Master, please provide at least two numbers for Shannon weights."
+            _vals_shn = [float(x) for x in _raw_shn]
+            if any(x < 0 for x in _vals_shn):
+                return "Master, Shannon weights cannot be negative."
+            _tot_shn = sum(_vals_shn)
+            if _tot_shn <= 0:
+                return "Master, Shannon weight sum must be positive."
+            _probs_shn = [x / _tot_shn for x in _vals_shn if x > 0]
+            _shn_v = -sum(p * _m239.log2(p) for p in _probs_shn)
+            _su239_out = f"{_shn_v:.6f}".rstrip("0").rstrip(".")
+            _su239_lbl = f"Shannon ({len(_vals_shn)})"
+        else:
+            _up_dir239 = (_m_su239.group(2) or "asc").lower()
+            _up_in239 = (_m_su239.group(3) or "").strip()
+            if not _up_in239 or _up_in239.lower() == "clipboard":
+                _rget_su239 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _up_in239 = (_rget_su239.stdout or "").strip()
+                if not _up_in239:
+                    return "Your clipboard is empty right now, Master."
+            _up_items239 = [ln.strip() for ln in _up_in239.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _up_sorted239 = sorted(
+                _up_items239,
+                key=lambda s: (sum(ch.isupper() for ch in s), s.lower()),
+                reverse=(_up_dir239 == "desc"),
+            )
+            _su239_out = "\n".join(_up_sorted239)
+            _su239_lbl = f"Upper-count sorted ({len(_up_sorted239)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _su239_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_su239_lbl}] {_su239_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_su239_lbl}: {_su239_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Block Firewall Profile Summary Inspector ("inbound block firewall summary")
+    if re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_ibs = (
+            "Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _ribs239 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ibs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ibs_items = [ln.strip() for ln in (_ribs239.stdout or "").splitlines() if ln.strip()]
+        if _ibs_items:
+            _ibs239_out = ", ".join(_ibs_items)
+            print(f"\n=== INBOUND BLOCK FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_ibs_items), flush=True)
+            return f"Inbound block firewall summary: {_ibs239_out}, Master."
+        return "Master, I couldn't retrieve inbound block firewall summary right now."
+
     # Offline Log-Mean & Consonant-Count Line Sorter ("logmean 1,2,4,8", "sort by consonant count")
     _m_lc238 = re.match(
         r"^(?:log\s*-?mean\s+(.+)|sort\s+(?:by\s+)?consonants?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
