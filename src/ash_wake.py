@@ -1495,6 +1495,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Pass & BT      : 'new password' | 'new token' | 'bluetooth devices' | 'bluetooth status'\n"
             "  Rev & Display  : 'reverse text <text>' | 'reverse clipboard' | 'display info' | 'screen resolution'\n"
             "  JWT & Procs    : 'decode jwt' | 'jwt decode <tok>' | 'top processes' | 'ram hogs'\n"
+            "  Slug & Drives  : 'slugify <text>' | 'snake case <text>' | 'disk space' | 'free space'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1654,6 +1655,53 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Slugify / Kebab-Case / Snake-Case Converter ("slugify <text>", "kebab case <text>", "snake case <text>")
+    _m_slug = re.match(r"^(slugify|kebab\s+case|snake\s+case)\s+(.+)$", command.strip(), re.I)
+    if _m_slug:
+        _smode = _m_slug.group(1).lower()
+        _sarg = _m_slug.group(2).strip()
+        if _sarg.lower() == "clipboard":
+            _rget_s = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _sarg = (_rget_s.stdout or "").strip()
+            if not _sarg:
+                return "Your clipboard is empty right now, Master."
+        _sep = "_" if "snake" in _smode else "-"
+        _cleaned = re.sub(r"[^a-z0-9]+", _sep, _sarg.lower()).strip(_sep)
+        if not _cleaned:
+            return "Master, there were no alphanumeric characters to convert."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cleaned],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _label = "Snake-case" if _sep == "_" else "Slug"
+        print(f"\n[{_label}] {_cleaned} (copied to clipboard)", flush=True)
+        return f"{_label} '{_cleaned}' copied to your clipboard, Master."
+
+    # Windows Fixed Drives & Free Space Inspector ("disk space", "drive space", "free space", "volumes")
+    if re.search(r"\b(?:disk\s+space|drive\s+space|free\s+space|logical\s+drives|volumes)\b", _low_nl):
+        _ps_vol = (
+            "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$tot = [math]::Round($_.Size / 1GB, 1); "
+            "$free = [math]::Round($_.FreeSpace / 1GB, 1); "
+            "$pct = if ($_.Size -gt 0) { [math]::Round(($_.FreeSpace / $_.Size) * 100, 0) } else { 0 }; "
+            "$lbl = if ($_.VolumeName) { $_.VolumeName } else { 'Local Disk' }; "
+            "\"$($_.DeviceID) ($lbl) - $free GB free / $tot GB ($pct% free)\" "
+            "}"
+        )
+        _rvol = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_vol],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _vlist = [ln.strip() for ln in (_rvol.stdout or "").splitlines() if ln.strip()]
+        if _vlist:
+            print(f"\n=== FIXED DRIVES & FREE SPACE ({len(_vlist)}) ===\n  - " + "\n  - ".join(_vlist), flush=True)
+            return f"Drive space: {'; '.join(_vlist)}, Master."
+        return "Master, I couldn't read logical drive free space right now."
 
     # JWT Header & Payload Decoder ("decode jwt", "inspect jwt", "jwt decode <token>")
     _m_jwt_in = re.match(r"^jwt\s+decode\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?)$", command.strip(), re.I)

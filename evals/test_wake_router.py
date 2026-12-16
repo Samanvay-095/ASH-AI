@@ -1244,3 +1244,19 @@ def test_jwt_decoder_and_top_processes_regexes():
     assert re.search(r"\b(?:decode\s+jwt|inspect\s+jwt|jwt\s+clipboard)\b", "decode jwt") is not None
     assert re.search(r"\b(?:top\s+processes|heavy\s+processes|ram\s+hogs|memory\s+hogs)\b", "top processes") is not None
     assert re.search(r"\b(?:top\s+processes|heavy\s+processes|ram\s+hogs|memory\s+hogs)\b", "ram hogs") is not None
+
+
+def test_slugify_and_drive_space_present():
+    text = _read_wake()
+    assert "Slugify / Kebab-Case / Snake-Case Converter" in text
+    assert "Windows Fixed Drives & Free Space Inspector" in text
+    assert "=== FIXED DRIVES & FREE SPACE" in text
+
+
+def test_slugify_and_drive_space_regexes():
+    ms1 = re.match(r"^(slugify|kebab\s+case|snake\s+case)\s+(.+)$", "slugify Hello World 2026!", re.I)
+    assert ms1 is not None and ms1.group(1).lower() == "slugify"
+    ms2 = re.match(r"^(slugify|kebab\s+case|snake\s+case)\s+(.+)$", "snake case Ash Wake Router", re.I)
+    assert ms2 is not None and "snake" in ms2.group(1).lower()
+    assert re.search(r"\b(?:disk\s+space|drive\s+space|free\s+space|logical\s+drives|volumes)\b", "disk space") is not None
+    assert re.search(r"\b(?:disk\s+space|drive\s+space|free\s+space|logical\s+drives|volumes)\b", "free space") is not None
