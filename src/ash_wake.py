@@ -2417,6 +2417,52 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Number Product & Numeric Clamper ("product nums 2,3,4", "clamp num 15 min 0 max 10")
+    _m_pc197 = re.match(
+        r"^(?:prod(?:uct)?\s+nums?\s+(.+)|clamp\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?))$",
+        command.strip(),
+        re.I,
+    )
+    if _m_pc197:
+        if _m_pc197.group(1) is not None:
+            _raw_pd = re.findall(r"-?\d+(?:\.\d+)?", _m_pc197.group(1))
+            if not _raw_pd:
+                return "Master, no numbers were found to multiply."
+            _vals_pd = [float(x) if "." in x else int(x) for x in _raw_pd]
+            _prod_v = 1
+            for _x_pd in _vals_pd:
+                _prod_v = _prod_v * _x_pd
+            _pc197_out = f"{_prod_v:g}" if isinstance(_prod_v, float) else str(_prod_v)
+            _pc197_lbl = f"Product ({len(_vals_pd)})"
+        else:
+            _val_c = float(_m_pc197.group(2))
+            _min_c = float(_m_pc197.group(3))
+            _max_c = float(_m_pc197.group(4))
+            if _min_c > _max_c:
+                _min_c, _max_c = _max_c, _min_c
+            _cl_v = max(_min_c, min(_max_c, _val_c))
+            _pc197_out = f"{_cl_v:g}"
+            _pc197_lbl = f"Clamp [{_min_c:g}..{_max_c:g}]"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pc197_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_pc197_lbl}] {_pc197_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_pc197_lbl}: {_pc197_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Established TCP Connections Count Inspector ("established tcp count", "established connections count")
+    if re.search(r"\b(?:established\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+established\s+count)\b", _low_nl):
+        _ps_ec = "(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rec197 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ec],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ec197_out = (_rec197.stdout or "").strip()
+        if _ec197_out:
+            print(f"\n=== ESTABLISHED TCP ===\n  - {_ec197_out} established TCP connections", flush=True)
+            return f"Established TCP: {_ec197_out}, Master."
+        return "Master, I couldn't count established TCP connections right now."
+
     # Offline Number Sum & Edge Trimmer ("sum nums 4,1,9", "trim edges 2 abcdef")
     _m_se196 = re.match(
         r"^(?:sum\s+nums?\s+(.+)|trim\s+edges\s+(\d+)\s+(.+))$",

@@ -3088,3 +3088,18 @@ def test_sum_trim_edges_and_listen_count_196_regexes():
     me1 = re.match(r"^(?:sum\s+nums?\s+(.+)|trim\s+edges\s+(\d+)\s+(.+))$", "trim edges 2 abcdef", re.I | re.DOTALL)
     assert me1 is not None and me1.group(2) == "2" and me1.group(3) == "abcdef"
     assert re.search(r"\b(?:listen(?:ing)?\s+(?:ports?\s+)?count|open\s+ports\s+count)\b", "listen count") is not None
+
+
+def test_product_clamp_and_established_tcp_197_present():
+    text = _read_wake()
+    assert "Offline Number Product & Numeric Clamper" in text
+    assert "Windows Established TCP Connections Count Inspector" in text
+    assert "-State Established" in text
+
+
+def test_product_clamp_and_established_tcp_197_regexes():
+    mp1 = re.match(r"^(?:prod(?:uct)?\s+nums?\s+(.+)|clamp\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?))$", "product nums 2, 3, 4", re.I)
+    assert mp1 is not None and "2" in mp1.group(1) and "4" in mp1.group(1)
+    mc1 = re.match(r"^(?:prod(?:uct)?\s+nums?\s+(.+)|clamp\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?))$", "clamp num 15 min 0 max 10", re.I)
+    assert mc1 is not None and mc1.group(2) == "15" and mc1.group(3) == "0" and mc1.group(4) == "10"
+    assert re.search(r"\b(?:established\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+established\s+count)\b", "established tcp count") is not None
