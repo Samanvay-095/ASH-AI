@@ -3478,3 +3478,18 @@ def test_mad_ratio_dedup_ci_and_inbound_firewall_count_223_regexes():
     md1 = re.match(r"^(?:mad\s+ratio\s+(.+)|dedup\s+ci\s+lines(?:\s+(.+))?)$", "dedup ci lines", re.I | re.DOTALL)
     assert md1 is not None
     assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "inbound firewall rule count") is not None
+
+
+def test_iqm_sort_num_lines_and_outbound_firewall_count_224_present():
+    text = _read_wake()
+    assert "Offline Interquartile Mean & Numeric Line Sorter" in text
+    assert "Windows Outbound Firewall Rule Count Inspector" in text
+    assert "-Direction Outbound" in text
+
+
+def test_iqm_sort_num_lines_and_outbound_firewall_count_224_regexes():
+    mi1 = re.match(r"^(?:iqm\s+(.+)|sort\s+num(?:eric)?\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "iqm 1, 2, 3, 4, 5, 6", re.I | re.DOTALL)
+    assert mi1 is not None and "1" in mi1.group(1) and "6" in mi1.group(1)
+    ms1 = re.match(r"^(?:iqm\s+(.+)|sort\s+num(?:eric)?\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort num lines", re.I | re.DOTALL)
+    assert ms1 is not None
+    assert re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "outbound firewall rule count") is not None

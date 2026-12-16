@@ -2417,6 +2417,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Interquartile Mean & Numeric Line Sorter ("iqm 1,2,3,4,5,6", "sort num lines")
+    _m_is224 = re.match(
+        r"^(?:iqm\s+(.+)|sort\s+num(?:eric)?\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_is224:
+        if _m_is224.group(1) is not None:
+            _raw_iqm = re.findall(r"-?\d+(?:\.\d+)?", _m_is224.group(1))
+            if len(_raw_iqm) < 4:
+                return "Master, please provide at least four numbers for interquartile mean."
+            _vals_iqm = sorted(float(x) for x in _raw_iqm)
+            _n_iqm = len(_vals_iqm)
+            _q1_idx = int(_n_iqm * 0.25)
+            _q3_idx = max(_q1_idx + 1, int(_n_iqm * 0.75))
+            _mid_iqm = _vals_iqm[_q1_idx:_q3_idx] or _vals_iqm
+            _iqm_v = sum(_mid_iqm) / len(_mid_iqm)
+            _is224_out = f"{_iqm_v:.6f}".rstrip("0").rstrip(".")
+            _is224_lbl = f"IQM ({len(_mid_iqm)}/{_n_iqm})"
+        else:
+            _sn_dir = (_m_is224.group(2) or "asc").lower()
+            _sn_in = (_m_is224.group(3) or "").strip()
+            if not _sn_in or _sn_in.lower() == "clipboard":
+                _rget_is = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sn_in = (_rget_is.stdout or "").strip()
+                if not _sn_in:
+                    return "Your clipboard is empty right now, Master."
+            _sn_items = [ln.strip() for ln in _sn_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            def _num_key_224(_s):
+                _fm = re.search(r"-?\d+(?:\.\d+)?", _s)
+                return (0, float(_fm.group(0)), _s.lower()) if _fm else (1, 0.0, _s.lower())
+            _sn_sorted = sorted(_sn_items, key=_num_key_224, reverse=(_sn_dir == "desc"))
+            _is224_out = "\n".join(_sn_sorted)
+            _is224_lbl = f"Num-sorted ({len(_sn_sorted)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _is224_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_is224_lbl}] {_is224_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_is224_lbl}: {_is224_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Firewall Rule Count Inspector ("outbound firewall rule count")
+    if re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_of = "(Get-NetFirewallRule -Direction Outbound -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rof224 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_of],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _of224_out = (_rof224.stdout or "").strip()
+        if _of224_out:
+            print(f"\n=== OUTBOUND FIREWALL RULES ===\n  - {_of224_out} outbound firewall rules", flush=True)
+            return f"Outbound firewall rules: {_of224_out}, Master."
+        return "Master, I couldn't count outbound firewall rules right now."
+
     # Offline MAD Ratio & Case-Insensitive Line Dedup ("mad ratio 1,2,3,4,10", "dedup ci lines")
     _m_md223 = re.match(
         r"^(?:mad\s+ratio\s+(.+)|dedup\s+ci\s+lines(?:\s+(.+))?)$",
