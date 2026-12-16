@@ -1742,3 +1742,28 @@ def test_entity_extractor_and_listening_ports_regexes():
     mp1 = re.match(r"^(?:check\s+port|who\s+is\s+using\s+port|port\s+owner|port\s+info)\s+(\d{1,5})$", "check port 11434", re.I)
     assert mp1 is not None and mp1.group(1) == "11434"
     assert re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+ports)\b", "listening ports") is not None
+
+
+def test_escaper_and_scheduled_tasks_present():
+    text = _read_wake()
+    assert "Offline Regex & JSON String Escaper/Unescaper" in text
+    assert "Windows Scheduled Tasks Inspector" in text
+    assert "Get-ScheduledTask" in text
+
+
+def test_escaper_and_scheduled_tasks_regexes():
+    me1 = re.match(
+        r"^(escape\s+regex|regex\s+escape|json\s+escape|escape\s+json|json\s+unescape|unescape\s+json)(?:\s+(.+))?$",
+        "escape regex foo.bar[0]+baz",
+        re.I,
+    )
+    assert me1 is not None and me1.group(1).lower() == "escape regex" and me1.group(2) == "foo.bar[0]+baz"
+    me2 = re.match(
+        r"^(escape\s+regex|regex\s+escape|json\s+escape|escape\s+json|json\s+unescape|unescape\s+json)(?:\s+(.+))?$",
+        "json escape",
+        re.I,
+    )
+    assert me2 is not None and me2.group(2) is None
+    ms1 = re.match(r"^(?:check\s+task|scheduled\s+task|task\s+status)\s+([A-Za-z0-9._ -]{2,48})$", "check task OneDrive", re.I)
+    assert ms1 is not None and ms1.group(1) == "OneDrive"
+    assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|custom\s+scheduled\s+tasks)\b", "scheduled tasks") is not None

@@ -1684,6 +1684,45 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Regex & JSON String Escaper/Unescaper ("escape regex <text>", "json escape <text>", "json unescape <text>")
+    _m_esc = re.match(
+        r"^(escape\s+regex|regex\s+escape|json\s+escape|escape\s+json|json\s+unescape|unescape\s+json)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_esc:
+        import json as _json110
+        _esc_mode = _m_esc.group(1).lower()
+        _esc_src = (_m_esc.group(2) or "")
+        if not _esc_src.strip() or _esc_src.strip().lower() == "clipboard":
+            _rget_es = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _esc_src = (_rget_es.stdout or "").rstrip("\r\n")
+            if not _esc_src:
+                return "Your clipboard is empty right now, Master."
+        if "regex" in _esc_mode:
+            _esc_out = re.escape(_esc_src)
+            _esc_lbl = "Regex-escaped"
+        elif "unescape" in _esc_mode:
+            _wrapped = _esc_src if (_esc_src.startswith('"') and _esc_src.endswith('"')) else f'"{_esc_src}"'
+            try:
+                _esc_out = str(_json110.loads(_wrapped))
+            except Exception as _ue110:
+                return f"Master, I couldn't unescape that JSON string ({_ue110})."
+            _esc_lbl = "JSON-unescaped"
+        else:
+            _esc_out = _json110.dumps(_esc_src, ensure_ascii=False)[1:-1]
+            _esc_lbl = "JSON-escaped"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _esc_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _prev110 = _esc_out.splitlines()[0][:120] if _esc_out else ""
+        print(f"\n[{_esc_lbl}] {_prev110} (copied to clipboard)", flush=True)
+        return f"{_esc_lbl} text ({len(_esc_out)} char(s)) and copied to your clipboard, Master."
+
     # Clipboard Entity Extractor ("extract urls", "extract emails", "extract ips")
     _m_ext = re.match(r"^extract\s+(urls?|links?|emails?|ips?|ipv4s?)$", command.strip(), re.I)
     if _m_ext:
