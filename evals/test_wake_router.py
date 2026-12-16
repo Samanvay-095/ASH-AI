@@ -2968,3 +2968,18 @@ def test_sqrt_line_count_and_dns_188_regexes():
     mc1 = re.match(r"^(?:sqrt\s+(-?\d+(?:\.\d+)?)|count\s+lines(?:\s+(.+))?)$", "count lines", re.I | re.DOTALL)
     assert mc1 is not None
     assert re.search(r"\b(?:dns\s+(?:servers|info|config)|nameservers)\b", "dns servers") is not None
+
+
+def test_pow_join_lines_and_hostname_189_present():
+    text = _read_wake()
+    assert "Offline Power Calculator & Line Joiner" in text
+    assert "Windows Hostname & Logged-In User Inspector" in text
+    assert "Win32_ComputerSystem" in text
+
+
+def test_pow_join_lines_and_hostname_189_regexes():
+    mp1 = re.match(r"^(?:pow(?:er)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|join\s+lines(?:\s+(.+))?)$", "pow 2, 8", re.I | re.DOTALL)
+    assert mp1 is not None and mp1.group(1) == "2" and mp1.group(2) == "8"
+    mj1 = re.match(r"^(?:pow(?:er)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|join\s+lines(?:\s+(.+))?)$", "join lines", re.I | re.DOTALL)
+    assert mj1 is not None
+    assert re.search(r"\b(?:hostname\s+(?:info|name)|computer\s+name|whoami\s+(?:info|name)|logged\s+in\s+user)\b", "hostname info") is not None

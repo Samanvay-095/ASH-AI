@@ -2417,6 +2417,59 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Power Calculator & Line Joiner ("pow 2, 8", "join lines , ")
+    _m_pj189 = re.match(
+        r"^(?:pow(?:er)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|join\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_pj189:
+        if _m_pj189.group(1) is not None:
+            _base_p = float(_m_pj189.group(1))
+            _exp_p = float(_m_pj189.group(2))
+            if abs(_exp_p) > 1000:
+                return "Master, exponent magnitude above 1000 is not supported here."
+            _res_p = _base_p ** _exp_p
+            _pj_out = f"{_res_p:.6f}".rstrip("0").rstrip(".")
+            _pj_lbl = f"{_base_p:g}^{_exp_p:g}"
+        else:
+            _sep_in = _m_pj189.group(3)
+            _sep_str = ", " if _sep_in is None or _sep_in == "" else _sep_in.strip("\"'")
+            _rget_pj = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _jl_txt = (_rget_pj.stdout or "").strip()
+            if not _jl_txt:
+                return "Your clipboard is empty right now, Master."
+            _jl_items = [ln.strip() for ln in _jl_txt.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _pj_out = _sep_str.join(_jl_items)
+            _pj_lbl = f"Joined ({len(_jl_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pj_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_pj_lbl}] {_pj_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_pj_lbl}: {_pj_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Hostname & Logged-In User Inspector ("hostname info", "computer name", "whoami info")
+    if re.search(r"\b(?:hostname\s+(?:info|name)|computer\s+name|whoami\s+(?:info|name)|logged\s+in\s+user)\b", _low_nl):
+        _ps_hn = (
+            "$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$hn = if ($cs -and $cs.Name) { $cs.Name } else { $env:COMPUTERNAME }; "
+            "$usr = if ($cs -and $cs.UserName) { $cs.UserName } else { \"$env:USERDOMAIN\\$env:USERNAME\" }; "
+            "Write-Output \"Host: $hn | User: $usr | Domain: $($cs.Domain)\""
+        )
+        _rhn = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_hn],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _hnout189 = (_rhn.stdout or "").strip()
+        if _hnout189:
+            print(f"\n=== HOST & USER ===\n  - {_hnout189}", flush=True)
+            return f"Host info: {_hnout189}, Master."
+        return "Master, I couldn't read Windows hostname details right now."
+
     # Offline Square Root & Line Counter ("sqrt 144", "count lines")
     _m_sl188 = re.match(
         r"^(?:sqrt\s+(-?\d+(?:\.\d+)?)|count\s+lines(?:\s+(.+))?)$",
