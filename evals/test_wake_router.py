@@ -3823,3 +3823,18 @@ def test_kld_word_var_and_outbound_allow_firewall_profile_summary_246_regexes():
     sw1 = re.match(r"^(?:kld\s+(.+)|sort\s+(?:by\s+)?word\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word var", re.I | re.DOTALL)
     assert sw1 is not None
     assert re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "outbound allow firewall profile summary") is not None
+
+
+def test_xent_char_var_and_inbound_block_firewall_profile_summary_247_present():
+    text = _read_wake()
+    assert "Offline Cross-Entropy vs Uniform & Char-Length-Variance Line Sorter" in text
+    assert "Windows Inbound Block Firewall Profile Summary Inspector" in text
+    assert "-Direction Inbound -Action Block" in text
+
+
+def test_xent_char_var_and_inbound_block_firewall_profile_summary_247_regexes():
+    mx1 = re.match(r"^(?:xent\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "xent 10, 20, 30", re.I | re.DOTALL)
+    assert mx1 is not None and "10" in mx1.group(1) and "30" in mx1.group(1)
+    sc1 = re.match(r"^(?:xent\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char var", re.I | re.DOTALL)
+    assert sc1 is not None
+    assert re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "inbound block firewall profile summary") is not None

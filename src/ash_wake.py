@@ -2417,6 +2417,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Cross-Entropy vs Uniform & Char-Length-Variance Line Sorter ("xent 10,20,30", "sort by char var")
+    _m_xc247 = re.match(
+        r"^(?:xent\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_xc247:
+        if _m_xc247.group(1) is not None:
+            import math as _m247
+            _raw_xent = re.findall(r"-?\d+(?:\.\d+)?", _m_xc247.group(1))
+            if len(_raw_xent) < 2:
+                return "Master, please provide at least two numbers for cross-entropy."
+            _vals_xent = [float(x) for x in _raw_xent]
+            if any(x < 0 for x in _vals_xent):
+                return "Master, cross-entropy weights cannot be negative."
+            _tot_xent = sum(_vals_xent)
+            if _tot_xent <= 0:
+                return "Master, cross-entropy weight sum must be positive."
+            _k_xent = len(_vals_xent)
+            _p_xent = [x / _tot_xent for x in _vals_xent]
+            _u_xent = 1.0 / _k_xent
+            _xent_v = -sum(pi * _m247.log2(_u_xent) for pi in _p_xent if pi > 0)
+            _xc247_out = f"{_xent_v:.6f}".rstrip("0").rstrip(".")
+            _xc247_lbl = f"XEnt ({_k_xent})"
+        else:
+            _cv_dir247 = (_m_xc247.group(2) or "asc").lower()
+            _cv_in247 = (_m_xc247.group(3) or "").strip()
+            if not _cv_in247 or _cv_in247.lower() == "clipboard":
+                _rget_xc247 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _cv_in247 = (_rget_xc247.stdout or "").strip()
+                if not _cv_in247:
+                    return "Your clipboard is empty right now, Master."
+            def _char_var_247(_s):
+                _lens = [len(ch) for ch in _s]
+                if not _lens:
+                    return 0.0
+                _mu = sum(_lens) / len(_lens)
+                return sum((x - _mu) ** 2 for x in _lens) / len(_lens)
+            _cv_items247 = [ln.strip() for ln in _cv_in247.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _cv_sorted247 = sorted(
+                _cv_items247,
+                key=lambda s: (_char_var_247(s), s.lower()),
+                reverse=(_cv_dir247 == "desc"),
+            )
+            _xc247_out = "\n".join(_cv_sorted247)
+            _xc247_lbl = f"Char-var sorted ({len(_cv_sorted247)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _xc247_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_xc247_lbl}] {_xc247_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_xc247_lbl}: {_xc247_out[:90]} (copied to your clipboard), Master."
+
     # Offline KL Divergence vs Uniform & Word-Length-Variance Line Sorter ("kld 10,20,30", "sort by word var")
     _m_kw246 = re.match(
         r"^(?:kld\s+(.+)|sort\s+(?:by\s+)?word\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
