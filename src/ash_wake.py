@@ -2417,6 +2417,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Mode & Ordered Unique Line Filter ("mode 1,2,2,3", "uniq lines")
+    _m_mu221 = re.match(
+        r"^(?:mode\s+(.+)|uniq(?:ue)?\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_mu221:
+        if _m_mu221.group(1) is not None:
+            from collections import Counter as _cnt221
+            _raw_md = re.findall(r"-?\d+(?:\.\d+)?", _m_mu221.group(1))
+            if not _raw_md:
+                return "Master, no numbers were found for mode."
+            _vals_md = [float(x) if "." in x else int(x) for x in _raw_md]
+            _c_md = _cnt221(_vals_md)
+            _max_f = max(_c_md.values())
+            _modes = [k for k, v in _c_md.items() if v == _max_f]
+            _mu221_out = ", ".join(f"{m:g}" if isinstance(m, float) else str(m) for m in _modes) + f" (freq={_max_f})"
+            _mu221_lbl = f"Mode ({len(_vals_md)})"
+        else:
+            _uq_in = (_m_mu221.group(2) or "").strip()
+            if not _uq_in or _uq_in.lower() == "clipboard":
+                _rget_mu = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _uq_in = (_rget_mu.stdout or "").strip()
+                if not _uq_in:
+                    return "Your clipboard is empty right now, Master."
+            _seen_uq = set()
+            _uq_items = []
+            for _ln_u in _uq_in.replace("\r\n", "\n").splitlines():
+                _s_u = _ln_u.strip()
+                if _s_u and _s_u not in _seen_uq:
+                    _seen_uq.add(_s_u)
+                    _uq_items.append(_s_u)
+            _mu221_out = "\n".join(_uq_items)
+            _mu221_lbl = f"Unique lines ({len(_uq_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mu221_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_mu221_lbl}] {_mu221_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_mu221_lbl}: {_mu221_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Enabled Firewall Rule Count Inspector ("enabled firewall rule count")
+    if re.search(r"\benabled\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_ef = "(Get-NetFirewallRule -Enabled True -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _ref221 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ef],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ef221_out = (_ref221.stdout or "").strip()
+        if _ef221_out:
+            print(f"\n=== ENABLED FIREWALL RULES ===\n  - {_ef221_out} enabled firewall rules", flush=True)
+            return f"Enabled firewall rules: {_ef221_out}, Master."
+        return "Master, I couldn't count enabled firewall rules right now."
+
     # Offline T-Interval Mean & Line Suffixer ("tci 10,12,14", "suffix lines ;")
     _m_ts220 = re.match(
         r"^(?:tci\s+(.+)|suffix\s+lines\s+(\S+)(?:\s+(.+))?)$",

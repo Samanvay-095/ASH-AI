@@ -3433,3 +3433,18 @@ def test_tci_suffix_lines_and_firewall_rule_count_220_regexes():
     ms1 = re.match(r"^(?:tci\s+(.+)|suffix\s+lines\s+(\S+)(?:\s+(.+))?)$", "suffix lines ;", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(2) == ";"
     assert re.search(r"\b(?:windows\s+)?firewall\s+rules?\s+count\b", "firewall rule count") is not None
+
+
+def test_mode_uniq_lines_and_enabled_firewall_count_221_present():
+    text = _read_wake()
+    assert "Offline Mode & Ordered Unique Line Filter" in text
+    assert "Windows Enabled Firewall Rule Count Inspector" in text
+    assert "-Enabled True" in text
+
+
+def test_mode_uniq_lines_and_enabled_firewall_count_221_regexes():
+    mm1 = re.match(r"^(?:mode\s+(.+)|uniq(?:ue)?\s+lines(?:\s+(.+))?)$", "mode 1, 2, 2, 3", re.I | re.DOTALL)
+    assert mm1 is not None and "2" in mm1.group(1)
+    mu1 = re.match(r"^(?:mode\s+(.+)|uniq(?:ue)?\s+lines(?:\s+(.+))?)$", "uniq lines", re.I | re.DOTALL)
+    assert mu1 is not None
+    assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "enabled firewall rule count") is not None
