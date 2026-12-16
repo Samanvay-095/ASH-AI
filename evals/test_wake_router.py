@@ -2033,3 +2033,19 @@ def test_color_contrast_and_timezone_locale_regexes():
     assert mc2 is not None and mc2.group(1) == "000000" and mc2.group(2) == "ffffff"
     assert re.search(r"\b(?:timezone\s+info|time\s+zone|locale\s+info|system\s+locale|keyboard\s+layout)\b", "timezone info") is not None
     assert re.search(r"\b(?:timezone\s+info|time\s+zone|locale\s+info|system\s+locale|keyboard\s+layout)\b", "locale info") is not None
+
+
+def test_semver_and_env_inspector_present():
+    text = _read_wake()
+    assert "Offline SemVer Parser, Comparator & Bumper" in text
+    assert "Windows Environment Variables & PATH Inspector" in text
+    assert "PATH ENTRIES" in text
+
+
+def test_semver_and_env_inspector_regexes():
+    ms1 = re.match(r"^(?:semver(?:\s+info|\s+parse)?|parse\s+semver)\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$", "semver 1.2.3-alpha.1", re.I)
+    assert ms1 is not None and ms1.group(1) == "1.2.3-alpha.1"
+    me1 = re.match(r"^(?:check\s+env|env\s+var|get\s+env)\s+([A-Za-z_][A-Za-z0-9_]{0,63})$", "check env PATH", re.I)
+    assert me1 is not None and me1.group(1) == "PATH"
+    assert re.search(r"\b(?:path\s+entries|env\s+path|path\s+list)\b", "path entries") is not None
+    assert re.search(r"\b(?:env\s+vars|environment\s+variables|list\s+env)\b", "env vars") is not None

@@ -1684,6 +1684,102 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline SemVer Parser, Comparator & Bumper ("semver <v>", "compare semver <a > <b>", "bump semver <v> <part>")
+    _m_sv_cmp = re.match(
+        r"^(?:compare\s+semver|semver\s+cmp)\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)[,\s]+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$",
+        command.strip(),
+        re.I,
+    )
+    _m_sv_bmp = re.match(
+        r"^(?:bump\s+semver|semver\s+bump)\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\s+(major|minor|patch)$",
+        command.strip(),
+        re.I,
+    )
+    _m_sv_inf = re.match(
+        r"^(?:semver(?:\s+info|\s+parse)?|parse\s+semver)\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_sv_cmp or _m_sv_bmp or _m_sv_inf:
+        _sv_pat = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$")
+
+        def _sv_key(ver_str: str):
+            _sm = _sv_pat.match(ver_str.strip())
+            if not _sm:
+                return None
+            _maj, _min, _pat = int(_sm.group(1)), int(_sm.group(2)), int(_sm.group(3))
+            _pre = _sm.group(4)
+            _pre_tuple = (1, ()) if _pre is None else (0, tuple(int(x) if x.isdigit() else x for x in _pre.split(".")))
+            return (_maj, _min, _pat, _pre_tuple)
+
+        if _m_sv_cmp:
+            _va, _vb = _m_sv_cmp.group(1).strip(), _m_sv_cmp.group(2).strip()
+            _ka, _kb = _sv_key(_va), _sv_key(_vb)
+            if _ka is None or _kb is None:
+                return "Master, please provide valid SemVer strings (e.g. 1.2.3)."
+            if _ka < _kb:
+                _rel128 = f"{_va} < {_vb}"
+            elif _ka > _kb:
+                _rel128 = f"{_va} > {_vb}"
+            else:
+                _rel128 = f"{_va} == {_vb}"
+            _sv_out = f"SemVer compare: {_rel128}"
+            _sv_copy = _rel128
+        elif _m_sv_bmp:
+            _vbmp = _m_sv_bmp.group(1).strip()
+            _bpart = _m_sv_bmp.group(2).lower()
+            _sm = _sv_pat.match(_vbmp)
+            if not _sm:
+                return f"Master, '{_vbmp}' is not a valid SemVer string."
+            _maj, _min, _pat = int(_sm.group(1)), int(_sm.group(2)), int(_sm.group(3))
+            if _bpart == "major":
+                _next_v = f"{_maj + 1}.0.0"
+            elif _bpart == "minor":
+                _next_v = f"{_maj}.{_min + 1}.0"
+            else:
+                _next_v = f"{_maj}.{_min}.{_pat + 1}"
+            _sv_out = f"Bump {_vbmp} ({_bpart}) -> {_next_v}"
+            _sv_copy = _next_v
+        else:
+            _vinf = _m_sv_inf.group(1).strip()
+            _sm = _sv_pat.match(_vinf)
+            if not _sm:
+                return f"Master, '{_vinf}' is not a valid SemVer string."
+            _pre_s = _sm.group(4) or "none"
+            _bld_s = _sm.group(5) or "none"
+            _sv_out = f"SemVer {_vinf}: Major={_sm.group(1)}, Minor={_sm.group(2)}, Patch={_sm.group(3)}, Pre={_pre_s}, Build={_bld_s}"
+            _sv_copy = _vinf
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sv_copy],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[SemVer] {_sv_out} (copied '{_sv_copy}' to clipboard)", flush=True)
+        return f"{_sv_out} (copied '{_sv_copy}' to clipboard), Master."
+
+    # Windows Environment Variables & PATH Inspector ("env vars", "path entries", "check env <VAR>")
+    _m_env1 = re.match(r"^(?:check\s+env|env\s+var|get\s+env)\s+([A-Za-z_][A-Za-z0-9_]{0,63})$", command.strip(), re.I)
+    _is_path_e = bool(re.search(r"\b(?:path\s+entries|env\s+path|path\s+list)\b", _low_nl))
+    _is_env_all = bool(re.search(r"\b(?:env\s+vars|environment\s+variables|list\s+env)\b", _low_nl))
+    if _m_env1 or _is_path_e or _is_env_all:
+        if _m_env1:
+            _ename = _m_env1.group(1)
+            _eval = os.environ.get(_ename)
+            if _eval is None:
+                return f"Environment variable '{_ename}' is not set in this session, Master."
+            _ev_prev = _eval if len(_eval) <= 180 else _eval[:177] + "..."
+            print(f"\n[ENV {_ename}] {_ev_prev}", flush=True)
+            return f"{_ename} = {_ev_prev}, Master."
+        if _is_path_e:
+            _p_dirs = [p.strip() for p in os.environ.get("PATH", "").split(";") if p.strip()]
+            if _p_dirs:
+                print(f"\n=== PATH ENTRIES ({len(_p_dirs)}) ===\n  - " + "\n  - ".join(_p_dirs[:15]), flush=True)
+                return f"PATH has {len(_p_dirs)} entry/entries: {'; '.join(_p_dirs[:3])}, Master."
+            return "PATH is empty right now, Master."
+        _ekeys = sorted(os.environ.keys())[:15]
+        _epairs = [f"{k}={os.environ[k][:40]}" for k in _ekeys]
+        print(f"\n=== ENVIRONMENT VARIABLES (showing {len(_epairs)} of {len(os.environ)}) ===\n  - " + "\n  - ".join(_epairs), flush=True)
+        return f"Found {len(os.environ)} environment variable(s): {', '.join(_ekeys[:5])}, Master."
+
     # Offline WCAG Color Contrast & Luminance Calculator ("contrast #111827 #ffffff", "wcag contrast <fg> <bg>")
     _m_ctr = re.match(
         r"^(?:wcag\s+)?contrast\s+#?([0-9a-fA-F]{6})[,:\s/]+#?([0-9a-fA-F]{6})$",
