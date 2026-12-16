@@ -2687,7 +2687,7 @@ def test_csv_inspector_and_network_adapters_present():
 def test_csv_inspector_and_network_adapters_regexes():
     mc1 = re.match(r"^(?:csv|tsv)\s+(headers|rows|col)(?:\s+(.+))?$", "csv headers", re.I)
     assert mc1 is not None and mc1.group(1).lower() == "headers" and mc1.group(2) is None
-    mc2 = re.match(r"^(?:csv|tsv)\s+(headers|rows|col)(?:\s+(.+))?$", "csv col name :: name,age\nAsh,18", re.I)
+    mc2 = re.match(r"^(?:csv|tsv)\s+(headers|rows|col)(?:\s+(.+))?$", "csv col name :: name,age\nAsh,18", re.I | re.DOTALL)
     assert mc2 is not None and mc2.group(1).lower() == "col" and "name" in mc2.group(2)
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|net\s+interfaces|network\s+interfaces)\b", "network adapters") is not None
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|net\s+interfaces|network\s+interfaces)\b", "ip info") is not None
