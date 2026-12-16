@@ -2417,6 +2417,55 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Numeric Range & Text Replacer ("range 4,1,9", "replace text foo=bar foobar")
+    _m_rr195 = re.match(
+        r"^(?:range\s+(.+)|replace\s+text\s+old=(\S+)\s+new=(\S+)\s+(.+))$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rr195:
+        if _m_rr195.group(1) is not None:
+            _raw_rg = re.findall(r"-?\d+(?:\.\d+)?", _m_rr195.group(1))
+            if not _raw_rg:
+                return "Master, no numbers were found for range."
+            _vals_rg = [float(x) if "." in x else int(x) for x in _raw_rg]
+            _span_v = max(_vals_rg) - min(_vals_rg)
+            _rr_out = f"{_span_v:g}" if isinstance(_span_v, float) else str(_span_v)
+            _rr_lbl = f"Range ({len(_vals_rg)})"
+        else:
+            _old_s = _m_rr195.group(2)
+            _new_s = _m_rr195.group(3)
+            _txt_rp = _m_rr195.group(4)
+            if _txt_rp.strip().lower() == "clipboard":
+                _rget_rr = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _txt_rp = (_rget_rr.stdout or "").strip()
+                if not _txt_rp:
+                    return "Your clipboard is empty right now, Master."
+            _rr_out = _txt_rp.replace(_old_s, _new_s)
+            _rr_lbl = f"Replace '{_old_s}'->'{_new_s}'"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rr_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rr_lbl}] {_rr_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rr_lbl}: {_rr_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Active UDP Endpoint Count Inspector ("udp count", "udp endpoints")
+    if re.search(r"\b(?:udp\s+(?:count|endpoints)|active\s+udp)\b", _low_nl):
+        _ps_ud = "(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rud195 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ud],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ud195_out = (_rud195.stdout or "").strip()
+        if _ud195_out:
+            print(f"\n=== UDP ENDPOINTS ===\n  - {_ud195_out} UDP entries", flush=True)
+            return f"UDP endpoints: {_ud195_out}, Master."
+        return "Master, I couldn't count Windows UDP endpoints right now."
+
     # Offline Median Calculator & Suffix Stripper ("median 5,1,9", "strip suffix _bak file_bak")
     _m_ms194 = re.match(
         r"^(?:median\s+(.+)|strip\s+suffix\s+(\S+)\s+(.+))$",

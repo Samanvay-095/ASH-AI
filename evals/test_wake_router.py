@@ -3058,3 +3058,18 @@ def test_median_strip_suffix_and_tcp_count_194_regexes():
     ms1 = re.match(r"^(?:median\s+(.+)|strip\s+suffix\s+(\S+)\s+(.+))$", "strip suffix _bak file_bak", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(2) == "_bak" and ms1.group(3) == "file_bak"
     assert re.search(r"\b(?:tcp\s+(?:count|connections)|active\s+connections\s+count)\b", "tcp count") is not None
+
+
+def test_range_replace_and_udp_count_195_present():
+    text = _read_wake()
+    assert "Offline Numeric Range & Text Replacer" in text
+    assert "Windows Active UDP Endpoint Count Inspector" in text
+    assert "Get-NetUDPEndpoint" in text
+
+
+def test_range_replace_and_udp_count_195_regexes():
+    mr1 = re.match(r"^(?:range\s+(.+)|replace\s+text\s+old=(\S+)\s+new=(\S+)\s+(.+))$", "range 4, 1, 9", re.I | re.DOTALL)
+    assert mr1 is not None and "4" in mr1.group(1) and "9" in mr1.group(1)
+    rp1 = re.match(r"^(?:range\s+(.+)|replace\s+text\s+old=(\S+)\s+new=(\S+)\s+(.+))$", "replace text old=foo new=bar foobar", re.I | re.DOTALL)
+    assert rp1 is not None and rp1.group(2) == "foo" and rp1.group(3) == "bar" and rp1.group(4) == "foobar"
+    assert re.search(r"\b(?:udp\s+(?:count|endpoints)|active\s+udp)\b", "udp count") is not None
