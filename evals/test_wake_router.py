@@ -1291,3 +1291,17 @@ def test_word_counter_and_runtime_versions_regexes():
     assert re.search(r"\b(?:word\s+count|count\s+words|text\s+stats|clipboard\s+stats)\b", "clipboard stats") is not None
     assert re.search(r"\b(?:runtime\s+versions|dev\s+versions|check\s+runtimes|toolchain\s+versions)\b", "runtime versions") is not None
     assert re.search(r"\b(?:runtime\s+versions|dev\s+versions|check\s+runtimes|toolchain\s+versions)\b", "dev versions") is not None
+
+
+def test_json_formatter_and_startup_apps_present():
+    text = _read_wake()
+    assert "Clipboard JSON Pretty-Printer & Minifier" in text
+    assert "Windows Startup Apps & Autorun Inspector" in text
+    assert "Win32_StartupCommand" in text
+
+
+def test_json_formatter_and_startup_apps_regexes():
+    assert re.search(r"\b(?:format\s+json|prettify\s+json|pretty\s+json|minify\s+json|compact\s+json)\b", "format json") is not None
+    assert re.search(r"\b(?:format\s+json|prettify\s+json|pretty\s+json|minify\s+json|compact\s+json)\b", "minify json") is not None
+    assert re.search(r"\b(?:startup\s+apps|startup\s+programs|autorun\s+check|boot\s+apps)\b", "startup apps") is not None
+    assert re.search(r"\b(?:startup\s+apps|startup\s+programs|autorun\s+check|boot\s+apps)\b", "autorun check") is not None
