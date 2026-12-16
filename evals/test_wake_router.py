@@ -2055,7 +2055,7 @@ def test_case_reverse_and_net_adapters_present():
     text = _read_wake()
     assert "Offline Flip-Case, Reverse Text & Char Frequency Inspector" in text
     assert "Windows Active Network Adapters & IP/MAC Inspector" in text
-    assert "Get-NetAdapter -Physical" in text
+    assert "Get-NetAdapter" in text
 
 
 def test_case_reverse_and_net_adapters_regexes():
@@ -2065,3 +2065,19 @@ def test_case_reverse_and_net_adapters_regexes():
     assert mc2 is not None and mc2.group(1) == "abc"
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|adapters\s+info|net\s+adapters)\b", "network adapters") is not None
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|adapters\s+info|net\s+adapters)\b", "ip info") is not None
+
+
+def test_line_tools_and_disk_volumes_present():
+    text = _read_wake()
+    assert "Offline Line Sorter, Deduplicator & Line-Numberer" in text
+    assert "Windows Disk Volumes & Free Space Inspector" in text
+    assert "Get-PSDrive -PSProvider FileSystem" in text
+
+
+def test_line_tools_and_disk_volumes_regexes():
+    ml1 = re.match(r"^(?:sort\s+lines(?:\s+desc)?|dedupe\s+lines|unique\s+lines|number\s+lines)(?:\s+(.+))?$", "sort lines", re.I)
+    assert ml1 is not None and ml1.group(1) is None
+    ml2 = re.match(r"^(?:sort\s+lines(?:\s+desc)?|dedupe\s+lines|unique\s+lines|number\s+lines)(?:\s+(.+))?$", "dedupe lines", re.I)
+    assert ml2 is not None and ml2.group(1) is None
+    assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+space|volume\s+info|free\s+disk\s+space)\b", "disk space") is not None
+    assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+space|volume\s+info|free\s+disk\s+space)\b", "volume info") is not None

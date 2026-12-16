@@ -1684,6 +1684,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Line Sorter, Deduplicator & Line-Numberer ("sort lines", "dedupe lines", "number lines")
+    _m_l130 = re.match(
+        r"^(?:sort\s+lines(?:\s+desc)?|dedupe\s+lines|unique\s+lines|number\s+lines)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_l130:
+        _l_head = command.strip().lower()
+        _l_in = (_m_l130.group(1) or "")
+        if not _l_in.strip() or _l_in.strip().lower() == "clipboard":
+            _rget_l130 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _l_in = (_rget_l130.stdout or "").rstrip("\r\n")
+            if not _l_in:
+                return "Your clipboard is empty right now, Master."
+        _raw_lines = _l_in.splitlines()
+        if _l_head.startswith("sort lines"):
+            _rev_sort = "desc" in _l_head.split()[:3]
+            _res_lines = sorted(_raw_lines, key=lambda s: s.lower(), reverse=_rev_sort)
+            _l_lbl = f"Sorted {len(_res_lines)} line(s)"
+        elif _l_head.startswith(("dedupe lines", "unique lines")):
+            _seen130 = set()
+            _res_lines = []
+            for _ln in _raw_lines:
+                if _ln not in _seen130:
+                    _seen130.add(_ln)
+                    _res_lines.append(_ln)
+            _l_lbl = f"Deduplicated {len(_raw_lines)} -> {len(_res_lines)} line(s)"
+        else:
+            _res_lines = [f"{idx}: {ln}" for idx, ln in enumerate(_raw_lines, start=1)]
+            _l_lbl = f"Numbered {len(_res_lines)} line(s)"
+        _l_out = "\n".join(_res_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _l_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_l_lbl}] (copied to clipboard)", flush=True)
+        return f"{_l_lbl} and copied to your clipboard, Master."
+
+    # Windows Disk Volumes & Free Space Inspector ("disk space", "drive space", "storage space", "volume info")
+    if re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+space|volume\s+info|free\s+disk\s+space)\b", _low_nl):
+        _ps_dsk = (
+            "Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | "
+            "Where-Object { ($_.Used + $_.Free) -gt 0 } | "
+            "ForEach-Object { "
+            "$tot = [math]::Round(($_.Used + $_.Free) / 1GB, 1); "
+            "$free = [math]::Round($_.Free / 1GB, 1); "
+            "$pct = [math]::Round(($_.Free / ($_.Used + $_.Free)) * 100, 1); "
+            "\"$($_.Name): $free GB free / $tot GB total (${pct}% free)\" "
+            "}"
+        )
+        _rdsk = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dsk],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist130 = [ln.strip() for ln in (_rdsk.stdout or "").splitlines() if ln.strip()]
+        if _dlist130:
+            print(f"\n=== DISK VOLUMES ({len(_dlist130)}) ===\n  - " + "\n  - ".join(_dlist130), flush=True)
+            return f"Disk space: {'; '.join(_dlist130[:4])}, Master."
+        return "Master, I couldn't read Windows disk volume stats right now."
+
     # Offline Flip-Case, Reverse Text & Char Frequency Inspector ("flip case <text>", "reverse text <text>", "char freq <text>")
     _m_c129 = re.match(
         r"^(?:flip\s+case|swap\s+case|reverse\s+(?:text|string)|char\s+freq|character\s+frequency)(?:\s+(.+))?$",
