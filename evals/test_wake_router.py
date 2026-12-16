@@ -1521,3 +1521,18 @@ def test_regex_tester_and_audio_devices_regexes():
     assert mr2 is not None and mr2.group(1) == "[A-Z]+"
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|audio\s+endpoints|mic\s+and\s+speakers|sound\s+cards?)\b", "audio devices") is not None
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|audio\s+endpoints|mic\s+and\s+speakers|sound\s+cards?)\b", "sound devices") is not None
+
+
+def test_dotenv_to_json_and_service_inspector_present():
+    text = _read_wake()
+    assert "Clipboard .env-to-JSON Converter" in text
+    assert "Windows Service Status Inspector" in text
+    assert "Get-Service" in text
+
+
+def test_dotenv_to_json_and_service_inspector_regexes():
+    assert re.search(r"\b(?:env\s+to\s+json|dotenv\s+to\s+json|parse\s+dotenv|parse\s+env)\b", "env to json") is not None
+    assert re.search(r"\b(?:env\s+to\s+json|dotenv\s+to\s+json|parse\s+dotenv|parse\s+env)\b", "dotenv to json") is not None
+    ms = re.match(r"^(?:service\s+status|check\s+service|windows\s+service)\s+([A-Za-z0-9._ -]{2,48})$", "check service ollama", re.I)
+    assert ms is not None and ms.group(1) == "ollama"
+    assert re.search(r"\b(?:running\s+services|windows\s+services|services\s+summary)\b", "running services") is not None

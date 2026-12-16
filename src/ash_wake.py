@@ -1513,6 +1513,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Cron & AV      : 'explain cron */15 * * * *' | 'defender status' | 'antivirus status'\n"
             "  SemVer & GPU   : 'bump patch 1.2.3' | 'parse semver v2.0.1' | 'gpu specs' | 'vram info'\n"
             "  Regex & Audio  : 'regex test <pat>' | 'regex match <pat>' | 'audio devices' | 'sound devices'\n"
+            "  Env & Service  : 'env to json' | 'dotenv to json' | 'service status <name>' | 'running services'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1672,6 +1673,83 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard .env-to-JSON Converter ("env to json", "dotenv to json", "parse dotenv")
+    if re.search(r"\b(?:env\s+to\s+json|dotenv\s+to\s+json|parse\s+dotenv|parse\s+env)\b", _low_nl):
+        import json as _json97
+        _renv = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _e_raw = (_renv.stdout or "").strip()
+        if not _e_raw:
+            return "Your clipboard is empty right now, Master."
+        _env_map = {}
+        for _ln in _e_raw.splitlines():
+            _s = _ln.strip()
+            if not _s or _s.startswith("#"):
+                continue
+            if _s.lower().startswith("export "):
+                _s = _s[7:].strip()
+            if "=" not in _s:
+                continue
+            _k, _v = _s.split("=", 1)
+            _k = _k.strip()
+            _v = _v.strip()
+            if len(_v) >= 2 and ((_v[0] == '"' and _v[-1] == '"') or (_v[0] == "'" and _v[-1] == "'")):
+                _v = _v[1:-1]
+            if _k:
+                _env_map[_k] = _v
+        if not _env_map:
+            return "Master, no valid KEY=VALUE pairs were found in your clipboard."
+        _env_json = _json97.dumps(_env_map, indent=2, ensure_ascii=False)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _env_json],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[.env -> JSON] Parsed {len(_env_map)} variable(s) (copied to clipboard)", flush=True)
+        return f"Converted {len(_env_map)} environment variable(s) to JSON and copied to your clipboard, Master."
+
+    # Windows Service Status Inspector ("service status <name>", "check service <name>", "running services", "windows services")
+    _m_svc = re.match(r"^(?:service\s+status|check\s+service|windows\s+service)\s+([A-Za-z0-9._ -]{2,48})$", command.strip(), re.I)
+    _is_svc_sum = bool(re.search(r"\b(?:running\s+services|windows\s+services|services\s+summary)\b", _low_nl))
+    if _m_svc or _is_svc_sum:
+        if _m_svc:
+            _sq = _m_svc.group(1).strip()
+            _ps_svc = (
+                f"Get-Service -ErrorAction SilentlyContinue | "
+                f"Where-Object {{ $_.Name -like '*{_sq}*' -or $_.DisplayName -like '*{_sq}*' }} | "
+                f"Select-Object -First 10 | "
+                f"ForEach-Object {{ \"$($_.Name) ($($_.DisplayName)): $($_.Status) [$($_.StartType)]\" }}"
+            )
+            _rsvc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", _ps_svc],
+                capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+            )
+            _svclist = [ln.strip() for ln in (_rsvc.stdout or "").splitlines() if ln.strip()]
+            if _svclist:
+                print(f"\n=== WINDOWS SERVICES MATCHING '{_sq}' ({len(_svclist)}) ===\n  - " + "\n  - ".join(_svclist), flush=True)
+                return f"Service status for '{_sq}': {'; '.join(_svclist[:3])}, Master."
+            return f"No Windows service matching '{_sq}' was found, Master."
+        _ps_svc_all = (
+            "$all = @(Get-Service -ErrorAction SilentlyContinue); "
+            "$run = @($all | Where-Object { $_.Status -eq 'Running' }); "
+            "$stp = @($all | Where-Object { $_.Status -eq 'Stopped' }); "
+            "Write-Output \"Summary: $($run.Count) Running / $($stp.Count) Stopped ($($all.Count) total)\"; "
+            "$run | Sort-Object Name | Select-Object -First 12 | "
+            "ForEach-Object { \"$($_.Name) ($($_.DisplayName))\" }"
+        )
+        _rsvc_all = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_svc_all],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _svclines = [ln.strip() for ln in (_rsvc_all.stdout or "").splitlines() if ln.strip()]
+        if _svclines:
+            _hdr_svc = _svclines[0]
+            _body_svc = _svclines[1:]
+            print(f"\n=== WINDOWS SERVICES ===\n  {_hdr_svc}\n  - " + "\n  - ".join(_body_svc), flush=True)
+            return f"Windows services: {_hdr_svc}, Master. Sample running services printed in terminal."
+        return "Master, I couldn't query Windows services right now."
 
     # Clipboard Regex Match Tester ("regex test <pattern>", "regex match <pattern>", "regex find <pattern>")
     _m_rx_cmd = re.match(r"^(?:regex\s+(?:test|match|find)|match\s+regex)\s+(.+)$", command.strip(), re.I)
