@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Power Mean & Line Excluder ("pmean 2 2,6", "exclude lines foo")
+    _m_pe211 = re.match(
+        r"^(?:p(?:ower)?\s*-?mean\s+(-?\d+(?:\.\d+)?)\s+(.+)|exclude\s+lines\s+(\S+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_pe211:
+        if _m_pe211.group(1) is not None:
+            _p_exp = float(_m_pe211.group(1))
+            if _p_exp == 0:
+                return "Master, power mean exponent cannot be zero."
+            _raw_pm = re.findall(r"-?\d+(?:\.\d+)?", _m_pe211.group(2))
+            if not _raw_pm:
+                return "Master, no numbers were found for power mean."
+            _vals_pm = [float(x) for x in _raw_pm]
+            if _p_exp < 0 and any(x == 0 for x in _vals_pm):
+                return "Master, negative power mean cannot include zero."
+            if any(x < 0 for x in _vals_pm) and not _p_exp.is_integer():
+                return "Master, negative values require an integer exponent for power mean."
+            _pm_v = (sum(x ** _p_exp for x in _vals_pm) / len(_vals_pm)) ** (1.0 / _p_exp)
+            if isinstance(_pm_v, complex):
+                return "Master, power mean produced a complex number."
+            _pe211_out = f"{_pm_v:.6f}".rstrip("0").rstrip(".")
+            _pe211_lbl = f"PMean(p={_p_exp:g}, n={len(_vals_pm)})"
+        else:
+            _ex_needle = _m_pe211.group(3)
+            _ex_in = (_m_pe211.group(4) or "").strip()
+            if not _ex_in or _ex_in.lower() == "clipboard":
+                _rget_pe = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ex_in = (_rget_pe.stdout or "").strip()
+                if not _ex_in:
+                    return "Your clipboard is empty right now, Master."
+            _ex_items = [
+                ln.strip() for ln in _ex_in.replace("\r\n", "\n").splitlines()
+                if ln.strip() and _ex_needle.lower() not in ln.lower()
+            ]
+            _pe211_out = "\n".join(_ex_items)
+            _pe211_lbl = f"Excluded lines ({len(_ex_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pe211_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_pe211_lbl}] {_pe211_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_pe211_lbl}: {_pe211_out[:90]} (copied to your clipboard), Master."
+
+    # Windows UDP Endpoint Summary Inspector ("udp summary", "udp top ports")
+    if re.search(r"\b(?:udp\s+(?:summary|top\s+ports)|udp\s+ports\s+summary)\b", _low_nl):
+        _ps_us = (
+            "Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Group-Object LocalPort | "
+            "Sort-Object Count -Descending | Select-Object -First 6 | "
+            "ForEach-Object { \"port $($_.Name)=$($_.Count)\" }"
+        )
+        _rus211 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_us],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _us_items = [ln.strip() for ln in (_rus211.stdout or "").splitlines() if ln.strip()]
+        if _us_items:
+            _us211_out = ", ".join(_us_items)
+            print(f"\n=== UDP SUMMARY ===\n  - " + "\n  - ".join(_us_items), flush=True)
+            return f"UDP summary: {_us211_out}, Master."
+        return "Master, I couldn't retrieve UDP endpoint summary right now."
+
     # Offline Contraharmonic Mean & Line Filter ("chmean 2,6", "filter lines foo")
     _m_cf210 = re.match(
         r"^(?:chm(?:ean)?|contra(?:harmonic)?\s*-?mean)\s+(.+)|filter\s+lines\s+(\S+)(?:\s+(.+))?$",

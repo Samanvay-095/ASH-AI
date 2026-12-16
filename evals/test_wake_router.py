@@ -3283,3 +3283,18 @@ def test_chmean_filter_lines_and_tcp_states_210_regexes():
     mf1 = re.match(r"^(?:chm(?:ean)?|contra(?:harmonic)?\s*-?mean)\s+(.+)|filter\s+lines\s+(\S+)(?:\s+(.+))?$", "filter lines foo", re.I | re.DOTALL)
     assert mf1 is not None and mf1.group(2) == "foo"
     assert re.search(r"\b(?:tcp\s+state\s+summary|tcp\s+states?)\b", "tcp state summary") is not None
+
+
+def test_pmean_exclude_lines_and_udp_summary_211_present():
+    text = _read_wake()
+    assert "Offline Power Mean & Line Excluder" in text
+    assert "Windows UDP Endpoint Summary Inspector" in text
+    assert "Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Group-Object LocalPort" in text
+
+
+def test_pmean_exclude_lines_and_udp_summary_211_regexes():
+    mp1 = re.match(r"^(?:p(?:ower)?\s*-?mean\s+(-?\d+(?:\.\d+)?)\s+(.+)|exclude\s+lines\s+(\S+)(?:\s+(.+))?)$", "pmean 2 2, 6", re.I | re.DOTALL)
+    assert mp1 is not None and mp1.group(1) == "2" and "6" in mp1.group(2)
+    me1 = re.match(r"^(?:p(?:ower)?\s*-?mean\s+(-?\d+(?:\.\d+)?)\s+(.+)|exclude\s+lines\s+(\S+)(?:\s+(.+))?)$", "exclude lines foo", re.I | re.DOTALL)
+    assert me1 is not None and me1.group(3) == "foo"
+    assert re.search(r"\b(?:udp\s+(?:summary|top\s+ports)|udp\s+ports\s+summary)\b", "udp summary") is not None
