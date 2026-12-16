@@ -2330,3 +2330,19 @@ def test_slugifier_and_audio_endpoints_regexes():
     assert ms2 is not None and ms2.group(1).lower() == "safe filename" and ms2.group(2) == "report:Q4/final?.pdf"
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+list|microphones\s+list|audio\s+endpoints)\b", "audio devices") is not None
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+list|microphones\s+list|audio\s+endpoints)\b", "microphones list") is not None
+
+
+def test_csv_inspector_and_top_ram_present():
+    text = _read_wake()
+    assert "Offline CSV / TSV Clipboard Inspector" in text
+    assert "Windows Top Memory Processes Inspector" in text
+    assert "Sort-Object WorkingSet64 -Descending" in text
+
+
+def test_csv_inspector_and_top_ram_regexes():
+    mc1 = re.match(r"^(csv|tsv)\s+(info|headers|columns|rows)$", "csv info", re.I)
+    assert mc1 is not None and mc1.group(1).lower() == "csv" and mc1.group(2).lower() == "info"
+    mc2 = re.match(r"^(csv|tsv)\s+(info|headers|columns|rows)$", "tsv headers", re.I)
+    assert mc2 is not None and mc2.group(1).lower() == "tsv" and mc2.group(2).lower() == "headers"
+    assert re.search(r"\b(?:top\s+ram|top\s+memory|memory\s+hogs|ram\s+hogs|top\s+ram\s+processes)\b", "top ram") is not None
+    assert re.search(r"\b(?:top\s+ram|top\s+memory|memory\s+hogs|ram\s+hogs|top\s+ram\s+processes)\b", "memory hogs") is not None

@@ -1684,6 +1684,60 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline CSV / TSV Clipboard Inspector ("csv info", "csv headers", "tsv info")
+    _m_csv148 = re.match(
+        r"^(csv|tsv)\s+(info|headers|columns|rows)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_csv148:
+        import csv as _csv148
+        import io as _io148
+        _c_fmt = _m_csv148.group(1).lower()
+        _c_act = _m_csv148.group(2).lower()
+        _rget_csv = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _csv_raw = (_rget_csv.stdout or "").strip()
+        if not _csv_raw:
+            return "Your clipboard is empty right now, Master."
+        _delim = "\t" if _c_fmt == "tsv" else ","
+        _rows = list(_csv148.reader(_io148.StringIO(_csv_raw), delimiter=_delim))
+        if not _rows:
+            return f"No {_c_fmt.upper()} rows were found in your clipboard, Master."
+        _hdrs = [h.strip() for h in _rows[0]]
+        _data_rows = max(0, len(_rows) - 1)
+        _hdr_str = ", ".join(_hdrs[:15])
+        _csv_summary = f"{_c_fmt.upper()}: {len(_hdrs)} col(s), {_data_rows} data row(s) | Headers: {_hdr_str}"
+        _csv_copy = _hdr_str if _c_act in ("headers", "columns") else _csv_summary
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _csv_copy],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_c_fmt.upper()}] {_csv_summary} (copied to clipboard)", flush=True)
+        return f"{_csv_summary} (copied to your clipboard), Master."
+
+    # Windows Top Memory Processes Inspector ("top ram", "top memory", "memory hogs", "ram hogs")
+    if re.search(r"\b(?:top\s+ram|top\s+memory|memory\s+hogs|ram\s+hogs|top\s+ram\s+processes)\b", _low_nl):
+        _ps_mem = (
+            "Get-Process -ErrorAction SilentlyContinue | "
+            "Sort-Object WorkingSet64 -Descending | Select-Object -First 10 | "
+            "ForEach-Object { "
+            "$mb = [math]::Round($_.WorkingSet64 / 1MB, 1); "
+            "\"$($_.ProcessName) (PID $($_.Id)): $mb MB\" "
+            "}"
+        )
+        _rmem = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_mem],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _mlist148 = [ln.strip() for ln in (_rmem.stdout or "").splitlines() if ln.strip()]
+        if _mlist148:
+            print(f"\n=== TOP MEMORY PROCESSES ({len(_mlist148)}) ===\n  - " + "\n  - ".join(_mlist148), flush=True)
+            return f"Top RAM processes: {'; '.join(_mlist148[:3])}, Master."
+        return "Master, I couldn't read top memory processes right now."
+
     # Offline URL Slugifier & Windows Filename Sanitizer ("slugify <text>", "safe filename <text>", "sanitize filename <text>")
     _m_sl147 = re.match(
         r"^(slugify|safe\s+filename|sanitize\s+filename)(?:\s+(.+))?$",
