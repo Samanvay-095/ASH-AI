@@ -1497,6 +1497,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  JWT & Procs    : 'decode jwt' | 'jwt decode <tok>' | 'top processes' | 'ram hogs'\n"
             "  Slug & Drives  : 'slugify <text>' | 'snake case <text>' | 'disk space' | 'free space'\n"
             "  Case & Uptime  : 'title case <text>' | 'camel case <text>' | 'system uptime' | 'boot time'\n"
+            "  Stats & Stack  : 'word count' | 'clipboard stats' | 'runtime versions' | 'dev versions'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1656,6 +1657,51 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Word, Character & Line Counter ("word count", "clipboard stats", "word count <text>")
+    _m_wc_in = re.match(r"^(?:word\s+count|count\s+words)\s+(.+)$", command.strip(), re.I)
+    _is_wc_cb = bool(re.search(r"\b(?:word\s+count|count\s+words|text\s+stats|clipboard\s+stats)\b", _low_nl))
+    if _m_wc_in or _is_wc_cb:
+        if _m_wc_in:
+            _wtxt = _m_wc_in.group(1)
+        else:
+            _rwc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _wtxt = (_rwc.stdout or "").rstrip("\r\n")
+            if not _wtxt:
+                return "Your clipboard is empty right now, Master."
+        _w_cnt = len(_wtxt.split())
+        _c_cnt = len(_wtxt)
+        _cnws_cnt = len(re.sub(r"\s+", "", _wtxt))
+        _l_cnt = len(_wtxt.splitlines()) if _wtxt else 0
+        _wsum = f"{_w_cnt} words, {_c_cnt} chars ({_cnws_cnt} non-space), {_l_cnt} lines"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _wsum],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Text Stats] {_wsum} (copied to clipboard)", flush=True)
+        return f"Text stats: {_wsum} (copied to clipboard), Master."
+
+    # Windows Dev Toolchain & Runtime Versions Inspector ("runtime versions", "dev versions", "check runtimes")
+    if re.search(r"\b(?:runtime\s+versions|dev\s+versions|check\s+runtimes|toolchain\s+versions)\b", _low_nl):
+        import sys as _sys81
+        _py_ver = _sys81.version.split()[0]
+        _ps_rt = (
+            "$psv = $PSVersionTable.PSVersion.ToString(); "
+            "$gitv = (git --version 2>$null) -replace '^git version\\s*', ''; "
+            "$olv = (ollama --version 2>$null) -replace '^ollama version is\\s*', ''; "
+            "Write-Output \"PowerShell: $psv | Git: $(if($gitv){$gitv}else{'n/a'}) | Ollama: $(if($olv){$olv}else{'n/a'})\""
+        )
+        _rrt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_rt],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tail = (_rrt.stdout or "").strip()
+        _rt_summary = f"Python: {_py_ver}" + (f" | {_tail}" if _tail else "")
+        print(f"\n=== DEV RUNTIME VERSIONS ===\n  {_rt_summary}", flush=True)
+        return f"Dev runtimes: {_rt_summary}, Master."
 
     # Title-Case & Camel-Case Converter ("title case <text>", "camel case <text>")
     _m_case = re.match(r"^(title\s+case|camel\s+case)\s+(.+)$", command.strip(), re.I)

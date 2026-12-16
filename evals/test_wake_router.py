@@ -1276,3 +1276,18 @@ def test_case_converter_and_uptime_regexes():
     assert mc2 is not None and "camel" in mc2.group(1).lower()
     assert re.search(r"\b(?:system\s+uptime|pc\s+uptime|boot\s+time|last\s+boot|uptime)\b", "system uptime") is not None
     assert re.search(r"\b(?:system\s+uptime|pc\s+uptime|boot\s+time|last\s+boot|uptime)\b", "boot time") is not None
+
+
+def test_word_counter_and_runtime_versions_present():
+    text = _read_wake()
+    assert "Word, Character & Line Counter" in text
+    assert "Windows Dev Toolchain & Runtime Versions Inspector" in text
+    assert "=== DEV RUNTIME VERSIONS ===" in text
+
+
+def test_word_counter_and_runtime_versions_regexes():
+    mw = re.match(r"^(?:word\s+count|count\s+words)\s+(.+)$", "word count hello ash ai", re.I)
+    assert mw is not None and mw.group(1) == "hello ash ai"
+    assert re.search(r"\b(?:word\s+count|count\s+words|text\s+stats|clipboard\s+stats)\b", "clipboard stats") is not None
+    assert re.search(r"\b(?:runtime\s+versions|dev\s+versions|check\s+runtimes|toolchain\s+versions)\b", "runtime versions") is not None
+    assert re.search(r"\b(?:runtime\s+versions|dev\s+versions|check\s+runtimes|toolchain\s+versions)\b", "dev versions") is not None
