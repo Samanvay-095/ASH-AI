@@ -1684,6 +1684,80 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline CIDR & IPv4 Subnet Calculator ("subnet 192.168.1.10/24", "cidr 10.0.0.0/16", "ip subnet <cidr>")
+    _m_cidr = re.match(
+        r"^(?:ip\s+subnet|subnet(?:\s+calc)?|cidr(?:\s+calc)?)\s+([0-9.]+/\d{1,2})$",
+        command.strip(),
+        re.I,
+    )
+    if _m_cidr:
+        import ipaddress as _ip111
+        _cidr_raw = _m_cidr.group(1).strip()
+        try:
+            _iface = _ip111.IPv4Interface(_cidr_raw)
+        except Exception as _ce111:
+            return f"Master, '{_cidr_raw}' is not a valid IPv4 CIDR block ({_ce111})."
+        _net = _iface.network
+        _plen = _net.prefixlen
+        if _plen == 32:
+            _usable = 1
+            _hrange = f"{_net.network_address}"
+        elif _plen == 31:
+            _usable = 2
+            _hrange = f"{_net.network_address} - {_net.broadcast_address}"
+        else:
+            _usable = max(0, _net.num_addresses - 2)
+            _hrange = f"{_net.network_address + 1} - {_net.broadcast_address - 1}"
+        _c_out = (
+            f"CIDR {_net.with_prefixlen} | Netmask: {_net.netmask} | Wildcard: {_net.hostmask} | "
+            f"Network: {_net.network_address} | Broadcast: {_net.broadcast_address} | "
+            f"Hosts: {_usable:,} ({_hrange})"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[CIDR Subnet] {_c_out} (copied to clipboard)", flush=True)
+        return f"{_c_out} (copied to your clipboard), Master."
+
+    # Windows DNS Cache & Active DNS Servers Inspector ("dns servers", "dns info", "dns cache", "check dns")
+    _is_dns_cache = bool(re.search(r"\bdns\s+cache\b", _low_nl))
+    _is_dns_srv = bool(re.search(r"\b(?:dns\s+servers|dns\s+info|check\s+dns|dns\s+settings)\b", _low_nl))
+    if _is_dns_cache or _is_dns_srv:
+        if _is_dns_cache:
+            _ps_dc = (
+                "Get-DnsClientCache -ErrorAction SilentlyContinue | "
+                "Where-Object { $_.Type -in @(1,28) -and $_.Data } | "
+                "Sort-Object Entry -Unique | Select-Object -First 15 | "
+                "ForEach-Object { \"$($_.Entry) -> $($_.Data) (TTL: $($_.TimeToLive)s)\" }"
+            )
+            _rdc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", _ps_dc],
+                capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+            )
+            _dclist = [ln.strip() for ln in (_rdc.stdout or "").splitlines() if ln.strip()]
+            if _dclist:
+                print(f"\n=== WINDOWS DNS CACHE ({len(_dclist)}) ===\n  - " + "\n  - ".join(_dclist), flush=True)
+                return f"Found {len(_dclist)} cached DNS record(s): {'; '.join(_dclist[:3])}, Master."
+            return "Windows DNS client cache has no active A/AAAA entries right now, Master."
+        _ps_ds = (
+            "Get-DnsClientServerAddress -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.ServerAddresses -and $_.ServerAddresses.Count -gt 0 } | "
+            "ForEach-Object { "
+            "$fam = if ($_.AddressFamily -eq 2) { 'IPv4' } elseif ($_.AddressFamily -eq 23) { 'IPv6' } else { $_.AddressFamily }; "
+            "\"$($_.InterfaceAlias) [$fam]: $($_.ServerAddresses -join ', ')\" "
+            "} | Sort-Object -Unique | Select-Object -First 10"
+        )
+        _rds = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ds],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dslist = [ln.strip() for ln in (_rds.stdout or "").splitlines() if ln.strip()]
+        if _dslist:
+            print(f"\n=== ACTIVE DNS SERVERS ({len(_dslist)}) ===\n  - " + "\n  - ".join(_dslist), flush=True)
+            return f"Configured DNS servers: {'; '.join(_dslist[:3])}, Master."
+        return "No active Windows DNS server addresses reported right now, Master."
+
     # Offline Regex & JSON String Escaper/Unescaper ("escape regex <text>", "json escape <text>", "json unescape <text>")
     _m_esc = re.match(
         r"^(escape\s+regex|regex\s+escape|json\s+escape|escape\s+json|json\s+unescape|unescape\s+json)(?:\s+(.+))?$",

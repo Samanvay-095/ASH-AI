@@ -1767,3 +1767,19 @@ def test_escaper_and_scheduled_tasks_regexes():
     ms1 = re.match(r"^(?:check\s+task|scheduled\s+task|task\s+status)\s+([A-Za-z0-9._ -]{2,48})$", "check task OneDrive", re.I)
     assert ms1 is not None and ms1.group(1) == "OneDrive"
     assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|custom\s+scheduled\s+tasks)\b", "scheduled tasks") is not None
+
+
+def test_cidr_calculator_and_dns_inspector_present():
+    text = _read_wake()
+    assert "Offline CIDR & IPv4 Subnet Calculator" in text
+    assert "Windows DNS Cache & Active DNS Servers Inspector" in text
+    assert "Get-DnsClientServerAddress" in text
+
+
+def test_cidr_calculator_and_dns_inspector_regexes():
+    mc1 = re.match(r"^(?:ip\s+subnet|subnet(?:\s+calc)?|cidr(?:\s+calc)?)\s+([0-9.]+/\d{1,2})$", "subnet 192.168.1.10/24", re.I)
+    assert mc1 is not None and mc1.group(1) == "192.168.1.10/24"
+    mc2 = re.match(r"^(?:ip\s+subnet|subnet(?:\s+calc)?|cidr(?:\s+calc)?)\s+([0-9.]+/\d{1,2})$", "cidr 10.0.0.0/16", re.I)
+    assert mc2 is not None and mc2.group(1) == "10.0.0.0/16"
+    assert re.search(r"\bdns\s+cache\b", "dns cache") is not None
+    assert re.search(r"\b(?:dns\s+servers|dns\s+info|check\s+dns|dns\s+settings)\b", "dns servers") is not None
