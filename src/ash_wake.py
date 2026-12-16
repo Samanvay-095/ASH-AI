@@ -1648,6 +1648,25 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Physical Disk Health Inspector ("disk health", "smart status", "physical disks")
+    if re.search(r"\b(?:disk\s+health|smart\s+status|physical\s+disks)\b", _low_nl):
+        _ps_dk = (
+            "Get-PhysicalDisk -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$gb = [math]::Round($_.Size / 1GB, 1); "
+            "\"$($_.FriendlyName) [$($_.MediaType)] $gb GB -> Health:$($_.HealthStatus) / Op:$($_.OperationalStatus)\" "
+            "}"
+        )
+        _rdk = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dk],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dklist = [ln.strip() for ln in (_rdk.stdout or "").splitlines() if ln.strip()]
+        if _dklist:
+            print(f"\n=== PHYSICAL DISK HEALTH ===\n  - " + "\n  - ".join(_dklist), flush=True)
+            return f"Physical disk status: {'; '.join(_dklist)}, Master."
+        return "Master, I couldn't query physical disk health right now."
+
     # Windows Environment & PATH Inspector ("env vars", "path entries", "environment check")
     if re.search(r"\b(?:env\s+vars|path\s+entries|environment\s+check)\b", _low_nl):
         _path_items = [p for p in os.environ.get("PATH", "").split(";") if p.strip()]
