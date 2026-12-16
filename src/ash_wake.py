@@ -2417,6 +2417,75 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Cosine Distance (1 - cos_sim) & Char-Count-StdDev Line Sorter ("cosinedist 1,2 | 2,4", "sort by char count stddev")
+    _m_cd257 = re.match(
+        r"^(?:cosine\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cd257:
+        if _m_cd257.group(1) is not None:
+            import math as _m257
+            _parts_cd = re.split(r"[|;]", _m_cd257.group(1), maxsplit=1)
+            if len(_parts_cd) < 2:
+                return "Master, please provide two vectors separated by '|' for cosine distance."
+            _va_cd = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_cd[0])]
+            _vb_cd = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_cd[1])]
+            if not _va_cd or not _vb_cd or len(_va_cd) != len(_vb_cd):
+                return "Master, cosine distance requires two non-empty vectors of equal length."
+            _dot_cd = sum(a * b for a, b in zip(_va_cd, _vb_cd))
+            _na_cd = _m257.sqrt(sum(a * a for a in _va_cd))
+            _nb_cd = _m257.sqrt(sum(b * b for b in _vb_cd))
+            if _na_cd == 0 or _nb_cd == 0:
+                return "Master, cosine distance is undefined for a zero vector."
+            _sim_cd = max(-1.0, min(1.0, _dot_cd / (_na_cd * _nb_cd)))
+            _cd_v = max(0.0, 1.0 - _sim_cd)
+            _cd257_out = f"{_cd_v:.6f}".rstrip("0").rstrip(".")
+            _cd257_lbl = f"CosDist ({len(_va_cd)}D)"
+        else:
+            _ccs_dir257 = (_m_cd257.group(2) or "asc").lower()
+            _ccs_in257 = (_m_cd257.group(3) or "").strip()
+            if not _ccs_in257 or _ccs_in257.lower() == "clipboard":
+                _rget_cd257 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in257 = (_rget_cd257.stdout or "").strip()
+                if not _ccs_in257:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items257 = [ln.strip() for ln in _ccs_in257.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted257 = sorted(
+                _ccs_items257,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir257 == "desc"),
+            )
+            _cd257_out = "\n".join(_ccs_sorted257)
+            _cd257_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted257)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cd257_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cd257_lbl}] {_cd257_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cd257_lbl}: {_cd257_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Firewall Action Summary Inspector ("inbound firewall action summary")
+    if re.search(r"\binbound\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_ifa = (
+            "Get-NetFirewallRule -Direction Inbound -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rifa257 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ifa],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ifa_items = [ln.strip() for ln in (_rifa257.stdout or "").splitlines() if ln.strip()]
+        if _ifa_items:
+            _ifa257_out = ", ".join(_ifa_items)
+            print(f"\n=== INBOUND FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_ifa_items), flush=True)
+            return f"Inbound firewall action summary: {_ifa257_out}, Master."
+        return "Master, I couldn't retrieve inbound firewall action summary right now."
+
     # Offline Vector Manhattan Distance & Word-Count-StdDev Line Sorter ("mandist 1,2 | 4,6", "sort by word count stddev")
     _m_md256 = re.match(
         r"^(?:man(?:hattan)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

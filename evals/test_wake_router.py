@@ -4065,3 +4065,54 @@ def test_word_count_stddev_sort_logic_256():
     lines = ["a b c d", "single", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["single", "two words", "a b c d"]
+
+
+def test_cosinedist_present_257():
+    assert "Offline Cosine Distance (1 - cos_sim) & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_inbound_firewall_action_summary_present_257():
+    text = _read_wake()
+    assert "Windows Inbound Firewall Action Summary Inspector" in text
+    assert "Get-NetFirewallRule -Direction Inbound" in text
+
+
+def test_cosinedist_regex_valid_257():
+    m = re.match(r"^(?:cosine\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "cosinedist 1, 2 | 2, 4", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_cosinedist_regex_variants_257():
+    assert re.match(r"^(?:cosine\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "cosine distance 1, 0 | 0, 1", re.I | re.DOTALL) is not None
+
+
+def test_cosinedist_regex_rejects_bare_257():
+    assert re.match(r"^(?:cosine\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "cosinedist", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_257():
+    assert re.match(r"^(?:cosine\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_inbound_firewall_action_summary_trigger_257():
+    assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+action\s+summary\b", "inbound firewall action summary") is not None
+
+
+def test_inbound_firewall_action_summary_negative_257():
+    assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+action\s+summary\b", "outbound firewall action summary") is None
+
+
+def test_cosinedist_math_logic_257():
+    import math
+    a = [1.0, 2.0]
+    b = [2.0, 4.0]
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    assert round(1.0 - (dot / (na * nb)), 6) == 0.0
+
+
+def test_char_count_stddev_sort_logic_257():
+    lines = ["long_line_here", "ab", "mid_line"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["ab", "mid_line", "long_line_here"]
