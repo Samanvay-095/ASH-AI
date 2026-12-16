@@ -1684,6 +1684,32 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Cryptographic Hash Generator ("hash sha256 <text>", "hash md5 <text>", "hash sha1 <text>", "hash sha512 <text>")
+    _m_hs155 = re.match(
+        r"^(?:hash\s+)?(md5|sha1|sha256|sha512)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_hs155:
+        import hashlib as _hl155
+        _hs_alg = _m_hs155.group(1).lower()
+        _hs_in = (_m_hs155.group(2) or "")
+        if not _hs_in.strip() or _hs_in.strip().lower() == "clipboard":
+            _rget_hs = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _hs_in = (_rget_hs.stdout or "").rstrip("\r\n")
+            if not _hs_in:
+                return "Your clipboard is empty right now, Master."
+        _hs_dig = getattr(_hl155, _hs_alg)(_hs_in.encode("utf-8")).hexdigest()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hs_dig],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_hs_alg.upper()}] {_hs_dig} (copied to clipboard)", flush=True)
+        return f"{_hs_alg.upper()}: {_hs_dig} (copied to your clipboard), Master."
+
     # Offline Regex Pattern Tester ("regex test <pattern> :: <text>", "regex find <pattern>")
     _m_rx154 = re.match(
         r"^regex\s+(?:test|find|match)\s+(.+)$",
