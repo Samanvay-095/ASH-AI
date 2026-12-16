@@ -3508,3 +3508,18 @@ def test_midrange_shuffle_lines_and_active_firewall_count_225_regexes():
     ms1 = re.match(r"^(?:mid\s*-?range\s+(.+)|shuffle\s+lines(?:\s+(\d+))?(?:\s+(.+))?)$", "shuffle lines 42", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(2) == "42"
     assert re.search(r"\bactive\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "active firewall rule count") is not None
+
+
+def test_georange_last_word_and_blocked_firewall_count_226_present():
+    text = _read_wake()
+    assert "Offline Geometric Range & Last-Word Line Sorter" in text
+    assert "Windows Blocked Firewall Rule Count Inspector" in text
+    assert "-Action Block" in text
+
+
+def test_georange_last_word_and_blocked_firewall_count_226_regexes():
+    mg1 = re.match(r"^(?:geo\s*-?range\s+(.+)|sort\s+(?:by\s+)?last\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$", "georange 2, 8", re.I | re.DOTALL)
+    assert mg1 is not None and "2" in mg1.group(1) and "8" in mg1.group(1)
+    ml1 = re.match(r"^(?:geo\s*-?range\s+(.+)|sort\s+(?:by\s+)?last\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by last word", re.I | re.DOTALL)
+    assert ml1 is not None
+    assert re.search(r"\bblocked\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "blocked firewall rule count") is not None

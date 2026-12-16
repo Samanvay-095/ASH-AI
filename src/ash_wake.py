@@ -2417,6 +2417,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Geometric Range & Last-Word Line Sorter ("georange 2,8", "sort by last word")
+    _m_gl226 = re.match(
+        r"^(?:geo\s*-?range\s+(.+)|sort\s+(?:by\s+)?last\s+word(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_gl226:
+        if _m_gl226.group(1) is not None:
+            _raw_gr = re.findall(r"-?\d+(?:\.\d+)?", _m_gl226.group(1))
+            if not _raw_gr:
+                return "Master, no numbers were found for geometric range."
+            _vals_gr = [float(x) for x in _raw_gr]
+            if any(x <= 0 for x in _vals_gr):
+                return "Master, geometric range requires strictly positive numbers."
+            _gr_v = max(_vals_gr) / min(_vals_gr)
+            _gl226_out = f"{_gr_v:.6f}".rstrip("0").rstrip(".")
+            _gl226_lbl = f"GeoRange ({len(_vals_gr)})"
+        else:
+            _lw_dir = (_m_gl226.group(2) or "asc").lower()
+            _lw_in = (_m_gl226.group(3) or "").strip()
+            if not _lw_in or _lw_in.lower() == "clipboard":
+                _rget_gl = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _lw_in = (_rget_gl.stdout or "").strip()
+                if not _lw_in:
+                    return "Your clipboard is empty right now, Master."
+            _lw_items = [ln.strip() for ln in _lw_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            def _last_word_key_226(_s):
+                _toks = _s.split()
+                return (_toks[-1].lower() if _toks else "", _s.lower())
+            _lw_sorted = sorted(_lw_items, key=_last_word_key_226, reverse=(_lw_dir == "desc"))
+            _gl226_out = "\n".join(_lw_sorted)
+            _gl226_lbl = f"Last-word sorted ({len(_lw_sorted)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _gl226_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_gl226_lbl}] {_gl226_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_gl226_lbl}: {_gl226_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Blocked Firewall Rule Count Inspector ("blocked firewall rule count")
+    if re.search(r"\bblocked\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_bf = "(Get-NetFirewallRule -Action Block -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rbf226 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _bf226_out = (_rbf226.stdout or "").strip()
+        if _bf226_out:
+            print(f"\n=== BLOCKED FIREWALL RULES ===\n  - {_bf226_out} block firewall rules", flush=True)
+            return f"Blocked firewall rules: {_bf226_out}, Master."
+        return "Master, I couldn't count blocked firewall rules right now."
+
     # Offline Midrange & Seeded Line Shuffler ("midrange 1,5,2,9", "shuffle lines 42")
     _m_ms225 = re.match(
         r"^(?:mid\s*-?range\s+(.+)|shuffle\s+lines(?:\s+(\d+))?(?:\s+(.+))?)$",
