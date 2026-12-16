@@ -1684,6 +1684,75 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Hash Generator ("sha256 <text>", "sha1 <text>", "md5 <text>", "hash sha256 <text>")
+    _m_h133 = re.match(
+        r"^(?:hash\s+)?(sha256|sha512|sha1|md5)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_h133:
+        import hashlib as _hl133
+        _h_alg = _m_h133.group(1).lower()
+        _h_in = (_m_h133.group(2) or "")
+        if not _h_in.strip() or _h_in.strip().lower() == "clipboard":
+            _rget_h133 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _h_in = (_rget_h133.stdout or "").rstrip("\r\n")
+            if not _h_in:
+                return "Your clipboard is empty right now, Master."
+        _digest133 = _hl133.new(_h_alg, _h_in.encode("utf-8")).hexdigest()
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _digest133],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_h_alg.upper()}] {_digest133} (copied to clipboard)", flush=True)
+        return f"{_h_alg.upper()}: {_digest133} (copied to your clipboard), Master."
+
+    # Windows Active TCP Listening Ports Inspector ("listening ports", "open ports", "tcp listeners", "check port <num>")
+    _m_prt = re.match(r"^(?:check\s+port|who\s+uses\s+port|port\s+info)\s+(\d{1,5})$", command.strip(), re.I)
+    _is_prt_list = bool(re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+listeners|active\s+ports)\b", _low_nl))
+    if _m_prt or _is_prt_list:
+        if _m_prt:
+            _pnum = int(_m_prt.group(1))
+            _ps_prt = (
+                f"Get-NetTCPConnection -LocalPort {_pnum} -ErrorAction SilentlyContinue | "
+                "Select-Object -First 8 | "
+                "ForEach-Object { "
+                "$pn = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName; "
+                "if (-not $pn) { $pn = 'unknown' }; "
+                "\"$($_.LocalAddress):$($_.LocalPort) [$($_.State)] -> $pn (PID $($_.OwningProcess))\" "
+                "}"
+            )
+            _rprt = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", _ps_prt],
+                capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+            )
+            _plist = [ln.strip() for ln in (_rprt.stdout or "").splitlines() if ln.strip()]
+            if _plist:
+                print(f"\n=== PORT {_pnum} INSPECTOR ===\n  - " + "\n  - ".join(_plist), flush=True)
+                return f"Port {_pnum}: {'; '.join(_plist[:3])}, Master."
+            return f"No active TCP listener or connection found on port {_pnum}, Master."
+        _ps_prts = (
+            "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+            "Sort-Object LocalPort -Unique | Select-Object -First 15 | "
+            "ForEach-Object { "
+            "$pn = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName; "
+            "if (-not $pn) { $pn = 'unknown' }; "
+            "\":$($_.LocalPort) ($($_.LocalAddress)) -> $pn (PID $($_.OwningProcess))\" "
+            "}"
+        )
+        _rprts = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_prts],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _plist133 = [ln.strip() for ln in (_rprts.stdout or "").splitlines() if ln.strip()]
+        if _plist133:
+            print(f"\n=== LISTENING TCP PORTS ({len(_plist133)}) ===\n  - " + "\n  - ".join(_plist133), flush=True)
+            return f"Listening ports ({len(_plist133)}): {'; '.join(_plist133[:4])}, Master."
+        return "Master, I couldn't read active listening TCP ports right now."
+
     # Offline CIDR / IPv4 Subnet Calculator ("subnet 192.168.1.0/24", "cidr info 10.0.0.1/16", "ip subnet <cidr>")
     _m_cidr = re.match(
         r"^(?:subnet|cidr(?:\s+info)?|ip\s+subnet)\s+([0-9a-fA-F.:]+/\d{1,3})$",

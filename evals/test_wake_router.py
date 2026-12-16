@@ -2095,3 +2095,18 @@ def test_cidr_subnet_and_dns_hosts_regexes():
     assert mc1 is not None and mc1.group(1) == "192.168.1.0/24"
     assert re.search(r"\b(?:hosts\s+file|custom\s+hosts|etc\s+hosts)\b", "hosts file") is not None
     assert re.search(r"\b(?:dns\s+cache|cached\s+dns|dns\s+entries)\b", "dns cache") is not None
+
+
+def test_hash_generator_and_listening_ports_present():
+    text = _read_wake()
+    assert "Offline Hash Generator" in text
+    assert "Windows Active TCP Listening Ports Inspector" in text
+    assert "Get-NetTCPConnection -State Listen" in text
+
+
+def test_hash_generator_and_listening_ports_regexes():
+    mh1 = re.match(r"^(?:hash\s+)?(sha256|sha512|sha1|md5)(?:\s+(.+))?$", "sha256 hello world", re.I)
+    assert mh1 is not None and mh1.group(1).lower() == "sha256" and mh1.group(2) == "hello world"
+    mp1 = re.match(r"^(?:check\s+port|who\s+uses\s+port|port\s+info)\s+(\d{1,5})$", "check port 11434", re.I)
+    assert mp1 is not None and mp1.group(1) == "11434"
+    assert re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+listeners|active\s+ports)\b", "listening ports") is not None
