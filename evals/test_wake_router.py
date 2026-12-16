@@ -1383,3 +1383,19 @@ def test_number_base_and_listening_ports_regexes():
     assert mb2 is not None and mb2.group(1).lower() == "from" and mb2.group(3) == "0xFF"
     assert re.search(r"\b(?:open\s+ports|listening\s+ports|tcp\s+ports|check\s+ports)\b", "open ports") is not None
     assert re.search(r"\b(?:open\s+ports|listening\s+ports|tcp\s+ports|check\s+ports)\b", "listening ports") is not None
+
+
+def test_html_codec_and_scheduled_tasks_present():
+    text = _read_wake()
+    assert "HTML Entity Escaper & Unescaper" in text
+    assert "Windows Scheduled Tasks Inspector" in text
+    assert "Get-ScheduledTask" in text
+
+
+def test_html_codec_and_scheduled_tasks_regexes():
+    mh1 = re.match(r"^html\s+(escape|unescape)(?:\s+(.+))?$", "html escape <b>ash</b>", re.I)
+    assert mh1 is not None and mh1.group(1).lower() == "escape" and mh1.group(2) == "<b>ash</b>"
+    mh2 = re.match(r"^html\s+(escape|unescape)(?:\s+(.+))?$", "html unescape", re.I)
+    assert mh2 is not None and mh2.group(1).lower() == "unescape"
+    assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|windows\s+scheduled\s+tasks|check\s+scheduled\s+tasks)\b", "scheduled tasks") is not None
+    assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|windows\s+scheduled\s+tasks|check\s+scheduled\s+tasks)\b", "task scheduler") is not None

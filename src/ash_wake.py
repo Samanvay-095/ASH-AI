@@ -1504,6 +1504,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Extract & IP   : 'extract ips' | 'extract emails' | 'extract urls' | 'local ip'\n"
             "  Lines & NICs   : 'sort lines' | 'dedupe lines' | 'network adapters' | 'link speed'\n"
             "  Base & Ports   : 'to binary 42' | 'from hex 0xFF' | 'listening ports' | 'open ports'\n"
+            "  HTML & Sched   : 'html escape <text>' | 'html unescape <text>' | 'scheduled tasks'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1663,6 +1664,28 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # HTML Entity Escaper & Unescaper ("html escape <text>", "html unescape <text>", "html escape clipboard")
+    _m_html = re.match(r"^html\s+(escape|unescape)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_html:
+        import html as _html88
+        _hact = _m_html.group(1).lower()
+        _hsrc = (_m_html.group(2) or "").strip()
+        if not _hsrc or _hsrc.lower() == "clipboard":
+            _rget_h = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _hsrc = (_rget_h.stdout or "").rstrip("\r\n")
+            if not _hsrc:
+                return "Your clipboard is empty right now, Master."
+        _hout = _html88.escape(_hsrc, quote=True) if _hact == "escape" else _html88.unescape(_hsrc)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hout],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[HTML {_hact}] {_hout[:140]} (copied to clipboard)", flush=True)
+        return f"HTML {_hact}d result copied to your clipboard, Master."
 
     # Number Base Converter (Dec/Bin/Hex) ("to binary <n>", "to hex <n>", "from binary <bits>", "from hex <val>")
     _m_base = re.match(r"^(to|from)\s+(bin|binary|hex)\s+([+-]?(?:0[bx])?[0-9a-f]+)$", command.strip(), re.I)
