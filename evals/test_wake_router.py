@@ -3493,3 +3493,18 @@ def test_iqm_sort_num_lines_and_outbound_firewall_count_224_regexes():
     ms1 = re.match(r"^(?:iqm\s+(.+)|sort\s+num(?:eric)?\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort num lines", re.I | re.DOTALL)
     assert ms1 is not None
     assert re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "outbound firewall rule count") is not None
+
+
+def test_midrange_shuffle_lines_and_active_firewall_count_225_present():
+    text = _read_wake()
+    assert "Offline Midrange & Seeded Line Shuffler" in text
+    assert "Windows Active Firewall Rule Count Inspector" in text
+    assert "-Enabled True -Action Allow" in text
+
+
+def test_midrange_shuffle_lines_and_active_firewall_count_225_regexes():
+    mm1 = re.match(r"^(?:mid\s*-?range\s+(.+)|shuffle\s+lines(?:\s+(\d+))?(?:\s+(.+))?)$", "midrange 1, 5, 2, 9", re.I | re.DOTALL)
+    assert mm1 is not None and "1" in mm1.group(1) and "9" in mm1.group(1)
+    ms1 = re.match(r"^(?:mid\s*-?range\s+(.+)|shuffle\s+lines(?:\s+(\d+))?(?:\s+(.+))?)$", "shuffle lines 42", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(2) == "42"
+    assert re.search(r"\bactive\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "active firewall rule count") is not None

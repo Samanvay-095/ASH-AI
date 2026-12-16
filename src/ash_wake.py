@@ -2417,6 +2417,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Midrange & Seeded Line Shuffler ("midrange 1,5,2,9", "shuffle lines 42")
+    _m_ms225 = re.match(
+        r"^(?:mid\s*-?range\s+(.+)|shuffle\s+lines(?:\s+(\d+))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ms225:
+        if _m_ms225.group(1) is not None:
+            _raw_mr225 = re.findall(r"-?\d+(?:\.\d+)?", _m_ms225.group(1))
+            if not _raw_mr225:
+                return "Master, no numbers were found for midrange."
+            _vals_mr225 = [float(x) if "." in x else int(x) for x in _raw_mr225]
+            _mid_v = 0.5 * (min(_vals_mr225) + max(_vals_mr225))
+            _ms225_out = f"{_mid_v:g}"
+            _ms225_lbl = f"Midrange ({len(_vals_mr225)})"
+        else:
+            import random as _rnd225
+            _sh_seed = int(_m_ms225.group(2)) if _m_ms225.group(2) is not None else None
+            _sh_in = (_m_ms225.group(3) or "").strip()
+            if not _sh_in or _sh_in.lower() == "clipboard":
+                _rget_ms = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sh_in = (_rget_ms.stdout or "").strip()
+                if not _sh_in:
+                    return "Your clipboard is empty right now, Master."
+            _sh_items = [ln.strip() for ln in _sh_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _rng225 = _rnd225.Random(_sh_seed) if _sh_seed is not None else _rnd225.Random()
+            _rng225.shuffle(_sh_items)
+            _ms225_out = "\n".join(_sh_items)
+            _ms225_lbl = f"Shuffled lines ({len(_sh_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ms225_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ms225_lbl}] {_ms225_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ms225_lbl}: {_ms225_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Active Firewall Rule Count Inspector ("active firewall rule count")
+    if re.search(r"\bactive\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_af = "(Get-NetFirewallRule -Enabled True -Action Allow -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _raf225 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_af],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _af225_out = (_raf225.stdout or "").strip()
+        if _af225_out:
+            print(f"\n=== ACTIVE FIREWALL RULES ===\n  - {_af225_out} active allow firewall rules", flush=True)
+            return f"Active firewall rules: {_af225_out}, Master."
+        return "Master, I couldn't count active firewall rules right now."
+
     # Offline Interquartile Mean & Numeric Line Sorter ("iqm 1,2,3,4,5,6", "sort num lines")
     _m_is224 = re.match(
         r"^(?:iqm\s+(.+)|sort\s+num(?:eric)?\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$",
