@@ -1337,3 +1337,19 @@ def test_color_converter_and_dns_inspector_regexes():
     assert mr is not None and (mr.group(1), mr.group(2), mr.group(3)) == ("255", "102", "0")
     assert re.search(r"\b(?:dns\s+servers|dns\s+config|dns\s+check|check\s+dns)\b", "dns servers") is not None
     assert re.search(r"\b(?:dns\s+servers|dns\s+config|dns\s+check|check\s+dns)\b", "dns check") is not None
+
+
+def test_extractor_and_local_ip_present():
+    text = _read_wake()
+    assert "Clipboard Pattern Extractor" in text
+    assert "Windows Local IPv4 & Gateway Inspector" in text
+    assert "Get-NetIPConfiguration" in text
+
+
+def test_extractor_and_local_ip_regexes():
+    me1 = re.match(r"^extract\s+(ips?|emails?|urls?)(?:\s+(.+))?$", "extract emails", re.I)
+    assert me1 is not None and me1.group(1).lower() == "emails"
+    me2 = re.match(r"^extract\s+(ips?|emails?|urls?)(?:\s+(.+))?$", "extract ips 192.168.1.1 10.0.0.1", re.I)
+    assert me2 is not None and me2.group(1).lower() == "ips"
+    assert re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|network\s+ip|lan\s+ip)\b", "local ip") is not None
+    assert re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|network\s+ip|lan\s+ip)\b", "ip address") is not None

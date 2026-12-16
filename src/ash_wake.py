@@ -1501,6 +1501,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  JSON & Startup : 'format json' | 'minify json' | 'startup apps' | 'autorun check'\n"
             "  B64 & Firewall : 'b64 encode <text>' | 'b64 decode <text>' | 'firewall status'\n"
             "  Color & DNS    : 'hex to rgb #ff6600' | 'rgb to hex 255 102 0' | 'dns servers'\n"
+            "  Extract & IP   : 'extract ips' | 'extract emails' | 'extract urls' | 'local ip'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1660,6 +1661,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Pattern Extractor ("extract ips", "extract emails", "extract urls")
+    _m_ext = re.match(r"^extract\s+(ips?|emails?|urls?)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_ext:
+        _etype = _m_ext.group(1).lower().rstrip("s")
+        _esrc = (_m_ext.group(2) or "").strip()
+        if not _esrc or _esrc.lower() == "clipboard":
+            _rget_e = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _esrc = (_rget_e.stdout or "").strip()
+            if not _esrc:
+                return "Your clipboard is empty right now, Master."
+        if _etype == "ip":
+            _raw_hits = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", _esrc)
+            _hits = [h for h in _raw_hits if all(0 <= int(oct_s) <= 255 for oct_s in h.split("."))]
+            _elabel = "IPv4 address(es)"
+        elif _etype == "email":
+            _hits = re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", _esrc)
+            _elabel = "email address(es)"
+        else:
+            _hits = re.findall(r"https?://[^\s<>\"'\]\)]+", _esrc, re.I)
+            _elabel = "URL(s)"
+        _uniq_hits = list(dict.fromkeys(_hits))
+        if not _uniq_hits:
+            return f"No valid {_elabel} found in that text, Master."
+        _eout = "\n".join(_uniq_hits)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _eout],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== EXTRACTED {len(_uniq_hits)} {_elabel.upper()} ===\n  - " + "\n  - ".join(_uniq_hits[:15]) + "\n(copied to clipboard)", flush=True)
+        return f"Extracted {len(_uniq_hits)} unique {_elabel} and copied them to your clipboard, Master."
+
+    # Windows Local IPv4 & Gateway Inspector ("local ip", "my ip", "ip address", "network ip")
+    if re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|network\s+ip|lan\s+ip)\b", _low_nl):
+        _ps_ip = (
+            "Get-NetIPConfiguration -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.IPv4Address } | "
+            "ForEach-Object { "
+            "$ip = ($_.IPv4Address | Select-Object -First 1).IPAddress; "
+            "$gw = if ($_.IPv4DefaultGateway) { ($_.IPv4DefaultGateway | Select-Object -First 1).NextHop } else { 'none' }; "
+            "\"$($_.InterfaceAlias): $ip (GW: $gw)\" "
+            "} | Sort-Object -Unique | Select-Object -First 10"
+        )
+        _rip = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ip],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _iplist = [ln.strip() for ln in (_rip.stdout or "").splitlines() if ln.strip()]
+        if _iplist:
+            print(f"\n=== LOCAL IPv4 INTERFACES ({len(_iplist)}) ===\n  - " + "\n  - ".join(_iplist), flush=True)
+            return f"Local IPv4 interfaces: {'; '.join(_iplist)}, Master."
+        return "No active local IPv4 interfaces found right now, Master."
 
     # Hex <-> RGB Color Converter ("hex to rgb #ff6600", "rgb to hex 255 102 0")
     _m_h2r = re.match(r"^hex\s+to\s+rgb\s+#?([0-9a-f]{3}|[0-9a-f]{6})$", command.strip(), re.I)
