@@ -1684,6 +1684,76 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline JSON Pretty-Printer, Minifier & Stats Inspector ("format json", "minify json", "json stats")
+    _m_j120 = re.match(
+        r"^(?:format\s+json|pretty\s+json|minify\s+json|compact\s+json|json\s+stats)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_j120:
+        import json as _json120
+        _j_cmd = command.strip().lower()
+        _j_raw = (_m_j120.group(1) or "").strip()
+        if not _j_raw or _j_raw.lower() == "clipboard":
+            _rget_j = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _j_raw = (_rget_j.stdout or "").strip()
+            if not _j_raw:
+                return "Your clipboard is empty right now, Master."
+        try:
+            _j_obj = _json120.loads(_j_raw)
+        except Exception as _je120:
+            return f"Master, that text is not valid JSON ({_je120})."
+        if "minify" in _j_cmd or "compact" in _j_cmd:
+            _j_out = _json120.dumps(_j_obj, separators=(",", ":"), ensure_ascii=False)
+            _j_lbl = "Minified JSON"
+        elif "stats" in _j_cmd:
+            _k_cnt = 0
+            _max_d = 0
+            def _walk_j(node, depth: int):
+                nonlocal _k_cnt, _max_d
+                if depth > _max_d:
+                    _max_d = depth
+                if isinstance(node, dict):
+                    _k_cnt += len(node)
+                    for _v in node.values():
+                        _walk_j(_v, depth + 1)
+                elif isinstance(node, list):
+                    for _v in node:
+                        _walk_j(_v, depth + 1)
+            _walk_j(_j_obj, 1)
+            _j_out = f"Type: {type(_j_obj).__name__} | Keys: {_k_cnt} | MaxDepth: {_max_d} | MinifiedBytes: {len(_json120.dumps(_j_obj, separators=(',', ':')).encode('utf-8'))}"
+            _j_lbl = "JSON Stats"
+        else:
+            _j_out = _json120.dumps(_j_obj, indent=2, ensure_ascii=False)
+            _j_lbl = "Formatted JSON"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _j_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_j_lbl}] ({len(_j_out)} char(s), copied to clipboard)", flush=True)
+        return f"{_j_lbl} ({len(_j_out)} char(s)) and copied to your clipboard, Master."
+
+    # Windows Local Ollama Models & Running Models Inspector ("ollama models", "ollama ps", "list models", "loaded models")
+    if re.search(r"\b(?:ollama\s+models|ollama\s+ps|list\s+models|loaded\s+models|local\s+models)\b", _low_nl):
+        _is_ps_only = bool(re.search(r"\b(?:ollama\s+ps|loaded\s+models)\b", _low_nl))
+        _ps_ol = (
+            "$psRows = @(ollama ps 2>$null | Select-Object -Skip 1 | ForEach-Object { \"Loaded: $($_.Trim())\" }); "
+            "$lsRows = @(ollama list 2>$null | Select-Object -Skip 1 | ForEach-Object { \"Installed: $($_.Trim())\" }); "
+            + ("$psRows | Select-Object -First 10" if _is_ps_only else "($psRows + $lsRows) | Select-Object -First 14")
+        )
+        _rol = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ol],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ollist120 = [ln.strip() for ln in (_rol.stdout or "").splitlines() if ln.strip()]
+        if _ollist120:
+            print(f"\n=== OLLAMA MODELS ({len(_ollist120)}) ===\n  - " + "\n  - ".join(_ollist120), flush=True)
+            return f"Ollama ({len(_ollist120)} entry/entries): {'; '.join(_ollist120[:3])}, Master."
+        return "No Ollama models or active model sessions were reported right now, Master."
+
     # Offline Base Number System Converter ("to hex 255", "to bin 42", "from hex ff", "from bin 101010")
     _m_base = re.match(
         r"^(?:to\s+(bin|binary|oct|octal|hex|decimal|dec)|from\s+(bin|binary|oct|octal|hex)|base\s+convert)\s+([0-9a-fA-F_+-]+)$",

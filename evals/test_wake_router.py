@@ -1889,3 +1889,19 @@ def test_base_converter_and_services_inspector_regexes():
     assert re.search(r"\b(?:running\s+services|stopped\s+auto\s+services|windows\s+services|service\s+list)\b", "running services") is not None
     ms1 = re.match(r"^(?:check\s+service|service\s+status|service\s+info)\s+([A-Za-z0-9_.-]{2,64})$", "check service Ollama", re.I)
     assert ms1 is not None and ms1.group(1) == "Ollama"
+
+
+def test_json_formatter_and_ollama_models_present():
+    text = _read_wake()
+    assert "Offline JSON Pretty-Printer, Minifier & Stats Inspector" in text
+    assert "Windows Local Ollama Models & Running Models Inspector" in text
+    assert "ollama list" in text
+
+
+def test_json_formatter_and_ollama_models_regexes():
+    mj1 = re.match(r"^(?:format\s+json|pretty\s+json|minify\s+json|compact\s+json|json\s+stats)(?:\s+(.+))?$", "format json", re.I)
+    assert mj1 is not None and mj1.group(1) is None
+    mj2 = re.match(r"^(?:format\s+json|pretty\s+json|minify\s+json|compact\s+json|json\s+stats)(?:\s+(.+))?$", "minify json {\"a\":1}", re.I)
+    assert mj2 is not None and mj2.group(1) == '{"a":1}'
+    assert re.search(r"\b(?:ollama\s+models|ollama\s+ps|list\s+models|loaded\s+models|local\s+models)\b", "ollama models") is not None
+    assert re.search(r"\b(?:ollama\s+models|ollama\s+ps|list\s+models|loaded\s+models|local\s+models)\b", "ollama ps") is not None
