@@ -1305,3 +1305,19 @@ def test_json_formatter_and_startup_apps_regexes():
     assert re.search(r"\b(?:format\s+json|prettify\s+json|pretty\s+json|minify\s+json|compact\s+json)\b", "minify json") is not None
     assert re.search(r"\b(?:startup\s+apps|startup\s+programs|autorun\s+check|boot\s+apps)\b", "startup apps") is not None
     assert re.search(r"\b(?:startup\s+apps|startup\s+programs|autorun\s+check|boot\s+apps)\b", "autorun check") is not None
+
+
+def test_base64_codec_and_firewall_inspector_present():
+    text = _read_wake()
+    assert "Base64 Encoder & Decoder" in text
+    assert "Windows Firewall Profiles Status Inspector" in text
+    assert "Get-NetFirewallProfile" in text
+
+
+def test_base64_codec_and_firewall_inspector_regexes():
+    mb1 = re.match(r"^(?:b64|base64)\s+(encode|decode)\s+(.+)$", "b64 encode ash ai", re.I)
+    assert mb1 is not None and mb1.group(1).lower() == "encode" and mb1.group(2) == "ash ai"
+    mb2 = re.match(r"^(?:b64|base64)\s+(encode|decode)\s+(.+)$", "base64 decode YXNo", re.I)
+    assert mb2 is not None and mb2.group(1).lower() == "decode" and mb2.group(2) == "YXNo"
+    assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|defender\s+firewall)\b", "firewall status") is not None
+    assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|defender\s+firewall)\b", "check firewall") is not None

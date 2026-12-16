@@ -1499,6 +1499,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Case & Uptime  : 'title case <text>' | 'camel case <text>' | 'system uptime' | 'boot time'\n"
             "  Stats & Stack  : 'word count' | 'clipboard stats' | 'runtime versions' | 'dev versions'\n"
             "  JSON & Startup : 'format json' | 'minify json' | 'startup apps' | 'autorun check'\n"
+            "  B64 & Firewall : 'b64 encode <text>' | 'b64 decode <text>' | 'firewall status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
