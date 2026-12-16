@@ -3688,3 +3688,18 @@ def test_qcd_vowel_count_and_blocked_firewall_summary_237_regexes():
     sv1 = re.match(r"^(?:qcd\s+(.+)|sort\s+(?:by\s+)?vowels?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by vowel count", re.I | re.DOTALL)
     assert sv1 is not None
     assert re.search(r"\bblocked\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "blocked firewall summary") is not None
+
+
+def test_logmean_consonant_count_and_allow_firewall_summary_238_present():
+    text = _read_wake()
+    assert "Offline Log-Mean & Consonant-Count Line Sorter" in text
+    assert "Windows Allow Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Action Allow" in text
+
+
+def test_logmean_consonant_count_and_allow_firewall_summary_238_regexes():
+    ml1 = re.match(r"^(?:log\s*-?mean\s+(.+)|sort\s+(?:by\s+)?consonants?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "logmean 1, 2, 4, 8", re.I | re.DOTALL)
+    assert ml1 is not None and "1" in ml1.group(1) and "8" in ml1.group(1)
+    sc1 = re.match(r"^(?:log\s*-?mean\s+(.+)|sort\s+(?:by\s+)?consonants?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by consonant count", re.I | re.DOTALL)
+    assert sc1 is not None
+    assert re.search(r"\ballow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "allow firewall summary") is not None

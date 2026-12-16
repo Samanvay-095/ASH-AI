@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Log-Mean & Consonant-Count Line Sorter ("logmean 1,2,4,8", "sort by consonant count")
+    _m_lc238 = re.match(
+        r"^(?:log\s*-?mean\s+(.+)|sort\s+(?:by\s+)?consonants?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_lc238:
+        if _m_lc238.group(1) is not None:
+            import math as _m238
+            _raw_lgm = re.findall(r"-?\d+(?:\.\d+)?", _m_lc238.group(1))
+            if not _raw_lgm:
+                return "Master, no numbers were found for log-mean."
+            _vals_lgm = [float(x) for x in _raw_lgm]
+            if any(x <= 0 for x in _vals_lgm):
+                return "Master, log-mean requires strictly positive numbers."
+            _lgm_v = sum(_m238.log(x) for x in _vals_lgm) / len(_vals_lgm)
+            _lc238_out = f"{_lgm_v:.6f}".rstrip("0").rstrip(".")
+            _lc238_lbl = f"LogMean ({len(_vals_lgm)})"
+        else:
+            _cn_dir238 = (_m_lc238.group(2) or "asc").lower()
+            _cn_in238 = (_m_lc238.group(3) or "").strip()
+            if not _cn_in238 or _cn_in238.lower() == "clipboard":
+                _rget_lc238 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _cn_in238 = (_rget_lc238.stdout or "").strip()
+                if not _cn_in238:
+                    return "Your clipboard is empty right now, Master."
+            _vowels238 = set("aeiouAEIOU")
+            _cn_items238 = [ln.strip() for ln in _cn_in238.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _cn_sorted238 = sorted(
+                _cn_items238,
+                key=lambda s: (sum(ch.isalpha() and ch not in _vowels238 for ch in s), s.lower()),
+                reverse=(_cn_dir238 == "desc"),
+            )
+            _lc238_out = "\n".join(_cn_sorted238)
+            _lc238_lbl = f"Consonant-count sorted ({len(_cn_sorted238)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _lc238_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_lc238_lbl}] {_lc238_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_lc238_lbl}: {_lc238_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Allow Firewall Profile Summary Inspector ("allow firewall summary")
+    if re.search(r"\ballow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_afs238 = (
+            "Get-NetFirewallRule -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Direction | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rafs238 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_afs238],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _afs_items238 = [ln.strip() for ln in (_rafs238.stdout or "").splitlines() if ln.strip()]
+        if _afs_items238:
+            _afs238_out = ", ".join(_afs_items238)
+            print(f"\n=== ALLOW FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_afs_items238), flush=True)
+            return f"Allow firewall summary: {_afs238_out}, Master."
+        return "Master, I couldn't retrieve allow firewall summary right now."
+
     # Offline QCD & Vowel-Count Line Sorter ("qcd 1,2,3,4,5,6", "sort by vowel count")
     _m_qv237 = re.match(
         r"^(?:qcd\s+(.+)|sort\s+(?:by\s+)?vowels?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
