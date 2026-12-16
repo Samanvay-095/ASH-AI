@@ -2417,6 +2417,54 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Average Calculator & Prefix Stripper ("avg 10,20,30", "strip prefix foo_ foobar")
+    _m_as193 = re.match(
+        r"^(?:avg|average)\s+(.+)|strip\s+prefix\s+(\S+)\s+(.+)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_as193:
+        if _m_as193.group(1) is not None:
+            _raw_av = re.findall(r"-?\d+(?:\.\d+)?", _m_as193.group(1))
+            if not _raw_av:
+                return "Master, no numbers were found to average."
+            _vals_av = [float(x) for x in _raw_av]
+            _avg_v = sum(_vals_av) / len(_vals_av)
+            _as_out = f"{_avg_v:.6f}".rstrip("0").rstrip(".")
+            _as_lbl = f"Avg ({len(_vals_av)})"
+        else:
+            _pfx_s = _m_as193.group(2)
+            _txt_sp = _m_as193.group(3)
+            if _txt_sp.strip().lower() == "clipboard":
+                _rget_as = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _txt_sp = (_rget_as.stdout or "").strip()
+                if not _txt_sp:
+                    return "Your clipboard is empty right now, Master."
+            _as_out = _txt_sp.removeprefix(_pfx_s)
+            _as_lbl = f"Strip '{_pfx_s}'"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _as_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_as_lbl}] {_as_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_as_lbl}: {_as_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Running Process Count Inspector ("process count", "running processes count")
+    if re.search(r"\b(?:process\s+count|running\s+processes\s+count|total\s+processes)\b", _low_nl):
+        _ps_pc = "(Get-Process -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rpc193 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_pc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _pc193_out = (_rpc193.stdout or "").strip()
+        if _pc193_out:
+            print(f"\n=== PROCESS COUNT ===\n  - {_pc193_out} running processes", flush=True)
+            return f"Running processes: {_pc193_out}, Master."
+        return "Master, I couldn't count running Windows processes right now."
+
     # Offline Min/Max Finder & Text Repeater ("min max 4,1,9", "repeat text ha 3")
     _m_mr192 = re.match(
         r"^(?:min\s*max\s+(.+)|repeat\s+text\s+(.+?)\s+(\d+))$",

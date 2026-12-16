@@ -3028,3 +3028,18 @@ def test_minmax_repeat_and_path_count_192_regexes():
     mr1 = re.match(r"^(?:min\s*max\s+(.+)|repeat\s+text\s+(.+?)\s+(\d+))$", "repeat text ha 3", re.I | re.DOTALL)
     assert mr1 is not None and mr1.group(2) == "ha" and mr1.group(3) == "3"
     assert re.search(r"\b(?:path\s+(?:count|entries|list)|how\s+many\s+path)\b", "path count") is not None
+
+
+def test_avg_strip_prefix_and_proc_count_193_present():
+    text = _read_wake()
+    assert "Offline Average Calculator & Prefix Stripper" in text
+    assert "Windows Running Process Count Inspector" in text
+    assert "Get-Process -ErrorAction SilentlyContinue" in text
+
+
+def test_avg_strip_prefix_and_proc_count_193_regexes():
+    ma1 = re.match(r"^(?:avg|average)\s+(.+)|strip\s+prefix\s+(\S+)\s+(.+)$", "avg 10, 20, 30", re.I | re.DOTALL)
+    assert ma1 is not None and "10" in ma1.group(1) and "30" in ma1.group(1)
+    ms1 = re.match(r"^(?:avg|average)\s+(.+)|strip\s+prefix\s+(\S+)\s+(.+)$", "strip prefix foo_ foobar", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(2) == "foo_" and ms1.group(3) == "foobar"
+    assert re.search(r"\b(?:process\s+count|running\s+processes\s+count|total\s+processes)\b", "process count") is not None
