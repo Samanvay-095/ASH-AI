@@ -2417,6 +2417,59 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline String Reverser & Word/Char Counter ("reverse text abc", "word count hi there")
+    _m_rl184 = re.match(
+        r"^(?:reverse\s+text|word\s+count)(?:\s+(.+))?$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rl184:
+        _is_rev = command.strip().lower().startswith("reverse")
+        _rl_in = (_m_rl184.group(1) or "").strip()
+        if not _rl_in or _rl_in.lower() == "clipboard":
+            _rget_rl = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _rl_in = (_rget_rl.stdout or "").strip()
+            if not _rl_in:
+                return "Your clipboard is empty right now, Master."
+        if _is_rev:
+            _rl_out = _rl_in[::-1]
+            _rl_lbl = "Reversed text"
+        else:
+            _wc = len(_rl_in.split())
+            _cc = len(_rl_in)
+            _rl_out = f"{_wc} words, {_cc} chars"
+            _rl_lbl = "Count"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rl_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rl_lbl}] {_rl_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rl_lbl}: {_rl_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Display Resolution & Monitor Inspector ("screen res", "display resolution", "monitor info")
+    if re.search(r"\b(?:screen\s+(?:res|resolution)|display\s+(?:res|resolution|info)|monitor\s+(?:info|resolution))\b", _low_nl):
+        _ps_sc = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$s = [System.Windows.Forms.Screen]::AllScreens; "
+            "$i = 1; "
+            "$s | ForEach-Object { "
+            "$b = $_.Bounds; $p = if ($_.Primary) { 'Primary' } else { 'Secondary' }; "
+            "Write-Output \"Display ${i} ($p): $($b.Width)x$($b.Height)\"; $i++ "
+            "}"
+        )
+        _rsc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_sc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _sclist184 = [ln.strip() for ln in (_rsc.stdout or "").splitlines() if ln.strip()]
+        if _sclist184:
+            print(f"\n=== WINDOWS DISPLAYS ({len(_sclist184)}) ===\n  - " + "\n  - ".join(_sclist184), flush=True)
+            return f"Displays: {'; '.join(_sclist184[:3])}, Master."
+        return "Master, I couldn't read Windows display resolution right now."
+
     # Offline Fibonacci & ASCII Codec ("fibonacci 10", "ascii A", "char 65")
     _m_fa183 = re.match(
         r"^(?:fib(?:onacci)?\s+(\d+)|ascii\s+(.+)|char\s+(\d+))$",

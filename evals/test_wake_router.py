@@ -2893,3 +2893,18 @@ def test_fib_ascii_and_battery_183_regexes():
     ma1 = re.match(r"^(?:fib(?:onacci)?\s+(\d+)|ascii\s+(.+)|char\s+(\d+))$", "ascii A", re.I)
     assert ma1 is not None and ma1.group(2) == "A"
     assert re.search(r"\b(?:battery\s+(?:status|info|level)|power\s+(?:status|info))\b", "battery status") is not None
+
+
+def test_rev_count_and_screen_res_184_present():
+    text = _read_wake()
+    assert "Offline String Reverser & Word/Char Counter" in text
+    assert "Windows Display Resolution & Monitor Inspector" in text
+    assert "AllScreens" in text
+
+
+def test_rev_count_and_screen_res_184_regexes():
+    mr1 = re.match(r"^(?:reverse\s+text|word\s+count)(?:\s+(.+))?$", "reverse text hello", re.I | re.DOTALL)
+    assert mr1 is not None and mr1.group(1) == "hello"
+    mr2 = re.match(r"^(?:reverse\s+text|word\s+count)(?:\s+(.+))?$", "word count one two three", re.I | re.DOTALL)
+    assert mr2 is not None and mr2.group(1) == "one two three"
+    assert re.search(r"\b(?:screen\s+(?:res|resolution)|display\s+(?:res|resolution|info)|monitor\s+(?:info|resolution))\b", "screen res") is not None
