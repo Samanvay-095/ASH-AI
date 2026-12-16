@@ -1684,6 +1684,73 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Cryptographic Password & Passphrase Generator ("gen password 16", "gen passphrase 4", "random password")
+    _m_pw134 = re.match(
+        r"^(?:gen(?:erate)?|random|new)\s+(password|passphrase)(?:\s+(\d{1,3}))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_pw134:
+        import secrets as _sec134
+        import string as _str134
+        _pw_kind = _m_pw134.group(1).lower()
+        _pw_n = int(_m_pw134.group(2)) if _m_pw134.group(2) else (4 if _pw_kind == "passphrase" else 16)
+        if _pw_kind == "passphrase":
+            _pw_n = max(3, min(_pw_n, 10))
+            _wlist = [
+                "amber", "anchor", "atlas", "beacon", "cedar", "cipher", "cobalt", "comet",
+                "coral", "delta", "ember", "falcon", "flint", "forest", "glacier", "granite",
+                "harbor", "horizon", "ivory", "jasper", "kestrel", "lantern", "lumen", "marble",
+                "meadow", "nebula", "nickel", "obsidian", "onyx", "orbit", "osprey", "pebble",
+                "phoenix", "prism", "quartz", "raven", "ridge", "river", "saffron", "sierra",
+                "silver", "solstice", "spruce", "summit", "timber", "topaz", "velvet", "zenith",
+            ]
+            _pw_out = "-".join(_sec134.choice(_wlist) for _ in range(_pw_n)) + f"-{_sec134.randbelow(90) + 10}"
+            _pw_lbl = f"Passphrase ({_pw_n} words)"
+        else:
+            _pw_n = max(8, min(_pw_n, 64))
+            _syms = "!@#$%^&*-_=+"
+            _pool = _str134.ascii_letters + _str134.digits + _syms
+            _chars = [
+                _sec134.choice(_str134.ascii_lowercase),
+                _sec134.choice(_str134.ascii_uppercase),
+                _sec134.choice(_str134.digits),
+                _sec134.choice(_syms),
+            ] + [_sec134.choice(_pool) for _ in range(_pw_n - 4)]
+            _sec134.SystemRandom().shuffle(_chars)
+            _pw_out = "".join(_chars)
+            _pw_lbl = f"Password ({_pw_n} chars)"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pw_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_pw_lbl}] generated and copied to clipboard (hidden in log)", flush=True)
+        return f"{_pw_lbl} generated and copied to your clipboard, Master."
+
+    # Windows Active Wi-Fi Profile & Signal Strength Inspector ("wifi info", "wifi signal", "current wifi", "wlan status")
+    if re.search(r"\b(?:wifi\s+info|wifi\s+signal|current\s+wifi|wlan\s+status|wi-fi\s+info|wi-fi\s+signal)\b", _low_nl):
+        _ps_wifi = (
+            "$raw = netsh wlan show interfaces 2>$null; "
+            "if ($raw) { "
+            "$keys = @('Name','State','SSID','Radio type','Channel','Receive rate','Transmit rate','Signal'); "
+            "foreach ($ln in $raw) { "
+            "if ($ln -match '^\\s*([^:]+?)\\s*:\\s*(.+)$') { "
+            "$k = $matches[1].Trim(); $v = $matches[2].Trim(); "
+            "if ($keys -contains $k) { Write-Output \"${k}: $v\" } "
+            "} "
+            "} "
+            "}"
+        )
+        _rwifi = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_wifi],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _wlist134 = [ln.strip() for ln in (_rwifi.stdout or "").splitlines() if ln.strip()]
+        if _wlist134:
+            print(f"\n=== WINDOWS WI-FI STATUS ===\n  - " + "\n  - ".join(_wlist134), flush=True)
+            return f"Wi-Fi status: {'; '.join(_wlist134[:4])}, Master."
+        return "No active Wi-Fi interface details were returned right now, Master."
+
     # Offline Hash Generator ("sha256 <text>", "sha1 <text>", "md5 <text>", "hash sha256 <text>")
     _m_h133 = re.match(
         r"^(?:hash\s+)?(sha256|sha512|sha1|md5)(?:\s+(.+))?$",

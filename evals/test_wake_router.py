@@ -2110,3 +2110,19 @@ def test_hash_generator_and_listening_ports_regexes():
     mp1 = re.match(r"^(?:check\s+port|who\s+uses\s+port|port\s+info)\s+(\d{1,5})$", "check port 11434", re.I)
     assert mp1 is not None and mp1.group(1) == "11434"
     assert re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+listeners|active\s+ports)\b", "listening ports") is not None
+
+
+def test_password_gen_and_wifi_info_present():
+    text = _read_wake()
+    assert "Offline Cryptographic Password & Passphrase Generator" in text
+    assert "Windows Active Wi-Fi Profile & Signal Strength Inspector" in text
+    assert "netsh wlan show interfaces" in text
+
+
+def test_password_gen_and_wifi_info_regexes():
+    mpw1 = re.match(r"^(?:gen(?:erate)?|random|new)\s+(password|passphrase)(?:\s+(\d{1,3}))?$", "gen password 20", re.I)
+    assert mpw1 is not None and mpw1.group(1).lower() == "password" and mpw1.group(2) == "20"
+    mpw2 = re.match(r"^(?:gen(?:erate)?|random|new)\s+(password|passphrase)(?:\s+(\d{1,3}))?$", "gen passphrase 4", re.I)
+    assert mpw2 is not None and mpw2.group(1).lower() == "passphrase" and mpw2.group(2) == "4"
+    assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|current\s+wifi|wlan\s+status|wi-fi\s+info|wi-fi\s+signal)\b", "wifi info") is not None
+    assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|current\s+wifi|wlan\s+status|wi-fi\s+info|wi-fi\s+signal)\b", "wifi signal") is not None
