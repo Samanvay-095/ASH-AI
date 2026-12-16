@@ -2254,3 +2254,17 @@ def test_json_path_and_gpu_driver_regexes():
     assert mj2 is not None and mj2.group(1).lower() == "get" and mj2.group(2) == "user.profile.name"
     assert re.search(r"\b(?:gpu\s+info|vram\s+info|graphics\s+driver|gpu\s+driver|video\s+driver)\b", "gpu info") is not None
     assert re.search(r"\b(?:gpu\s+info|vram\s+info|graphics\s+driver|gpu\s+driver|video\s+driver)\b", "graphics driver") is not None
+
+
+def test_cron_explainer_and_ram_modules_present():
+    text = _read_wake()
+    assert "Offline Cron Expression Explainer" in text
+    assert "Windows Physical Memory / RAM Modules Inspector" in text
+    assert "Win32_PhysicalMemory" in text
+
+
+def test_cron_explainer_and_ram_modules_regexes():
+    mc1 = re.match(r"^(?:explain\s+cron|cron\s+explain|parse\s+cron)\s+(.+)$", "explain cron 0 9 * * 1-5", re.I)
+    assert mc1 is not None and mc1.group(1) == "0 9 * * 1-5"
+    assert re.search(r"\b(?:ram\s+info|memory\s+modules|memory\s+specs|dimm\s+info|ram\s+sticks)\b", "ram info") is not None
+    assert re.search(r"\b(?:ram\s+info|memory\s+modules|memory\s+specs|dimm\s+info|ram\s+sticks)\b", "memory modules") is not None

@@ -1684,6 +1684,31 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Physical Memory / RAM Modules Inspector ("ram info", "memory modules", "memory specs", "dimm info")
+    if re.search(r"\b(?:ram\s+info|memory\s+modules|memory\s+specs|dimm\s+info|ram\s+sticks)\b", _low_nl):
+        _ps_ram = (
+            "$mods = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue); "
+            "if ($mods.Count -gt 0) { "
+            "$tot = [math]::Round((($mods | Measure-Object -Property Capacity -Sum).Sum) / 1GB, 1); "
+            "Write-Output \"Total RAM: $tot GB ($($mods.Count) module(s))\"; "
+            "foreach ($m in $mods) { "
+            "$gb = [math]::Round($m.Capacity / 1GB, 1); "
+            "$spd = if ($m.ConfiguredClockSpeed) { \"$($m.ConfiguredClockSpeed) MHz\" } elseif ($m.Speed) { \"$($m.Speed) MHz\" } else { 'n/a' }; "
+            "$mfr = if ($m.Manufacturer) { $m.Manufacturer.Trim() } else { 'Unknown' }; "
+            "Write-Output \"$($m.DeviceLocator): $gb GB @ $spd [$mfr]\" "
+            "} "
+            "}"
+        )
+        _rram = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ram],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _rlist143 = [ln.strip() for ln in (_rram.stdout or "").splitlines() if ln.strip()]
+        if _rlist143:
+            print(f"\n=== WINDOWS RAM MODULES ===\n  - " + "\n  - ".join(_rlist143), flush=True)
+            return f"{'; '.join(_rlist143[:3])}, Master."
+        return "Master, I couldn't read Windows physical memory modules right now."
+
     # Offline JSON Keys & Dot-Path Extractor ("json keys", "json get <path>")
     _m_jp142 = re.match(
         r"^json\s+(keys|get)(?:\s+([A-Za-z0-9_.-]+))?$",
