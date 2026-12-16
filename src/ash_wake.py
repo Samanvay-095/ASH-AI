@@ -2417,6 +2417,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline RMS Calculator & Line Sorter ("rms 3, 4", "sort lines")
+    _m_rs199 = re.match(
+        r"^(?:rms\s+(.+)|sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rs199:
+        if _m_rs199.group(1) is not None:
+            import math as _m199
+            _raw_rm = re.findall(r"-?\d+(?:\.\d+)?", _m_rs199.group(1))
+            if not _raw_rm:
+                return "Master, no numbers were found for RMS."
+            _vals_rm = [float(x) for x in _raw_rm]
+            _rms_v = _m199.sqrt(sum(x * x for x in _vals_rm) / len(_vals_rm))
+            _rs199_out = f"{_rms_v:.6f}".rstrip("0").rstrip(".")
+            _rs199_lbl = f"RMS ({len(_vals_rm)})"
+        else:
+            _sl_dir = (_m_rs199.group(2) or "asc").lower()
+            _sl_in = (_m_rs199.group(3) or "").strip()
+            if not _sl_in or _sl_in.lower() == "clipboard":
+                _rget_rs = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sl_in = (_rget_rs.stdout or "").strip()
+                if not _sl_in:
+                    return "Your clipboard is empty right now, Master."
+            _sl_items = [ln.strip() for ln in _sl_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _sl_sorted = sorted(_sl_items, key=str.lower, reverse=(_sl_dir == "desc"))
+            _rs199_out = "\n".join(_sl_sorted)
+            _rs199_lbl = f"Sorted lines ({len(_sl_sorted)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rs199_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rs199_lbl}] {_rs199_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rs199_lbl}: {_rs199_out[:90]} (copied to your clipboard), Master."
+
+    # Windows SynSent TCP Connections Count Inspector ("synsent tcp count", "syn sent count")
+    if re.search(r"\b(?:syn\s*sent\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+syn\s*sent\s+count)\b", _low_nl):
+        _ps_sy = "(Get-NetTCPConnection -State SynSent -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rsy199 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_sy],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _sy199_out = (_rsy199.stdout or "").strip()
+        if _sy199_out:
+            print(f"\n=== SYNSENT TCP ===\n  - {_sy199_out} SynSent TCP connections", flush=True)
+            return f"SynSent TCP: {_sy199_out}, Master."
+        return "Master, I couldn't count SynSent TCP connections right now."
+
     # Offline Range Wrapper & Exact Character Counter ("wrap num 370 min 0 max 360", "char count hello")
     _m_wc198 = re.match(
         r"^(?:wrap\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?)|char\s+count(?:\s+(.+))?)$",

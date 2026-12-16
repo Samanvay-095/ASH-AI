@@ -3118,3 +3118,18 @@ def test_wrap_char_count_and_timewait_tcp_198_regexes():
     mc1 = re.match(r"^(?:wrap\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?)|char\s+count(?:\s+(.+))?)$", "char count hello", re.I | re.DOTALL)
     assert mc1 is not None and mc1.group(4) == "hello"
     assert re.search(r"\b(?:time\s*wait\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+time\s*wait\s+count)\b", "timewait tcp count") is not None
+
+
+def test_rms_sort_lines_and_synsent_tcp_199_present():
+    text = _read_wake()
+    assert "Offline RMS Calculator & Line Sorter" in text
+    assert "Windows SynSent TCP Connections Count Inspector" in text
+    assert "-State SynSent" in text
+
+
+def test_rms_sort_lines_and_synsent_tcp_199_regexes():
+    mr1 = re.match(r"^(?:rms\s+(.+)|sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "rms 3, 4", re.I | re.DOTALL)
+    assert mr1 is not None and "3" in mr1.group(1) and "4" in mr1.group(1)
+    ms1 = re.match(r"^(?:rms\s+(.+)|sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort lines desc", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(2).lower() == "desc"
+    assert re.search(r"\b(?:syn\s*sent\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+syn\s*sent\s+count)\b", "synsent tcp count") is not None
