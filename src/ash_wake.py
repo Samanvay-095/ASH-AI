@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline SMAPE & Unique-Char Line Sorter ("smape 10,12,8", "sort by unique chars")
+    _m_su232 = re.match(
+        r"^(?:smape\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_su232:
+        if _m_su232.group(1) is not None:
+            _raw_smape = re.findall(r"-?\d+(?:\.\d+)?", _m_su232.group(1))
+            if not _raw_smape:
+                return "Master, no numbers were found for SMAPE."
+            _vals_smape = [float(x) for x in _raw_smape]
+            _mean_smape = sum(_vals_smape) / len(_vals_smape)
+            _denom_terms = [abs(x) + abs(_mean_smape) for x in _vals_smape]
+            if any(d == 0 for d in _denom_terms):
+                return "Master, SMAPE denominator cannot be zero."
+            _smape_v = (sum(2.0 * abs(x - _mean_smape) / d for x, d in zip(_vals_smape, _denom_terms)) / len(_vals_smape)) * 100.0
+            _su232_out = f"{_smape_v:.6f}".rstrip("0").rstrip(".") + "%"
+            _su232_lbl = f"SMAPE ({len(_vals_smape)})"
+        else:
+            _uc_dir232 = (_m_su232.group(2) or "asc").lower()
+            _uc_in232 = (_m_su232.group(3) or "").strip()
+            if not _uc_in232 or _uc_in232.lower() == "clipboard":
+                _rget_su232 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _uc_in232 = (_rget_su232.stdout or "").strip()
+                if not _uc_in232:
+                    return "Your clipboard is empty right now, Master."
+            _uc_items232 = [ln.strip() for ln in _uc_in232.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _uc_sorted232 = sorted(
+                _uc_items232,
+                key=lambda s: (len(set(s)), s.lower()),
+                reverse=(_uc_dir232 == "desc"),
+            )
+            _su232_out = "\n".join(_uc_sorted232)
+            _su232_lbl = f"Unique-char sorted ({len(_uc_sorted232)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _su232_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_su232_lbl}] {_su232_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_su232_lbl}: {_su232_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Disabled Firewall Profile Summary Inspector ("disabled firewall summary")
+    if re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_dfs = (
+            "Get-NetFirewallRule -Enabled False -ErrorAction SilentlyContinue | "
+            "Group-Object Direction | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rdfs232 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dfs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _dfs_items = [ln.strip() for ln in (_rdfs232.stdout or "").splitlines() if ln.strip()]
+        if _dfs_items:
+            _dfs232_out = ", ".join(_dfs_items)
+            print(f"\n=== DISABLED FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_dfs_items), flush=True)
+            return f"Disabled firewall summary: {_dfs232_out}, Master."
+        return "Master, I couldn't retrieve disabled firewall summary right now."
+
     # Offline MAPE & Distinct-Char Line Sorter ("mape 10,12,8", "sort by distinct chars")
     _m_md231 = re.match(
         r"^(?:mape\s+(.+)|sort\s+(?:by\s+)?distinct\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

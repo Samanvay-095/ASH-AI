@@ -3598,3 +3598,18 @@ def test_mape_distinct_chars_and_outbound_block_firewall_count_231_regexes():
     md1 = re.match(r"^(?:mape\s+(.+)|sort\s+(?:by\s+)?distinct\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by distinct chars", re.I | re.DOTALL)
     assert md1 is not None
     assert re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "outbound block firewall rule count") is not None
+
+
+def test_smape_unique_chars_and_disabled_firewall_summary_232_present():
+    text = _read_wake()
+    assert "Offline SMAPE & Unique-Char Line Sorter" in text
+    assert "Windows Disabled Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Enabled False" in text
+
+
+def test_smape_unique_chars_and_disabled_firewall_summary_232_regexes():
+    ms1 = re.match(r"^(?:smape\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "smape 10, 12, 8", re.I | re.DOTALL)
+    assert ms1 is not None and "10" in ms1.group(1) and "8" in ms1.group(1)
+    su1 = re.match(r"^(?:smape\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by unique chars", re.I | re.DOTALL)
+    assert su1 is not None
+    assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "disabled firewall summary") is not None
