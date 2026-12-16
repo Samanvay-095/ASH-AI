@@ -2017,3 +2017,19 @@ def test_pct_ratio_and_display_info_regexes():
     assert mr1 is not None and mr1.group(1) == "16" and mr1.group(2) == "9"
     assert re.search(r"\b(?:display\s+info|screen\s+resolution|monitors\s+info|display\s+settings|monitor\s+resolution)\b", "display info") is not None
     assert re.search(r"\b(?:display\s+info|screen\s+resolution|monitors\s+info|display\s+settings|monitor\s+resolution)\b", "screen resolution") is not None
+
+
+def test_color_contrast_and_timezone_locale_present():
+    text = _read_wake()
+    assert "Offline WCAG Color Contrast & Luminance Calculator" in text
+    assert "Windows Time Zone, System Locale & Input Language Inspector" in text
+    assert "Get-WinSystemLocale" in text
+
+
+def test_color_contrast_and_timezone_locale_regexes():
+    mc1 = re.match(r"^(?:wcag\s+)?contrast\s+#?([0-9a-fA-F]{6})[,:\s/]+#?([0-9a-fA-F]{6})$", "contrast #111827 #ffffff", re.I)
+    assert mc1 is not None and mc1.group(1) == "111827" and mc1.group(2) == "ffffff"
+    mc2 = re.match(r"^(?:wcag\s+)?contrast\s+#?([0-9a-fA-F]{6})[,:\s/]+#?([0-9a-fA-F]{6})$", "wcag contrast 000000 ffffff", re.I)
+    assert mc2 is not None and mc2.group(1) == "000000" and mc2.group(2) == "ffffff"
+    assert re.search(r"\b(?:timezone\s+info|time\s+zone|locale\s+info|system\s+locale|keyboard\s+layout)\b", "timezone info") is not None
+    assert re.search(r"\b(?:timezone\s+info|time\s+zone|locale\s+info|system\s+locale|keyboard\s+layout)\b", "locale info") is not None

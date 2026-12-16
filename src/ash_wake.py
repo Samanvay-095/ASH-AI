@@ -1684,6 +1684,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline WCAG Color Contrast & Luminance Calculator ("contrast #111827 #ffffff", "wcag contrast <fg> <bg>")
+    _m_ctr = re.match(
+        r"^(?:wcag\s+)?contrast\s+#?([0-9a-fA-F]{6})[,:\s/]+#?([0-9a-fA-F]{6})$",
+        command.strip(),
+        re.I,
+    )
+    if _m_ctr:
+        def _rel_lum(hex6: str) -> float:
+            _chans = []
+            for _i in (0, 2, 4):
+                _c = int(hex6[_i:_i + 2], 16) / 255.0
+                _lin = (_c / 12.92) if _c <= 0.03928 else (((_c + 0.055) / 1.055) ** 2.4)
+                _chans.append(_lin)
+            return 0.2126 * _chans[0] + 0.7152 * _chans[1] + 0.0722 * _chans[2]
+
+        _fg_h = _m_ctr.group(1).upper()
+        _bg_h = _m_ctr.group(2).upper()
+        _l1 = _rel_lum(_fg_h)
+        _l2 = _rel_lum(_bg_h)
+        _lighter, _darker = (max(_l1, _l2), min(_l1, _l2))
+        _cr = (_lighter + 0.05) / (_darker + 0.05)
+        _aa_txt = "AA" if _cr >= 4.5 else ("AA-Large" if _cr >= 3.0 else "Fail")
+        _aaa_txt = "AAA" if _cr >= 7.0 else "Below-AAA"
+        _ctr_out = f"#{_fg_h} on #{_bg_h} -> {_cr:.2f}:1 ({_aa_txt}, {_aaa_txt})"
+        _ctr_copy = f"{_cr:.2f}:1"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ctr_copy],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Contrast] {_ctr_out} (copied '{_ctr_copy}' to clipboard)", flush=True)
+        return f"{_ctr_out} (copied '{_ctr_copy}' to clipboard), Master."
+
+    # Windows Time Zone, System Locale & Input Language Inspector ("timezone info", "locale info", "system locale", "time zone")
+    if re.search(r"\b(?:timezone\s+info|time\s+zone|locale\s+info|system\s+locale|keyboard\s+layout)\b", _low_nl):
+        _ps_tzl = (
+            "$tz = Get-TimeZone -ErrorAction SilentlyContinue; "
+            "if ($tz) { Write-Output \"TimeZone: $($tz.DisplayName) (Id: $($tz.Id))\" }; "
+            "$loc = Get-WinSystemLocale -ErrorAction SilentlyContinue; "
+            "if ($loc) { Write-Output \"SystemLocale: $($loc.Name) ($($loc.DisplayName))\" }; "
+            "$langs = @(Get-WinUserLanguageList -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.LanguageTag) ($($_.EnglishName))\" }); "
+            "if ($langs.Count -gt 0) { Write-Output \"InputLanguages: $($langs -join ', ')\" }"
+        )
+        _rtzl = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_tzl],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tzlist127 = [ln.strip() for ln in (_rtzl.stdout or "").splitlines() if ln.strip()]
+        if _tzlist127:
+            print(f"\n=== TIME ZONE & LOCALE INFO ===\n  - " + "\n  - ".join(_tzlist127), flush=True)
+            return f"{'; '.join(_tzlist127)}, Master."
+        return "Master, I couldn't read Windows time zone or locale details right now."
+
     # Offline Percentage, Delta & Ratio Calculator ("percent of 20 of 160", "pct change 120 150", "ratio 16 9")
     _m_pct_of = re.match(
         r"^(?:percent|pct)\s+(-?\d+(?:\.\d+)?)\s+(?:of|in)\s+(-?\d+(?:\.\d+)?)$",
