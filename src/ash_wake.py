@@ -2417,6 +2417,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Whitespace Trimmer & Unique Sorted Lines ("trim text  hi  ", "unique lines")
+    _m_tu186 = re.match(
+        r"^(?:trim\s+text|unique\s+lines)(?:\s+(.+))?$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_tu186:
+        _is_trim = command.strip().lower().startswith("trim")
+        _tu_in = (_m_tu186.group(1) or "").strip()
+        if not _tu_in or _tu_in.lower() == "clipboard":
+            _rget_tu = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _tu_in = (_rget_tu.stdout or "").strip()
+            if not _tu_in:
+                return "Your clipboard is empty right now, Master."
+        if _is_trim:
+            _tu_out = " ".join(_tu_in.split())
+            _tu_lbl = "Trimmed text"
+        else:
+            _uq = sorted({ln.strip() for ln in _tu_in.replace("\r\n", "\n").splitlines() if ln.strip()}, key=str.lower)
+            _tu_out = "\n".join(_uq)
+            _tu_lbl = f"Unique lines ({len(_uq)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tu_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_tu_lbl}] {_tu_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_tu_lbl}: {_tu_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Disk Free Space Summary Inspector ("disk space", "free disk space", "storage info")
+    if re.search(r"\b(?:disk\s+space|free\s+(?:disk\s+)?space|storage\s+info)\b", _low_nl):
+        _ps_ds = (
+            "Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Used -ne $null -and $_.Free -ne $null } | "
+            "Select-Object -First 8 | ForEach-Object { "
+            "$f = [math]::Round($_.Free / 1GB, 1); "
+            "$u = [math]::Round($_.Used / 1GB, 1); "
+            "\"Drive $($_.Name): $f GB free / $([math]::Round($f + $u, 1)) GB\" "
+            "}"
+        )
+        _rds = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ds],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dslist186 = [ln.strip() for ln in (_rds.stdout or "").splitlines() if ln.strip()]
+        if _dslist186:
+            print(f"\n=== DISK SPACE ===\n  - " + "\n  - ".join(_dslist186), flush=True)
+            return f"Disk space: {'; '.join(_dslist186[:3])}, Master."
+        return "Master, I couldn't read Windows disk space right now."
+
     # Offline Palindrome Checker & ROT13 Cipher ("is palindrome racecar", "rot13 hello")
     _m_pr185 = re.match(
         r"^(?:is\s+palindrome|rot13)(?:\s+(.+))?$",

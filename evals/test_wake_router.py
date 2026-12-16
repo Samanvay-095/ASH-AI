@@ -2923,3 +2923,18 @@ def test_pal_rot13_and_local_time_185_regexes():
     mr1 = re.match(r"^(?:is\s+palindrome|rot13)(?:\s+(.+))?$", "rot13 hello", re.I | re.DOTALL)
     assert mr1 is not None and mr1.group(1) == "hello"
     assert re.search(r"\b(?:local\s+time|current\s+time|timezone\s+info|time\s+zone)\b", "local time") is not None
+
+
+def test_trim_unique_and_disk_space_186_present():
+    text = _read_wake()
+    assert "Offline Whitespace Trimmer & Unique Sorted Lines" in text
+    assert "Windows Disk Free Space Summary Inspector" in text
+    assert "Get-PSDrive -PSProvider FileSystem" in text
+
+
+def test_trim_unique_and_disk_space_186_regexes():
+    mt1 = re.match(r"^(?:trim\s+text|unique\s+lines)(?:\s+(.+))?$", "trim text  a   b  ", re.I | re.DOTALL)
+    assert mt1 is not None and "a" in mt1.group(1) and "b" in mt1.group(1)
+    mu1 = re.match(r"^(?:trim\s+text|unique\s+lines)(?:\s+(.+))?$", "unique lines", re.I | re.DOTALL)
+    assert mu1 is not None
+    assert re.search(r"\b(?:disk\s+space|free\s+(?:disk\s+)?space|storage\s+info)\b", "disk space") is not None
