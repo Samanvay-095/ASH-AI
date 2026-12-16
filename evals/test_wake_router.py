@@ -3343,3 +3343,18 @@ def test_entropy_join_lines_and_dns_cache_count_214_regexes():
     mj1 = re.match(r"^(?:entropy\s+(.+)|join\s+lines\s+(\S+)(?:\s+(.+))?)$", "join lines ,", re.I | re.DOTALL)
     assert mj1 is not None and mj1.group(2) == ","
     assert re.search(r"\b(?:dns\s*cache\s+count|dns\s+client\s+cache\s+count)\b", "dns cache count") is not None
+
+
+def test_zscore_split_lines_and_arp_count_215_present():
+    text = _read_wake()
+    assert "Offline Z-Score & Line Splitter" in text
+    assert "Windows ARP Neighbor Entry Count Inspector" in text
+    assert "Get-NetNeighbor" in text
+
+
+def test_zscore_split_lines_and_arp_count_215_regexes():
+    mz1 = re.match(r"^(?:z\s*-?score\s+(-?\d+(?:\.\d+)?)\s+(.+)|split\s+lines\s+(\S+)(?:\s+(.+))?)$", "zscore 2 1, 2, 3, 4", re.I | re.DOTALL)
+    assert mz1 is not None and mz1.group(1) == "2" and "4" in mz1.group(2)
+    ms1 = re.match(r"^(?:z\s*-?score\s+(-?\d+(?:\.\d+)?)\s+(.+)|split\s+lines\s+(\S+)(?:\s+(.+))?)$", "split lines ,", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(3) == ","
+    assert re.search(r"\b(?:arp\s+(?:entries?\s+)?count|neighbor\s+cache\s+count)\b", "arp count") is not None

@@ -2417,6 +2417,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Z-Score & Line Splitter ("zscore 2 1,2,3,4", "split lines ,")
+    _m_zs215 = re.match(
+        r"^(?:z\s*-?score\s+(-?\d+(?:\.\d+)?)\s+(.+)|split\s+lines\s+(\S+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_zs215:
+        if _m_zs215.group(1) is not None:
+            import math as _m215
+            _x_zs = float(_m_zs215.group(1))
+            _raw_zs = re.findall(r"-?\d+(?:\.\d+)?", _m_zs215.group(2))
+            if len(_raw_zs) < 2:
+                return "Master, please provide at least two numbers for z-score."
+            _vals_zs = [float(x) for x in _raw_zs]
+            _mean_zs = sum(_vals_zs) / len(_vals_zs)
+            _sd_zs = _m215.sqrt(sum((x - _mean_zs) ** 2 for x in _vals_zs) / len(_vals_zs))
+            if _sd_zs == 0:
+                return "Master, standard deviation is zero so z-score is undefined."
+            _zs_v = (_x_zs - _mean_zs) / _sd_zs
+            _zs215_out = f"{_zs_v:.6f}".rstrip("0").rstrip(".")
+            _zs215_lbl = f"ZScore(x={_x_zs:g}, n={len(_vals_zs)})"
+        else:
+            _sp_sep = _m_zs215.group(3)
+            _sp_in = (_m_zs215.group(4) or "").strip()
+            if not _sp_in or _sp_in.lower() == "clipboard":
+                _rget_zs = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sp_in = (_rget_zs.stdout or "").strip()
+                if not _sp_in:
+                    return "Your clipboard is empty right now, Master."
+            _sp_parts = [p.strip() for p in _sp_in.split(_sp_sep) if p.strip()]
+            _zs215_out = "\n".join(_sp_parts)
+            _zs215_lbl = f"Split lines ({len(_sp_parts)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _zs215_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_zs215_lbl}] {_zs215_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_zs215_lbl}: {_zs215_out[:90]} (copied to your clipboard), Master."
+
+    # Windows ARP Neighbor Entry Count Inspector ("arp count", "arp entries count")
+    if re.search(r"\b(?:arp\s+(?:entries?\s+)?count|neighbor\s+cache\s+count)\b", _low_nl):
+        _ps_ac = "(Get-NetNeighbor -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rac215 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ac],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ac215_out = (_rac215.stdout or "").strip()
+        if _ac215_out:
+            print(f"\n=== ARP CACHE ===\n  - {_ac215_out} ARP neighbor entries", flush=True)
+            return f"ARP entries: {_ac215_out}, Master."
+        return "Master, I couldn't count ARP entries right now."
+
     # Offline Shannon Entropy & Line Joiner ("entropy 1,1,2,2", "join lines ,")
     _m_ej214 = re.match(
         r"^(?:entropy\s+(.+)|join\s+lines\s+(\S+)(?:\s+(.+))?)$",
