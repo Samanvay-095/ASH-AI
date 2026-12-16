@@ -3253,3 +3253,18 @@ def test_geomean_trim_lines_and_synrecv_tcp_207_regexes():
     mt1 = re.match(r"^(?:geo(?:metric)?\s*mean\s+(.+)|trim\s+lines\s+(\d+)(?:\s+(.+))?)$", "trim lines 1", re.I | re.DOTALL)
     assert mt1 is not None and mt1.group(2) == "1"
     assert re.search(r"\b(?:syn\s*recv\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+syn\s*recv\s+count)\b", "synrecv tcp count") is not None
+
+
+def test_hmean_pad_lines_and_deletetcb_tcp_208_present():
+    text = _read_wake()
+    assert "Offline Harmonic Mean & Line Padder" in text
+    assert "Windows DeleteTCB TCP Connections Count Inspector" in text
+    assert "-State DeleteTCB" in text
+
+
+def test_hmean_pad_lines_and_deletetcb_tcp_208_regexes():
+    mh1 = re.match(r"^(?:harm(?:onic)?\s*mean\s+(.+)|pad\s+lines\s+(.)\s+(\d+)(?:\s+(.+))?)$", "hmean 2, 6", re.I | re.DOTALL)
+    assert mh1 is not None and "2" in mh1.group(1) and "6" in mh1.group(1)
+    mp1 = re.match(r"^(?:harm(?:onic)?\s*mean\s+(.+)|pad\s+lines\s+(.)\s+(\d+)(?:\s+(.+))?)$", "pad lines 0 4", re.I | re.DOTALL)
+    assert mp1 is not None and mp1.group(2) == "0" and mp1.group(3) == "4"
+    assert re.search(r"\b(?:delete\s*tcb\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+delete\s*tcb\s+count)\b", "deletetcb tcp count") is not None

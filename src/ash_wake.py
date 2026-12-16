@@ -2417,6 +2417,59 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Harmonic Mean & Line Padder ("hmean 2,6", "pad lines 0 4")
+    _m_hp208 = re.match(
+        r"^(?:harm(?:onic)?\s*mean\s+(.+)|pad\s+lines\s+(.)\s+(\d+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_hp208:
+        if _m_hp208.group(1) is not None:
+            _raw_hm = re.findall(r"-?\d+(?:\.\d+)?", _m_hp208.group(1))
+            if not _raw_hm:
+                return "Master, no numbers were found for harmonic mean."
+            _vals_hm = [float(x) for x in _raw_hm]
+            if any(x <= 0 for x in _vals_hm):
+                return "Master, harmonic mean requires strictly positive numbers."
+            _hm_v = len(_vals_hm) / sum(1.0 / x for x in _vals_hm)
+            _hp208_out = f"{_hm_v:.6f}".rstrip("0").rstrip(".")
+            _hp208_lbl = f"HarmMean ({len(_vals_hm)})"
+        else:
+            _pl_ch = _m_hp208.group(2)
+            _pl_len = min(256, int(_m_hp208.group(3)))
+            _pl_in = (_m_hp208.group(4) or "").strip()
+            if not _pl_in or _pl_in.lower() == "clipboard":
+                _rget_hp = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _pl_in = (_rget_hp.stdout or "").strip()
+                if not _pl_in:
+                    return "Your clipboard is empty right now, Master."
+            _pl_items = [ln.strip() for ln in _pl_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _pl_padded = [ln.rjust(_pl_len, _pl_ch) for ln in _pl_items]
+            _hp208_out = "\n".join(_pl_padded)
+            _hp208_lbl = f"Padded lines ({len(_pl_padded)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hp208_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_hp208_lbl}] {_hp208_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_hp208_lbl}: {_hp208_out[:90]} (copied to your clipboard), Master."
+
+    # Windows DeleteTCB TCP Connections Count Inspector ("deletetcb tcp count", "delete tcb count")
+    if re.search(r"\b(?:delete\s*tcb\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+delete\s*tcb\s+count)\b", _low_nl):
+        _ps_dt = "(Get-NetTCPConnection -State DeleteTCB -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rdt208 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dt],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dt208_out = (_rdt208.stdout or "").strip()
+        if _dt208_out:
+            print(f"\n=== DELETETCB TCP ===\n  - {_dt208_out} DeleteTCB TCP connections", flush=True)
+            return f"DeleteTCB TCP: {_dt208_out}, Master."
+        return "Master, I couldn't count DeleteTCB TCP connections right now."
+
     # Offline Geometric Mean & Line Trimmer ("geomean 2,8", "trim lines 1")
     _m_gt207 = re.match(
         r"^(?:geo(?:metric)?\s*mean\s+(.+)|trim\s+lines\s+(\d+)(?:\s+(.+))?)$",
