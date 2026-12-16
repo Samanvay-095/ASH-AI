@@ -2738,3 +2738,19 @@ def test_regex_utility_and_top_ram_regexes():
     assert mr2 is not None and mr2.group(1) == "[a-z]+"
     assert re.search(r"\b(?:top\s+(?:ram|memory|processes)|ram\s+processes|memory\s+processes)\b", "top ram") is not None
     assert re.search(r"\b(?:top\s+(?:ram|memory|processes)|ram\s+processes|memory\s+processes)\b", "top memory") is not None
+
+
+def test_uuid_token_and_bluetooth_174_present():
+    text = _read_wake()
+    assert "Offline UUID v4 & Random Token Generator" in text
+    assert "Windows Bluetooth Devices Inspector" in text
+    assert "Get-PnpDevice -Class Bluetooth" in text
+
+
+def test_uuid_token_and_bluetooth_174_regexes():
+    mu1 = re.match(r"^(?:generate\s+uuid|uuid\s+v4|random\s+token(?:\s+(\d+))?)$", "generate uuid", re.I)
+    assert mu1 is not None and mu1.group(1) is None
+    mu2 = re.match(r"^(?:generate\s+uuid|uuid\s+v4|random\s+token(?:\s+(\d+))?)$", "random token 32", re.I)
+    assert mu2 is not None and mu2.group(1) == "32"
+    assert re.search(r"\b(?:bluetooth\s+(?:devices|status|info)|bt\s+devices)\b", "bluetooth devices") is not None
+    assert re.search(r"\b(?:bluetooth\s+(?:devices|status|info)|bt\s+devices)\b", "bt devices") is not None
