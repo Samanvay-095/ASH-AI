@@ -2481,3 +2481,19 @@ def test_password_strength_and_wifi_info_regexes():
     assert mp2 is not None and mp2.group(1) is None
     assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|wlan\s+status|current\s+wifi|wi-fi\s+info|wi-fi\s+signal)\b", "wifi info") is not None
     assert re.search(r"\b(?:wifi\s+info|wifi\s+signal|wlan\s+status|current\s+wifi|wi-fi\s+info|wi-fi\s+signal)\b", "wifi signal") is not None
+
+
+def test_uuid_token_and_bluetooth_devices_present():
+    text = _read_wake()
+    assert "Offline UUID v4 & Random Token Generator" in text
+    assert "Windows Bluetooth Devices Inspector" in text
+    assert "Get-PnpDevice -Class Bluetooth" in text
+
+
+def test_uuid_token_and_bluetooth_devices_regexes():
+    mu1 = re.match(r"^(?:(?:generate|new|gen)\s+uuid|uuid4?|(?:random|hex|gen)\s+token(?:\s+(\d{1,3}))?)$", "generate uuid", re.I)
+    assert mu1 is not None
+    mu2 = re.match(r"^(?:(?:generate|new|gen)\s+uuid|uuid4?|(?:random|hex|gen)\s+token(?:\s+(\d{1,3}))?)$", "random token 32", re.I)
+    assert mu2 is not None and mu2.group(1) == "32"
+    assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+list)\b", "bluetooth devices") is not None
+    assert re.search(r"\b(?:bluetooth\s+devices|bt\s+devices|paired\s+bluetooth|bluetooth\s+list)\b", "bt devices") is not None

@@ -1684,6 +1684,35 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline UUID v4 & Random Token Generator ("generate uuid", "new uuid", "random token 32", "hex token 16")
+    _m_uu158 = re.match(
+        r"^(?:(?:generate|new|gen)\s+uuid|uuid4?|(?:random|hex|gen)\s+token(?:\s+(\d{1,3}))?)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_uu158:
+        import secrets as _sec158
+        import uuid as _uuid158
+        _low_u = command.strip().lower()
+        if "uuid" in _low_u:
+            _u_out = str(_uuid158.uuid4())
+            _u_lbl = "UUID v4"
+        else:
+            _nbytes = int(_m_uu158.group(1) or 24)
+            _nbytes = max(8, min(_nbytes, 128))
+            if _low_u.startswith("hex"):
+                _u_out = _sec158.token_hex(_nbytes)
+                _u_lbl = f"Hex token ({_nbytes} bytes)"
+            else:
+                _u_out = _sec158.token_urlsafe(_nbytes)
+                _u_lbl = f"URL-safe token ({_nbytes} bytes)"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _u_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_u_lbl}] {_u_out} (copied to clipboard)", flush=True)
+        return f"{_u_lbl}: {_u_out} (copied to your clipboard), Master."
+
     # Offline Password Strength & Entropy Estimator ("password strength <pw>", "check password", "pw entropy")
     _m_pw157 = re.match(
         r"^(?:password\s+strength|check\s+password|pw\s+entropy|password\s+entropy)(?:\s+(.+))?$",
