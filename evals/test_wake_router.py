@@ -3718,3 +3718,18 @@ def test_shannon_upper_count_and_inbound_block_firewall_summary_239_regexes():
     su1 = re.match(r"^(?:shannon\s+(.+)|sort\s+(?:by\s+)?upper(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by upper count", re.I | re.DOTALL)
     assert su1 is not None
     assert re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound block firewall summary") is not None
+
+
+def test_renyi_lower_count_and_outbound_block_firewall_summary_240_present():
+    text = _read_wake()
+    assert "Offline Renyi Entropy (alpha=2) & Lowercase-Count Line Sorter" in text
+    assert "Windows Outbound Block Firewall Profile Summary Inspector" in text
+    assert "-Direction Outbound -Action Block" in text
+
+
+def test_renyi_lower_count_and_outbound_block_firewall_summary_240_regexes():
+    mr1 = re.match(r"^(?:renyi\s+(.+)|sort\s+(?:by\s+)?lower(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "renyi 10, 20, 30", re.I | re.DOTALL)
+    assert mr1 is not None and "10" in mr1.group(1) and "30" in mr1.group(1)
+    sl1 = re.match(r"^(?:renyi\s+(.+)|sort\s+(?:by\s+)?lower(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by lower count", re.I | re.DOTALL)
+    assert sl1 is not None
+    assert re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound block firewall summary") is not None

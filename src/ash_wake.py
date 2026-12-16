@@ -2417,6 +2417,73 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Renyi Entropy (alpha=2) & Lowercase-Count Line Sorter ("renyi 10,20,30", "sort by lower count")
+    _m_rl240 = re.match(
+        r"^(?:renyi\s+(.+)|sort\s+(?:by\s+)?lower(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rl240:
+        if _m_rl240.group(1) is not None:
+            import math as _m240
+            _raw_rny = re.findall(r"-?\d+(?:\.\d+)?", _m_rl240.group(1))
+            if len(_raw_rny) < 2:
+                return "Master, please provide at least two numbers for Renyi entropy."
+            _vals_rny = [float(x) for x in _raw_rny]
+            if any(x < 0 for x in _vals_rny):
+                return "Master, Renyi weights cannot be negative."
+            _tot_rny = sum(_vals_rny)
+            if _tot_rny <= 0:
+                return "Master, Renyi weight sum must be positive."
+            _probs_rny = [x / _tot_rny for x in _vals_rny if x > 0]
+            _col_rny = sum(p * p for p in _probs_rny)
+            _rny_v = -_m240.log2(_col_rny)
+            _rl240_out = f"{_rny_v:.6f}".rstrip("0").rstrip(".")
+            _rl240_lbl = f"Renyi2 ({len(_vals_rny)})"
+        else:
+            _lw_dir240 = (_m_rl240.group(2) or "asc").lower()
+            _lw_in240 = (_m_rl240.group(3) or "").strip()
+            if not _lw_in240 or _lw_in240.lower() == "clipboard":
+                _rget_rl240 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _lw_in240 = (_rget_rl240.stdout or "").strip()
+                if not _lw_in240:
+                    return "Your clipboard is empty right now, Master."
+            _lw_items240 = [ln.strip() for ln in _lw_in240.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _lw_sorted240 = sorted(
+                _lw_items240,
+                key=lambda s: (sum(ch.islower() for ch in s), s.lower()),
+                reverse=(_lw_dir240 == "desc"),
+            )
+            _rl240_out = "\n".join(_lw_sorted240)
+            _rl240_lbl = f"Lower-count sorted ({len(_lw_sorted240)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rl240_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rl240_lbl}] {_rl240_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rl240_lbl}: {_rl240_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Block Firewall Profile Summary Inspector ("outbound block firewall summary")
+    if re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_obs = (
+            "Get-NetFirewallRule -Direction Outbound -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _robs240 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_obs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _obs_items = [ln.strip() for ln in (_robs240.stdout or "").splitlines() if ln.strip()]
+        if _obs_items:
+            _obs240_out = ", ".join(_obs_items)
+            print(f"\n=== OUTBOUND BLOCK FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_obs_items), flush=True)
+            return f"Outbound block firewall summary: {_obs240_out}, Master."
+        return "Master, I couldn't retrieve outbound block firewall summary right now."
+
     # Offline Shannon Weights & Uppercase-Count Line Sorter ("shannon 10,20,30", "sort by upper count")
     _m_su239 = re.match(
         r"^(?:shannon\s+(.+)|sort\s+(?:by\s+)?upper(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
