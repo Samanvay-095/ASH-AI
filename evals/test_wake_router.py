@@ -2998,3 +2998,18 @@ def test_mod_split_and_os_arch_190_regexes():
     ms1 = re.match(r"^(?:mod(?:ulo)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|split\s+text\s+(.+?)\s+(.+))$", "split text a,b,c ,", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(3) == "a,b,c" and ms1.group(4) == ","
     assert re.search(r"\b(?:os\s+(?:arch|architecture|build)|system\s+(?:arch|architecture)|windows\s+build)\b", "os arch") is not None
+
+
+def test_abs_pad_and_local_ip_191_present():
+    text = _read_wake()
+    assert "Offline Absolute Value & Zero/Char Padder" in text
+    assert "Windows Local IPv4 Address Inspector" in text
+    assert "Get-NetIPAddress -AddressFamily IPv4" in text
+
+
+def test_abs_pad_and_local_ip_191_regexes():
+    ma1 = re.match(r"^(?:abs\s+(-?\d+(?:\.\d+)?)|pad\s+(\S+)\s+with\s+(.)\s+len\s+(\d+))$", "abs -42", re.I)
+    assert ma1 is not None and ma1.group(1) == "-42"
+    mp1 = re.match(r"^(?:abs\s+(-?\d+(?:\.\d+)?)|pad\s+(\S+)\s+with\s+(.)\s+len\s+(\d+))$", "pad 7 with 0 len 4", re.I)
+    assert mp1 is not None and mp1.group(2) == "7" and mp1.group(3) == "0" and mp1.group(4) == "4"
+    assert re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|ipv4\s+address)\b", "local ip") is not None

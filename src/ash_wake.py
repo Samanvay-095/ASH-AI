@@ -2417,6 +2417,48 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Absolute Value & Zero/Char Padder ("abs -42", "pad 7 with 0 len 4")
+    _m_ap191 = re.match(
+        r"^(?:abs\s+(-?\d+(?:\.\d+)?)|pad\s+(\S+)\s+with\s+(.)\s+len\s+(\d+))$",
+        command.strip(),
+        re.I,
+    )
+    if _m_ap191:
+        if _m_ap191.group(1) is not None:
+            _v_ap = float(_m_ap191.group(1))
+            _r_ap = abs(_v_ap)
+            _ap_out = f"{_r_ap:g}"
+            _ap_lbl = f"abs({_v_ap:g})"
+        else:
+            _s_pd = _m_ap191.group(2)
+            _c_pd = _m_ap191.group(3)
+            _n_pd = min(256, int(_m_ap191.group(4)))
+            _ap_out = _s_pd.rjust(_n_pd, _c_pd)
+            _ap_lbl = f"Pad({_s_pd}, {_n_pd})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ap_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ap_lbl}] {_ap_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ap_lbl}: {_ap_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Local IPv4 Address Inspector ("local ip", "my ip", "ip address")
+    if re.search(r"\b(?:local\s+ip|my\s+ip|ip\s+address|ipv4\s+address)\b", _low_nl):
+        _ps_ip = (
+            "Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -notlike '169.254.*' } | "
+            "Select-Object -First 6 | ForEach-Object { \"$($_.InterfaceAlias): $($_.IPAddress)\" }"
+        )
+        _rip = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ip],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _iplist191 = [ln.strip() for ln in (_rip.stdout or "").splitlines() if ln.strip()]
+        if _iplist191:
+            print(f"\n=== LOCAL IPv4 ({len(_iplist191)}) ===\n  - " + "\n  - ".join(_iplist191), flush=True)
+            return f"IPv4: {'; '.join(_iplist191[:3])}, Master."
+        return "No non-loopback IPv4 address was reported right now, Master."
+
     # Offline Modulo Calculator & Text Splitter ("mod 17, 5", "split text a,b,c ,")
     _m_ms190 = re.match(
         r"^(?:mod(?:ulo)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|split\s+text\s+(.+?)\s+(.+))$",
