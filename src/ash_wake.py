@@ -2417,6 +2417,77 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Hartley Entropy (log10 effective states) & Digit-Product Line Sorter ("hartley 10,20,30", "sort by digit product")
+    _m_hd241 = re.match(
+        r"^(?:hartley\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+product(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_hd241:
+        if _m_hd241.group(1) is not None:
+            import math as _m241
+            _raw_hrt = re.findall(r"-?\d+(?:\.\d+)?", _m_hd241.group(1))
+            if len(_raw_hrt) < 2:
+                return "Master, please provide at least two numbers for Hartley entropy."
+            _vals_hrt = [float(x) for x in _raw_hrt]
+            if any(x < 0 for x in _vals_hrt):
+                return "Master, Hartley weights cannot be negative."
+            _tot_hrt = sum(_vals_hrt)
+            if _tot_hrt <= 0:
+                return "Master, Hartley weight sum must be positive."
+            _probs_hrt = [x / _tot_hrt for x in _vals_hrt if x > 0]
+            _col_hrt = sum(p * p for p in _probs_hrt)
+            _hrt_v = -_m241.log10(_col_hrt)
+            _hd241_out = f"{_hrt_v:.6f}".rstrip("0").rstrip(".")
+            _hd241_lbl = f"Hartley ({len(_vals_hrt)})"
+        else:
+            import math as _m241_p
+            _dp_dir241 = (_m_hd241.group(2) or "asc").lower()
+            _dp_in241 = (_m_hd241.group(3) or "").strip()
+            if not _dp_in241 or _dp_in241.lower() == "clipboard":
+                _rget_hd241 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _dp_in241 = (_rget_hd241.stdout or "").strip()
+                if not _dp_in241:
+                    return "Your clipboard is empty right now, Master."
+            def _digit_prod_241(_s):
+                _dgs = [int(ch) for ch in _s if ch.isdigit()]
+                return _m241_p.prod(_dgs) if _dgs else 0
+            _dp_items241 = [ln.strip() for ln in _dp_in241.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _dp_sorted241 = sorted(
+                _dp_items241,
+                key=lambda s: (_digit_prod_241(s), s.lower()),
+                reverse=(_dp_dir241 == "desc"),
+            )
+            _hd241_out = "\n".join(_dp_sorted241)
+            _hd241_lbl = f"Digit-product sorted ({len(_dp_sorted241)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _hd241_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_hd241_lbl}] {_hd241_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_hd241_lbl}: {_hd241_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Allow Firewall Profile Summary Inspector ("inbound allow firewall summary")
+    if re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_ias = (
+            "Get-NetFirewallRule -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rias241 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ias],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ias_items = [ln.strip() for ln in (_rias241.stdout or "").splitlines() if ln.strip()]
+        if _ias_items:
+            _ias241_out = ", ".join(_ias_items)
+            print(f"\n=== INBOUND ALLOW FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_ias_items), flush=True)
+            return f"Inbound allow firewall summary: {_ias241_out}, Master."
+        return "Master, I couldn't retrieve inbound allow firewall summary right now."
+
     # Offline Renyi Entropy (alpha=2) & Lowercase-Count Line Sorter ("renyi 10,20,30", "sort by lower count")
     _m_rl240 = re.match(
         r"^(?:renyi\s+(.+)|sort\s+(?:by\s+)?lower(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",

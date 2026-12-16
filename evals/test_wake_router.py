@@ -3733,3 +3733,18 @@ def test_renyi_lower_count_and_outbound_block_firewall_summary_240_regexes():
     sl1 = re.match(r"^(?:renyi\s+(.+)|sort\s+(?:by\s+)?lower(?:case)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by lower count", re.I | re.DOTALL)
     assert sl1 is not None
     assert re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound block firewall summary") is not None
+
+
+def test_hartley_digit_product_and_inbound_allow_firewall_summary_241_present():
+    text = _read_wake()
+    assert "Offline Hartley Entropy (log10 effective states) & Digit-Product Line Sorter" in text
+    assert "Windows Inbound Allow Firewall Profile Summary Inspector" in text
+    assert "-Direction Inbound -Action Allow" in text
+
+
+def test_hartley_digit_product_and_inbound_allow_firewall_summary_241_regexes():
+    mh1 = re.match(r"^(?:hartley\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+product(?:\s+(asc|desc))?(?:\s+(.+))?)$", "hartley 10, 20, 30", re.I | re.DOTALL)
+    assert mh1 is not None and "10" in mh1.group(1) and "30" in mh1.group(1)
+    sd1 = re.match(r"^(?:hartley\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+product(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by digit product", re.I | re.DOTALL)
+    assert sd1 is not None
+    assert re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound allow firewall summary") is not None
