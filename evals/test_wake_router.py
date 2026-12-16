@@ -2398,3 +2398,19 @@ def test_percent_ratio_and_network_adapters_regexes():
     assert mr1 is not None and mr1.group(1) == "1920" and mr1.group(2) == "1080"
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|nic\s+info|active\s+adapters)\b", "network adapters") is not None
     assert re.search(r"\b(?:network\s+adapters|ip\s+info|mac\s+address|nic\s+info|active\s+adapters)\b", "mac address") is not None
+
+
+def test_line_dedupe_sort_and_disk_space_present():
+    text = _read_wake()
+    assert "Offline Clipboard Line Deduplicator & Sorter" in text
+    assert "Windows Disk Drives & Free Space Inspector" in text
+    assert "Get-PSDrive -PSProvider FileSystem" in text
+
+
+def test_line_dedupe_sort_and_disk_space_regexes():
+    ml1 = re.match(r"^(dedupe|deduplicate|unique|sort)\s+lines(?:\s+(asc|desc|reverse))?$", "dedupe lines", re.I)
+    assert ml1 is not None and ml1.group(1).lower() == "dedupe"
+    ml2 = re.match(r"^(dedupe|deduplicate|unique|sort)\s+lines(?:\s+(asc|desc|reverse))?$", "sort lines desc", re.I)
+    assert ml2 is not None and ml2.group(1).lower() == "sort" and ml2.group(2).lower() == "desc"
+    assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+info|disk\s+info|free\s+space)\b", "disk space") is not None
+    assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+info|disk\s+info|free\s+space)\b", "storage info") is not None

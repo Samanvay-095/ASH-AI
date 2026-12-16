@@ -1684,6 +1684,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Clipboard Line Deduplicator & Sorter ("dedupe lines", "unique lines", "sort lines", "sort lines desc")
+    _m_ln152 = re.match(
+        r"^(dedupe|deduplicate|unique|sort)\s+lines(?:\s+(asc|desc|reverse))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_ln152:
+        _ln_act = _m_ln152.group(1).lower()
+        _ln_dir = (_m_ln152.group(2) or "asc").lower()
+        _rget_ln = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _ln_raw = (_rget_ln.stdout or "").replace("\r\n", "\n").strip("\n")
+        if not _ln_raw.strip():
+            return "Your clipboard is empty right now, Master."
+        _orig_lines = _ln_raw.splitlines()
+        if _ln_act in ("dedupe", "deduplicate", "unique"):
+            _res_lines = list(dict.fromkeys(_orig_lines))
+            _removed = len(_orig_lines) - len(_res_lines)
+            _ln_lbl = f"Deduplicated {len(_orig_lines)} -> {len(_res_lines)} line(s) ({_removed} duplicate(s) removed)"
+        else:
+            _rev = _ln_dir in ("desc", "reverse")
+            _res_lines = sorted(_orig_lines, key=lambda s: s.lower(), reverse=_rev)
+            _ln_lbl = f"Sorted {len(_res_lines)} line(s) ({'descending' if _rev else 'ascending'})"
+        _ln_out = "\n".join(_res_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ln_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Lines] {_ln_lbl} (copied to clipboard)", flush=True)
+        return f"{_ln_lbl} and copied to your clipboard, Master."
+
+    # Windows Disk Drives & Free Space Inspector ("disk space", "drive space", "storage info", "disk info")
+    if re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+info|disk\s+info|free\s+space)\b", _low_nl):
+        _ps_dsk = (
+            "Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.Used -ne $null -and $_.Free -ne $null -and ($_.Used + $_.Free) -gt 0 } | "
+            "ForEach-Object { "
+            "$free = [math]::Round($_.Free / 1GB, 1); "
+            "$used = [math]::Round($_.Used / 1GB, 1); "
+            "$tot = [math]::Round(($_.Used + $_.Free) / 1GB, 1); "
+            "$pct = [math]::Round(($_.Free / ($_.Used + $_.Free)) * 100, 0); "
+            "\"$($_.Name): $free GB free / $tot GB total ($used GB used, $pct% free)\" "
+            "}"
+        )
+        _rdsk = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dsk],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist152 = [ln.strip() for ln in (_rdsk.stdout or "").splitlines() if ln.strip()]
+        if _dlist152:
+            print(f"\n=== WINDOWS DISK SPACE ({len(_dlist152)}) ===\n  - " + "\n  - ".join(_dlist152), flush=True)
+            return f"Disk space: {'; '.join(_dlist152[:3])}, Master."
+        return "Master, I couldn't read Windows disk drive space right now."
+
     # Offline Percentage & Ratio Calculator ("percent 15 of 240", "percent change 80 to 100", "ratio 1920 1080")
     _m_pct_of = re.match(r"^(?:percent|pct)\s+(-?\d+(?:\.\d+)?)\s+of\s+(-?\d+(?:\.\d+)?)$", command.strip(), re.I)
     _m_pct_ch = re.match(r"^(?:percent|pct)\s+change\s+(-?\d+(?:\.\d+)?)\s+to\s+(-?\d+(?:\.\d+)?)$", command.strip(), re.I)
