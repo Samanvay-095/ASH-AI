@@ -2448,3 +2448,20 @@ def test_regex_tester_and_env_inspector_regexes():
     assert me1 is not None and me1.group(1) == "USERNAME"
     assert re.search(r"\b(?:path\s+entries|env\s+list|environment\s+variables)\b", "path entries") is not None
     assert re.search(r"\b(?:path\s+entries|env\s+list|environment\s+variables)\b", "env list") is not None
+
+
+def test_text_stats_and_services_inspector_present():
+    text = _read_wake()
+    assert "Offline Text Statistics & Reading Time Analyzer" in text
+    assert "Windows Services Status Inspector" in text
+    assert "Get-Service -ErrorAction SilentlyContinue" in text
+
+
+def test_text_stats_and_services_inspector_regexes():
+    mt1 = re.match(r"^(?:text\s+stats|word\s+stats|reading\s+time)(?:\s+(.+))?$", "text stats", re.I)
+    assert mt1 is not None and mt1.group(1) is None
+    mt2 = re.match(r"^(?:text\s+stats|word\s+stats|reading\s+time)(?:\s+(.+))?$", "reading time hello world", re.I)
+    assert mt2 is not None and mt2.group(1) == "hello world"
+    ms1 = re.match(r"^(?:service\s+status|check\s+service)\s+([A-Za-z0-9_.\- ]+)$", "service status spooler", re.I)
+    assert ms1 is not None and ms1.group(1) == "spooler"
+    assert re.search(r"\b(?:running\s+services|windows\s+services|active\s+services)\b", "running services") is not None

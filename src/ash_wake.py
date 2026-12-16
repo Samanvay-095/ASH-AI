@@ -1684,6 +1684,70 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Text Statistics & Reading Time Analyzer ("text stats", "reading time", "word stats <text>")
+    _m_ts156 = re.match(
+        r"^(?:text\s+stats|word\s+stats|reading\s+time)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_ts156:
+        import math as _math156
+        _ts_in = (_m_ts156.group(1) or "").strip()
+        if not _ts_in or _ts_in.lower() == "clipboard":
+            _rget_ts = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _ts_in = (_rget_ts.stdout or "").rstrip("\r\n")
+            if not _ts_in.strip():
+                return "Your clipboard is empty right now, Master."
+        _chars = len(_ts_in)
+        _words = len(re.findall(r"\b\w+\b", _ts_in))
+        _lines = len(_ts_in.splitlines()) or 1
+        _sents = len([s for s in re.split(r"[.!?]+", _ts_in) if s.strip()])
+        _mins = max(1, _math156.ceil(_words / 200.0)) if _words else 0
+        _ts_out = f"{_words} word(s), {_chars} char(s), {_lines} line(s), {_sents} sentence(s) | ~{_mins} min read"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ts_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[TextStats] {_ts_out} (copied to clipboard)", flush=True)
+        return f"Text stats: {_ts_out} (copied to your clipboard), Master."
+
+    # Windows Services Status Inspector ("service status <name>", "running services", "windows services")
+    _m_sv156 = re.match(
+        r"^(?:service\s+status|check\s+service)\s+([A-Za-z0-9_.\- ]+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_sv156 or re.search(r"\b(?:running\s+services|windows\s+services|active\s+services)\b", _low_nl):
+        if _m_sv156:
+            _sv_q = re.sub(r"[^A-Za-z0-9_.\- ]", "", _m_sv156.group(1).strip())
+            _ps_sv = (
+                f"Get-Service -ErrorAction SilentlyContinue | "
+                f"Where-Object {{ $_.Name -like '*{_sv_q}*' -or $_.DisplayName -like '*{_sv_q}*' }} | "
+                "Select-Object -First 10 | "
+                "ForEach-Object { \"$($_.Name) ($($_.DisplayName)) [$($_.Status)]\" }"
+            )
+        else:
+            _ps_sv = (
+                "Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | "
+                "Sort-Object Name | Select-Object -First 15 | "
+                "ForEach-Object { \"$($_.Name) ($($_.DisplayName)) [$($_.Status)]\" }"
+            )
+        _rsv = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_sv],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _svlist156 = [ln.strip() for ln in (_rsv.stdout or "").splitlines() if ln.strip()]
+        if _svlist156:
+            _hdr_sv = f"SERVICES MATCHING '{_m_sv156.group(1).strip()}'" if _m_sv156 else "RUNNING WINDOWS SERVICES"
+            print(f"\n=== {_hdr_sv} ({len(_svlist156)}) ===\n  - " + "\n  - ".join(_svlist156), flush=True)
+            return f"{_hdr_sv} ({len(_svlist156)}): {'; '.join(_svlist156[:3])}, Master."
+        if _m_sv156:
+            return f"No Windows service matching '{_m_sv156.group(1).strip()}' was found, Master."
+        return "Master, I couldn't read Windows services right now."
+
     # Offline Cryptographic Hash Generator ("hash sha256 <text>", "hash md5 <text>", "hash sha1 <text>", "hash sha512 <text>")
     _m_hs155 = re.match(
         r"^(?:hash\s+)?(md5|sha1|sha256|sha512)(?:\s+(.+))?$",
