@@ -1644,3 +1644,19 @@ def test_duration_converter_and_dev_toolchains_regexes():
     assert md2 is not None and md2.group(2) == "1d 4h 30m"
     assert re.search(r"\b(?:dev\s+tools|toolchain\s+versions|check\s+dev\s+tools|compiler\s+versions|dev\s+toolchains)\b", "dev tools") is not None
     assert re.search(r"\b(?:dev\s+tools|toolchain\s+versions|check\s+dev\s+tools|compiler\s+versions|dev\s+toolchains)\b", "toolchain versions") is not None
+
+
+def test_unicode_inspector_and_path_audit_present():
+    text = _read_wake()
+    assert "Offline Unicode & Invisible-Char Inspector" in text
+    assert "Windows PATH Entries & Duplicates Inspector" in text
+    assert "GetEnvironmentVariable('Path'" in text
+
+
+def test_unicode_inspector_and_path_audit_regexes():
+    mc1 = re.match(r"^(?:char\s+codes|unicode\s+info|inspect\s+chars|find\s+invisibles|ascii\s+codes)(?:\s+(.+))?$", "char codes Hello!", re.I)
+    assert mc1 is not None and mc1.group(1) == "Hello!"
+    mc2 = re.match(r"^(?:char\s+codes|unicode\s+info|inspect\s+chars|find\s+invisibles|ascii\s+codes)(?:\s+(.+))?$", "find invisibles", re.I)
+    assert mc2 is not None
+    assert re.search(r"\b(?:inspect\s+path|check\s+path|path\s+entries|env\s+path|audit\s+path)\b", "check path") is not None
+    assert re.search(r"\b(?:inspect\s+path|check\s+path|path\s+entries|env\s+path|audit\s+path)\b", "audit path") is not None

@@ -1521,6 +1521,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Chmod & Wi-Fi  : 'chmod 755' | 'chmod rwxr-xr-x' | 'wifi status' | 'wifi signal'\n"
             "  Size & Startup : 'convert bytes 1048576' | 'data size 2.5 gb' | 'startup apps'\n"
             "  Time & Tools   : 'format seconds 93784' | 'to seconds 1d 4h 30m' | 'dev tools'\n"
+            "  Chars & PATH   : 'char codes <text>' | 'find invisibles' | 'check path' | 'audit path'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1680,6 +1681,81 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Unicode & Invisible-Char Inspector ("char codes <text>", "unicode info <text>", "inspect chars", "find invisibles")
+    _m_chr = re.match(r"^(?:char\s+codes|unicode\s+info|inspect\s+chars|find\s+invisibles|ascii\s+codes)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_chr:
+        import unicodedata as _ud105
+        _c_src = (_m_chr.group(1) or "")
+        if not _c_src.strip() or _c_src.strip().lower() == "clipboard":
+            _rget_ch = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _c_src = (_rget_ch.stdout or "")
+            if not _c_src:
+                return "Your clipboard is empty right now, Master."
+        _anom = []
+        for _idx, _ch in enumerate(_c_src):
+            _cat = _ud105.category(_ch)
+            _cp = ord(_ch)
+            if _cat in ("Cf", "Cc", "Cs") or (_cat == "Zs" and _cp != 32) or _cp > 127:
+                if _ch not in ("\n", "\r", "\t"):
+                    _cname = _ud105.name(_ch, "UNKNOWN")
+                    _anom.append(f"idx {_idx}: U+{_cp:04X} [{_cat}] {_cname}")
+        _sample_rows = [
+            f"{repr(_ch)} -> U+{ord(_ch):04X} ({_ud105.name(_ch, 'CONTROL/UNKNOWN')})"
+            for _ch in _c_src[:20]
+        ]
+        _crlf_n = _c_src.count("\r\n")
+        _lf_only = _c_src.count("\n") - _crlf_n
+        _hdr_c = (
+            f"Length: {len(_c_src)} char(s) | Non-ASCII/Special: {len(_anom)} | "
+            f"CRLF: {_crlf_n}, LF: {_lf_only}"
+        )
+        _out_lines = [_hdr_c]
+        if _anom:
+            _out_lines.append("Special/Invisible:")
+            _out_lines.extend(f"  - {a}" for a in _anom[:15])
+        else:
+            _out_lines.append("Characters (first 20):")
+            _out_lines.extend(f"  - {r}" for r in _sample_rows)
+        _c_report = "\n".join(_out_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c_report],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== UNICODE & CHAR INSPECTOR ===\n{_c_report}\n(copied to clipboard)", flush=True)
+        return f"Inspected {len(_c_src)} char(s): {len(_anom)} non-ASCII/invisible char(s) found (copied report to clipboard), Master."
+
+    # Windows PATH Entries & Duplicates Inspector ("check path", "inspect path", "path entries", "audit path")
+    if re.search(r"\b(?:inspect\s+path|check\s+path|path\s+entries|env\s+path|audit\s+path)\b", _low_nl):
+        _ps_path = (
+            "$mPath = @(([Environment]::GetEnvironmentVariable('Path','Machine') -split ';')); "
+            "$uPath = @(([Environment]::GetEnvironmentVariable('Path','User') -split ';')); "
+            "$all = @($mPath + $uPath | ForEach-Object { $_.Trim() } | Where-Object { $_ }); "
+            "$seen = @{}; $dupes = @(); $missing = @(); "
+            "foreach ($p in $all) { "
+            "$k = $p.TrimEnd('\\').ToLowerInvariant(); "
+            "if ($seen.ContainsKey($k)) { $dupes += $p } else { $seen[$k] = $true }; "
+            "if (-not (Test-Path -LiteralPath $p)) { $missing += $p } "
+            "}; "
+            "Write-Output \"Total: $($all.Count) | Unique: $($seen.Count) | Duplicates: $($dupes.Count) | Missing: $($missing.Count)\"; "
+            "$missing | Select-Object -Unique -First 5 | ForEach-Object { Write-Output \"MISSING: $_\" }; "
+            "$dupes | Select-Object -Unique -First 5 | ForEach-Object { Write-Output \"DUPE: $_\" }"
+        )
+        _rpath = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_path],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _plines105 = [ln.strip() for ln in (_rpath.stdout or "").splitlines() if ln.strip()]
+        if _plines105:
+            _phdr = _plines105[0]
+            _pbody = _plines105[1:]
+            _pdetail = ("\n  - " + "\n  - ".join(_pbody)) if _pbody else "\n  (no duplicates or missing paths)"
+            print(f"\n=== WINDOWS PATH AUDIT ===\n  {_phdr}{_pdetail}", flush=True)
+            return f"Windows PATH audit: {_phdr}, Master."
+        return "Master, I couldn't read Windows PATH entries right now."
 
     # Offline Duration & Human-Readable Time Converter ("format seconds 93784", "to seconds 1d 4h 30m", "convert duration 2h 15m")
     _m_dur = re.match(
