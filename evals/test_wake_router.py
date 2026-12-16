@@ -1937,3 +1937,27 @@ def test_epoch_converter_and_battery_status_regexes():
     assert me2 is not None and me2.group(1) == "2026-12-16 16:15"
     assert re.search(r"\b(?:battery\s+status|battery\s+health|charging\s+status|power\s+state|battery\s+info)\b", "battery status") is not None
     assert re.search(r"\b(?:battery\s+status|battery\s+health|charging\s+status|power\s+state|battery\s+info)\b", "charging status") is not None
+
+
+def test_text_cleaner_and_startup_summary_present():
+    text = _read_wake()
+    assert "Offline Text Case & Whitespace Cleaner" in text
+    assert "Windows Startup Entries Summary Inspector" in text
+    assert "Startup entries:" in text
+
+
+def test_text_cleaner_and_startup_summary_regexes():
+    mc1 = re.match(
+        r"^(?:trim\s+whitespace|collapse\s+spaces|clean\s+whitespace|title\s+case|sentence\s+case)(?:\s+(.+))?$",
+        "title case ash ai assistant",
+        re.I,
+    )
+    assert mc1 is not None and mc1.group(1) == "ash ai assistant"
+    mc2 = re.match(
+        r"^(?:trim\s+whitespace|collapse\s+spaces|clean\s+whitespace|title\s+case|sentence\s+case)(?:\s+(.+))?$",
+        "collapse spaces",
+        re.I,
+    )
+    assert mc2 is not None and mc2.group(1) is None
+    assert re.search(r"\b(?:startup\s+summary|boot\s+apps|startup\s+count|startup\s+entries)\b", "startup summary") is not None
+    assert re.search(r"\b(?:startup\s+summary|boot\s+apps|startup\s+count|startup\s+entries)\b", "boot apps") is not None

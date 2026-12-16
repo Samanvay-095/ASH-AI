@@ -1684,6 +1684,74 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Text Case & Whitespace Cleaner ("trim whitespace", "collapse spaces", "title case <text>", "sentence case <text>")
+    _m_cln = re.match(
+        r"^(?:trim\s+whitespace|collapse\s+spaces|clean\s+whitespace|title\s+case|sentence\s+case)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_cln:
+        _c_mode = command.strip().lower()
+        _c_in = (_m_cln.group(1) or "")
+        if not _c_in.strip() or _c_in.strip().lower() == "clipboard":
+            _rget_cln = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _c_in = (_rget_cln.stdout or "")
+            if not _c_in.strip():
+                return "Your clipboard is empty right now, Master."
+        if _c_mode.startswith("title case"):
+            _c_out = _c_in.strip().title()
+            _c_lbl = "Title-cased"
+        elif _c_mode.startswith("sentence case"):
+            _s_low = _c_in.strip().lower()
+            _c_out = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), _s_low)
+            _c_lbl = "Sentence-cased"
+        elif _c_mode.startswith("collapse spaces"):
+            _c_out = "\n".join(re.sub(r"[ \t]+", " ", ln).strip() for ln in _c_in.splitlines())
+            _c_lbl = "Collapsed spaces"
+        else:
+            _c_out = "\n".join(ln.strip() for ln in _c_in.splitlines()).strip()
+            _c_lbl = "Trimmed whitespace"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_c_lbl}] ({len(_c_out)} char(s), copied to clipboard)", flush=True)
+        return f"{_c_lbl} ({len(_c_out)} char(s)) and copied to your clipboard, Master."
+
+    # Windows Startup Entries Summary Inspector ("startup summary", "boot apps", "startup count")
+    if re.search(r"\b(?:startup\s+summary|boot\s+apps|startup\s+count|startup\s+entries)\b", _low_nl):
+        _ps_bs = (
+            "$rk = @("
+            "'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',"
+            "'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run',"
+            "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'"
+            "); "
+            "$items = @(); "
+            "foreach ($p in $rk) { "
+            "if (Test-Path $p) { "
+            "$props = Get-ItemProperty -Path $p -ErrorAction SilentlyContinue; "
+            "foreach ($pr in $props.PSObject.Properties) { "
+            "if ($pr.Name -notmatch '^PS') { $items += \"$($pr.Name)\" } "
+            "} "
+            "} "
+            "}; "
+            "$uniq = @($items | Sort-Object -Unique); "
+            "Write-Output \"Startup entries: $($uniq.Count)\"; "
+            "$uniq | Select-Object -First 15 | ForEach-Object { Write-Output \"Entry: $_\" }"
+        )
+        _rbs = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bs],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _bslist123 = [ln.strip() for ln in (_rbs.stdout or "").splitlines() if ln.strip()]
+        if _bslist123:
+            print(f"\n=== STARTUP ENTRIES SUMMARY ===\n  - " + "\n  - ".join(_bslist123), flush=True)
+            return f"{'; '.join(_bslist123[:4])}, Master."
+        return "Master, I couldn't read Windows startup entries right now."
+
     # Offline Epoch / Unix Timestamp Converter ("epoch to date <ts>", "date to epoch <dt>", "unix time <val>")
     _m_ep = re.match(
         r"^(?:epoch\s+to\s+date|unix\s+to\s+date|date\s+to\s+epoch|to\s+epoch|unix\s+time)(?:\s+(.+))?$",
