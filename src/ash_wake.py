@@ -2417,6 +2417,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline MSE & Char-Count Line Sorter ("mse 1,2,3,4", "sort by char count")
+    _m_mc229 = re.match(
+        r"^(?:mse\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_mc229:
+        if _m_mc229.group(1) is not None:
+            _raw_mse = re.findall(r"-?\d+(?:\.\d+)?", _m_mc229.group(1))
+            if not _raw_mse:
+                return "Master, no numbers were found for MSE."
+            _vals_mse = [float(x) for x in _raw_mse]
+            _mean_mse = sum(_vals_mse) / len(_vals_mse)
+            _mse_v = sum((x - _mean_mse) ** 2 for x in _vals_mse) / len(_vals_mse)
+            _mc229_out = f"{_mse_v:.6f}".rstrip("0").rstrip(".")
+            _mc229_lbl = f"MSE ({len(_vals_mse)})"
+        else:
+            _cc_dir = (_m_mc229.group(2) or "asc").lower()
+            _cc_in = (_m_mc229.group(3) or "").strip()
+            if not _cc_in or _cc_in.lower() == "clipboard":
+                _rget_mc = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _cc_in = (_rget_mc.stdout or "").strip()
+                if not _cc_in:
+                    return "Your clipboard is empty right now, Master."
+            _cc_items = [ln.strip() for ln in _cc_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _cc_sorted = sorted(_cc_items, key=lambda s: (len(s), s.lower()), reverse=(_cc_dir == "desc"))
+            _mc229_out = "\n".join(_cc_sorted)
+            _mc229_lbl = f"Char-count sorted ({len(_cc_sorted)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mc229_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_mc229_lbl}] {_mc229_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_mc229_lbl}: {_mc229_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Allow Firewall Rule Count Inspector ("outbound allow firewall rule count")
+    if re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_oa = "(Get-NetFirewallRule -Direction Outbound -Action Allow -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _roa229 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_oa],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _oa229_out = (_roa229.stdout or "").strip()
+        if _oa229_out:
+            print(f"\n=== OUTBOUND ALLOW FIREWALL RULES ===\n  - {_oa229_out} outbound allow firewall rules", flush=True)
+            return f"Outbound allow firewall rules: {_oa229_out}, Master."
+        return "Master, I couldn't count outbound allow firewall rules right now."
+
     # Offline MAE & Word-Count Line Sorter ("mae 1,2,3,4", "sort by word count")
     _m_mw228 = re.match(
         r"^(?:mae\s+(.+)|sort\s+(?:by\s+)?word\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
