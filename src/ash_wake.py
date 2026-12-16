@@ -1684,6 +1684,40 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline URL Slugifier & Windows Filename Sanitizer ("slugify <text>", "safe filename <text>", "sanitize filename <text>")
+    _m_sl147 = re.match(
+        r"^(slugify|safe\s+filename|sanitize\s+filename)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_sl147:
+        import unicodedata as _ud147
+        _sl_mode = _m_sl147.group(1).lower()
+        _sl_in = (_m_sl147.group(2) or "").strip()
+        if not _sl_in or _sl_in.lower() == "clipboard":
+            _rget_sl147 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _sl_in = (_rget_sl147.stdout or "").strip()
+            if not _sl_in:
+                return "Your clipboard is empty right now, Master."
+        if _sl_mode == "slugify":
+            _norm = _ud147.normalize("NFKD", _sl_in).encode("ascii", "ignore").decode("ascii")
+            _sl_out = re.sub(r"[^a-z0-9]+", "-", _norm.lower()).strip("-") or "slug"
+            _sl_lbl = "Slug"
+        else:
+            _cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", _sl_in)
+            _cleaned = re.sub(r"\s+", " ", _cleaned).strip(" .")
+            _sl_out = _cleaned or "untitled"
+            _sl_lbl = "Safe filename"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sl_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sl_lbl}] {_sl_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_sl_lbl}: {_sl_out[:90]} (copied to your clipboard), Master."
+
     # Offline Identifier Case Converter ("to snake <text>", "to camel <text>", "to kebab <text>", "to title <text>")
     _m_cc146 = re.match(
         r"^(?:to|convert\s+to)\s+(snake|camel|pascal|kebab|title)(?:\s+case)?(?:\s+(.+))?$",

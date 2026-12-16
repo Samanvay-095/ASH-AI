@@ -2314,3 +2314,19 @@ def test_case_converter_and_battery_info_regexes():
     assert mc2 is not None and mc2.group(1).lower() == "camel" and mc2.group(2) == "my_var_name"
     assert re.search(r"\b(?:battery\s+info|battery\s+status|battery\s+health|power\s+status|battery\s+level)\b", "battery info") is not None
     assert re.search(r"\b(?:battery\s+info|battery\s+status|battery\s+health|power\s+status|battery\s+level)\b", "battery status") is not None
+
+
+def test_slugifier_and_audio_endpoints_present():
+    text = _read_wake()
+    assert "Offline URL Slugifier & Windows Filename Sanitizer" in text
+    assert "Windows Audio Endpoints Inspector" in text
+    assert "Get-PnpDevice -Class AudioEndpoint" in text
+
+
+def test_slugifier_and_audio_endpoints_regexes():
+    ms1 = re.match(r"^(slugify|safe\s+filename|sanitize\s+filename)(?:\s+(.+))?$", "slugify Hello World 2026!", re.I)
+    assert ms1 is not None and ms1.group(1).lower() == "slugify" and ms1.group(2) == "Hello World 2026!"
+    ms2 = re.match(r"^(slugify|safe\s+filename|sanitize\s+filename)(?:\s+(.+))?$", "safe filename report:Q4/final?.pdf", re.I)
+    assert ms2 is not None and ms2.group(1).lower() == "safe filename" and ms2.group(2) == "report:Q4/final?.pdf"
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+list|microphones\s+list|audio\s+endpoints)\b", "audio devices") is not None
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+list|microphones\s+list|audio\s+endpoints)\b", "microphones list") is not None
