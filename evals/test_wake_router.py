@@ -3793,3 +3793,18 @@ def test_tsallis_nonws_count_and_enabled_firewall_profile_summary_244_regexes():
     sn1 = re.match(r"^(?:tsallis\s+(.+)|sort\s+(?:by\s+)?non\s*-?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by nonws count", re.I | re.DOTALL)
     assert sn1 is not None
     assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "enabled firewall profile summary") is not None
+
+
+def test_jsd_ws_count_and_inbound_allow_firewall_profile_summary_245_present():
+    text = _read_wake()
+    assert "Offline JSD vs Uniform & Whitespace-Count Line Sorter" in text
+    assert "Windows Inbound Allow Firewall Profile Summary Inspector" in text
+    assert "-Direction Inbound -Action Allow" in text
+
+
+def test_jsd_ws_count_and_inbound_allow_firewall_profile_summary_245_regexes():
+    mj1 = re.match(r"^(?:jsd\s+(.+)|sort\s+(?:by\s+)?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "jsd 10, 20, 30", re.I | re.DOTALL)
+    assert mj1 is not None and "10" in mj1.group(1) and "30" in mj1.group(1)
+    sw1 = re.match(r"^(?:jsd\s+(.+)|sort\s+(?:by\s+)?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by ws count", re.I | re.DOTALL)
+    assert sw1 is not None
+    assert re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "inbound allow firewall profile summary") is not None

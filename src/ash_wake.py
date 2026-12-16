@@ -2417,6 +2417,60 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline JSD vs Uniform & Whitespace-Count Line Sorter ("jsd 10,20,30", "sort by ws count")
+    _m_jw245 = re.match(
+        r"^(?:jsd\s+(.+)|sort\s+(?:by\s+)?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_jw245:
+        if _m_jw245.group(1) is not None:
+            import math as _m245
+            _raw_jsd = re.findall(r"-?\d+(?:\.\d+)?", _m_jw245.group(1))
+            if len(_raw_jsd) < 2:
+                return "Master, please provide at least two numbers for JSD."
+            _vals_jsd = [float(x) for x in _raw_jsd]
+            if any(x < 0 for x in _vals_jsd):
+                return "Master, JSD weights cannot be negative."
+            _tot_jsd = sum(_vals_jsd)
+            if _tot_jsd <= 0:
+                return "Master, JSD weight sum must be positive."
+            _k_jsd = len(_vals_jsd)
+            _p_jsd = [x / _tot_jsd for x in _vals_jsd]
+            _u_jsd = 1.0 / _k_jsd
+            _m_dist = [0.5 * (pi + _u_jsd) for pi in _p_jsd]
+            _h_m = -sum(mi * _m245.log2(mi) for mi in _m_dist if mi > 0)
+            _h_p = -sum(pi * _m245.log2(pi) for pi in _p_jsd if pi > 0)
+            _h_u = _m245.log2(_k_jsd)
+            _jsd_v = max(0.0, _h_m - 0.5 * (_h_p + _h_u))
+            _jw245_out = f"{_jsd_v:.6f}".rstrip("0").rstrip(".")
+            _jw245_lbl = f"JSD ({_k_jsd})"
+        else:
+            _ws_dir245 = (_m_jw245.group(2) or "asc").lower()
+            _ws_in245 = (_m_jw245.group(3) or "").strip()
+            if not _ws_in245 or _ws_in245.lower() == "clipboard":
+                _rget_jw245 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ws_in245 = (_rget_jw245.stdout or "").strip()
+                if not _ws_in245:
+                    return "Your clipboard is empty right now, Master."
+            _ws_items245 = [ln.strip() for ln in _ws_in245.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ws_sorted245 = sorted(
+                _ws_items245,
+                key=lambda s: (sum(ch.isspace() for ch in s), s.lower()),
+                reverse=(_ws_dir245 == "desc"),
+            )
+            _jw245_out = "\n".join(_ws_sorted245)
+            _jw245_lbl = f"WS-count sorted ({len(_ws_sorted245)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jw245_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_jw245_lbl}] {_jw245_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_jw245_lbl}: {_jw245_out[:90]} (copied to your clipboard), Master."
+
     # Offline Tsallis Entropy (q=2: 1 - sum(p^2)) & Non-Whitespace Line Sorter ("tsallis 10,20,30", "sort by nonws count")
     _m_tn244 = re.match(
         r"^(?:tsallis\s+(.+)|sort\s+(?:by\s+)?non\s*-?ws\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
