@@ -2417,6 +2417,76 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Trimmed Mean & Regex Line Replacer ("tmean 10 1,2,3,4,100", "regex lines foo bar")
+    _m_tr212 = re.match(
+        r"^(?:t(?:rimmed)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|regex\s+lines\s+(\S+)\s+(\S+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_tr212:
+        if _m_tr212.group(1) is not None:
+            import math as _m212
+            _trim_pct = float(_m_tr212.group(1))
+            if not (0 <= _trim_pct < 50):
+                return "Master, trimmed mean percentage must be between 0 and less than 50."
+            _raw_tm = re.findall(r"-?\d+(?:\.\d+)?", _m_tr212.group(2))
+            if not _raw_tm:
+                return "Master, no numbers were found for trimmed mean."
+            _vals_tm = sorted(float(x) for x in _raw_tm)
+            _k_tm = min(len(_vals_tm) // 2, int(_m212.floor(len(_vals_tm) * (_trim_pct / 100.0))))
+            _kept_tm = _vals_tm[_k_tm:len(_vals_tm) - _k_tm] if _k_tm > 0 else _vals_tm
+            if not _kept_tm:
+                _kept_tm = _vals_tm
+            _tm_v = sum(_kept_tm) / len(_kept_tm)
+            _tr212_out = f"{_tm_v:.6f}".rstrip("0").rstrip(".")
+            _tr212_lbl = f"TMean({_trim_pct:g}%, n={len(_kept_tm)})"
+        else:
+            _rx_pat = _m_tr212.group(3)
+            _rx_rep = _m_tr212.group(4)
+            _rx_in = (_m_tr212.group(5) or "").strip()
+            if not _rx_in or _rx_in.lower() == "clipboard":
+                _rget_tr = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _rx_in = (_rget_tr.stdout or "").strip()
+                if not _rx_in:
+                    return "Your clipboard is empty right now, Master."
+            try:
+                _c_rx = re.compile(_rx_pat)
+            except re.error as _rx_err:
+                return f"Master, invalid regex pattern: {_rx_err}"
+            _rx_items = [
+                _c_rx.sub(_rx_rep, ln.strip())
+                for ln in _rx_in.replace("\r\n", "\n").splitlines()
+                if ln.strip()
+            ]
+            _tr212_out = "\n".join(_rx_items)
+            _tr212_lbl = f"Regex lines ({len(_rx_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tr212_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_tr212_lbl}] {_tr212_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_tr212_lbl}: {_tr212_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Network Adapter Status Summary Inspector ("adapters summary", "network adapters")
+    if re.search(r"\b(?:adapters?\s+summary|network\s+adapters?\s+status)\b", _low_nl):
+        _ps_as = (
+            "Get-NetAdapter -ErrorAction SilentlyContinue | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Status)\" }"
+        )
+        _ras212 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_as],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _as_items = [ln.strip() for ln in (_ras212.stdout or "").splitlines() if ln.strip()]
+        if _as_items:
+            _as212_out = ", ".join(_as_items)
+            print(f"\n=== ADAPTERS SUMMARY ===\n  - " + "\n  - ".join(_as_items), flush=True)
+            return f"Adapters: {_as212_out}, Master."
+        return "Master, I couldn't retrieve network adapter status right now."
+
     # Offline Power Mean & Line Excluder ("pmean 2 2,6", "exclude lines foo")
     _m_pe211 = re.match(
         r"^(?:p(?:ower)?\s*-?mean\s+(-?\d+(?:\.\d+)?)\s+(.+)|exclude\s+lines\s+(\S+)(?:\s+(.+))?)$",

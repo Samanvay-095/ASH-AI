@@ -3298,3 +3298,18 @@ def test_pmean_exclude_lines_and_udp_summary_211_regexes():
     me1 = re.match(r"^(?:p(?:ower)?\s*-?mean\s+(-?\d+(?:\.\d+)?)\s+(.+)|exclude\s+lines\s+(\S+)(?:\s+(.+))?)$", "exclude lines foo", re.I | re.DOTALL)
     assert me1 is not None and me1.group(3) == "foo"
     assert re.search(r"\b(?:udp\s+(?:summary|top\s+ports)|udp\s+ports\s+summary)\b", "udp summary") is not None
+
+
+def test_tmean_regex_lines_and_adapters_summary_212_present():
+    text = _read_wake()
+    assert "Offline Trimmed Mean & Regex Line Replacer" in text
+    assert "Windows Network Adapter Status Summary Inspector" in text
+    assert "Get-NetAdapter -ErrorAction SilentlyContinue" in text
+
+
+def test_tmean_regex_lines_and_adapters_summary_212_regexes():
+    mt1 = re.match(r"^(?:t(?:rimmed)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|regex\s+lines\s+(\S+)\s+(\S+)(?:\s+(.+))?)$", "tmean 10 1, 2, 3, 4, 100", re.I | re.DOTALL)
+    assert mt1 is not None and mt1.group(1) == "10" and "100" in mt1.group(2)
+    mr1 = re.match(r"^(?:t(?:rimmed)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|regex\s+lines\s+(\S+)\s+(\S+)(?:\s+(.+))?)$", "regex lines foo bar", re.I | re.DOTALL)
+    assert mr1 is not None and mr1.group(3) == "foo" and mr1.group(4) == "bar"
+    assert re.search(r"\b(?:adapters?\s+summary|network\s+adapters?\s+status)\b", "adapters summary") is not None
