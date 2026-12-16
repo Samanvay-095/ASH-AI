@@ -2983,3 +2983,18 @@ def test_pow_join_lines_and_hostname_189_regexes():
     mj1 = re.match(r"^(?:pow(?:er)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|join\s+lines(?:\s+(.+))?)$", "join lines", re.I | re.DOTALL)
     assert mj1 is not None
     assert re.search(r"\b(?:hostname\s+(?:info|name)|computer\s+name|whoami\s+(?:info|name)|logged\s+in\s+user)\b", "hostname info") is not None
+
+
+def test_mod_split_and_os_arch_190_present():
+    text = _read_wake()
+    assert "Offline Modulo Calculator & Text Splitter" in text
+    assert "Windows OS Architecture & Build Inspector" in text
+    assert "OSArchitecture" in text
+
+
+def test_mod_split_and_os_arch_190_regexes():
+    mm1 = re.match(r"^(?:mod(?:ulo)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|split\s+text\s+(.+?)\s+(.+))$", "mod 17, 5", re.I | re.DOTALL)
+    assert mm1 is not None and mm1.group(1) == "17" and mm1.group(2) == "5"
+    ms1 = re.match(r"^(?:mod(?:ulo)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|split\s+text\s+(.+?)\s+(.+))$", "split text a,b,c ,", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(3) == "a,b,c" and ms1.group(4) == ","
+    assert re.search(r"\b(?:os\s+(?:arch|architecture|build)|system\s+(?:arch|architecture)|windows\s+build)\b", "os arch") is not None

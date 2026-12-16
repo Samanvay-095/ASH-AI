@@ -2417,6 +2417,57 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Modulo Calculator & Text Splitter ("mod 17, 5", "split text a,b,c ,")
+    _m_ms190 = re.match(
+        r"^(?:mod(?:ulo)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|split\s+text\s+(.+?)\s+(.+))$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ms190:
+        if _m_ms190.group(1) is not None:
+            _a_m = float(_m_ms190.group(1))
+            _b_m = float(_m_ms190.group(2))
+            if _b_m == 0:
+                return "Master, modulo divisor cannot be zero."
+            _r_m = _a_m % _b_m
+            _ms_out = f"{_r_m:g}"
+            _ms_lbl = f"{_a_m:g} mod {_b_m:g}"
+        else:
+            _sp_txt = (_m_ms190.group(3) or "")
+            _sp_sep = (_m_ms190.group(4) or "").strip("\"'")
+            if _sp_txt.strip().lower() == "clipboard":
+                _rget_ms = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sp_txt = (_rget_ms.stdout or "").strip()
+                if not _sp_txt:
+                    return "Your clipboard is empty right now, Master."
+            _parts_s = [p.strip() for p in _sp_txt.split(_sp_sep)] if _sp_sep else list(_sp_txt)
+            _ms_out = "\n".join(_parts_s)
+            _ms_lbl = f"Split ({len(_parts_s)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ms_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ms_lbl}] {_ms_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ms_lbl}: {_ms_out[:90]} (copied to your clipboard), Master."
+
+    # Windows OS Architecture & Build Inspector ("os arch", "system arch", "windows build")
+    if re.search(r"\b(?:os\s+(?:arch|architecture|build)|system\s+(?:arch|architecture)|windows\s+build)\b", _low_nl):
+        import platform as _pf190
+        _ps_ar = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "Write-Output \"OS: $($os.Caption) | Build: $($os.BuildNumber) | Arch: $($os.OSArchitecture)\""
+        )
+        _rar = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ar],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _arout190 = (_rar.stdout or "").strip() or f"Arch: {_pf190.machine()}"
+        print(f"\n=== WINDOWS OS ARCH ===\n  - {_arout190}", flush=True)
+        return f"OS info: {_arout190}, Master."
+
     # Offline Power Calculator & Line Joiner ("pow 2, 8", "join lines , ")
     _m_pj189 = re.match(
         r"^(?:pow(?:er)?\s+(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)|join\s+lines(?:\s+(.+))?)$",
