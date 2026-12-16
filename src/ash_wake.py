@@ -2417,6 +2417,80 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Number Sorter & Binary/Hex Base Converter ("sort nums 3,1,2", "to bin 42", "from bin 101010")
+    _m_sb179 = re.match(
+        r"^(?:sort\s+nums?(?:\s+(asc|desc))?\s+(.+)|(to|from)\s+bin(?:\s+([01 _]+))?)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_sb179:
+        if _m_sb179.group(2) is not None:
+            _sb_dir = (_m_sb179.group(1) or "asc").lower()
+            _raw_nums = re.findall(r"-?\d+(?:\.\d+)?", _m_sb179.group(2))
+            if not _raw_nums:
+                return "Master, no numbers were found to sort."
+            _nums_list = [float(x) if "." in x else int(x) for x in _raw_nums]
+            _sorted_n = sorted(_nums_list, reverse=(_sb_dir == "desc"))
+            _sb_out = ", ".join(f"{n:g}" if isinstance(n, float) else str(n) for n in _sorted_n)
+            _sb_lbl = f"Sorted nums {_sb_dir}"
+        else:
+            _b_dir = (_m_sb179.group(3) or "to").lower()
+            _b_in = (_m_sb179.group(4) or "").strip()
+            if not _b_in or _b_in.lower() == "clipboard":
+                _rget_sb = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _b_in = (_rget_sb.stdout or "").strip()
+                if not _b_in:
+                    return "Your clipboard is empty right now, Master."
+            if _b_dir == "to":
+                try:
+                    _iv = int(_b_in, 0)
+                except ValueError:
+                    return f"Master, '{_b_in}' is not a valid integer for binary conversion."
+                _sb_out = format(_iv, "b") if _iv >= 0 else "-" + format(abs(_iv), "b")
+                _sb_lbl = f"Binary ({_iv})"
+            else:
+                _clean_b = re.sub(r"[\s_]", "", _b_in)
+                if not _clean_b or any(ch not in "01" for ch in _clean_b):
+                    return f"Master, '{_b_in}' is not valid binary digits."
+                _sb_out = str(int(_clean_b, 2))
+                _sb_lbl = f"Decimal ({_clean_b})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sb_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sb_lbl}] {_sb_out} (copied to clipboard)", flush=True)
+        return f"{_sb_lbl}: {_sb_out} (copied to your clipboard), Master."
+
+    # Windows Quick Host Ping Inspector ("ping host <target>", "ping 127.0.0.1")
+    _m_pg179 = re.match(
+        r"^ping(?:\s+host)?\s+([A-Za-z0-9_.\-]+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_pg179:
+        _target_h = re.sub(r"[^A-Za-z0-9_.\-]", "", _m_pg179.group(1))
+        _ps_pg = (
+            f"$r = Test-Connection -ComputerName '{_target_h}' -Count 2 -ErrorAction SilentlyContinue; "
+            "if ($r) { "
+            "$avg = [math]::Round(($r | Measure-Object ResponseTime -Average).Average, 1); "
+            f"Write-Output \"{_target_h}: reachable (avg $avg ms across $($r.Count) replies)\" "
+            "} else { "
+            f"Write-Output \"{_target_h}: no ping reply (unreachable or ICMP blocked)\" "
+            "}"
+        )
+        _rpg = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_pg],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _pgout179 = (_rpg.stdout or "").strip()
+        if _pgout179:
+            print(f"\n=== PING RESULT ===\n  - {_pgout179}", flush=True)
+            return f"Ping: {_pgout179}, Master."
+        return f"Master, ping check for '{_target_h}' returned no output."
+
     # Offline Safe Arithmetic Evaluator ("eval 2^10 + 64", "calc 15 * 24")
     _m_ev178 = re.match(
         r"^(?:eval|calc|calculate)\s+([0-9+\-*/().%^ \t]+)$",

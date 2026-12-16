@@ -2816,3 +2816,19 @@ def test_safe_calc_and_service_status_178_regexes():
     assert mc1 is not None and "2^10" in mc1.group(1)
     ms1 = re.match(r"^(?:check\s+)?service\s+([A-Za-z0-9_.\-]+)$", "service WinDefend", re.I)
     assert ms1 is not None and ms1.group(1) == "WinDefend"
+
+
+def test_sort_nums_bin_and_ping_host_179_present():
+    text = _read_wake()
+    assert "Offline Number Sorter & Binary/Hex Base Converter" in text
+    assert "Windows Quick Host Ping Inspector" in text
+    assert "Test-Connection -ComputerName" in text
+
+
+def test_sort_nums_bin_and_ping_host_179_regexes():
+    ms1 = re.match(r"^(?:sort\s+nums?(?:\s+(asc|desc))?\s+(.+)|(to|from)\s+bin(?:\s+([01 _]+))?)$", "sort nums desc 3, 10, 2", re.I)
+    assert ms1 is not None and ms1.group(1).lower() == "desc" and "3, 10, 2" in ms1.group(2)
+    mb1 = re.match(r"^(?:sort\s+nums?(?:\s+(asc|desc))?\s+(.+)|(to|from)\s+bin(?:\s+([01 _]+))?)$", "to bin 42", re.I)
+    assert mb1 is not None and mb1.group(4) == "42"
+    mp1 = re.match(r"^ping(?:\s+host)?\s+([A-Za-z0-9_.\-]+)$", "ping host 127.0.0.1", re.I)
+    assert mp1 is not None and mp1.group(1) == "127.0.0.1"
