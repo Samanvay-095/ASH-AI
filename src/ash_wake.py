@@ -2417,6 +2417,41 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Square Root & Line Counter ("sqrt 144", "count lines")
+    _m_sl188 = re.match(
+        r"^(?:sqrt\s+(-?\d+(?:\.\d+)?)|count\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_sl188:
+        if _m_sl188.group(1) is not None:
+            import math as _m188
+            _sq_v = float(_m_sl188.group(1))
+            if _sq_v < 0:
+                return "Master, square root of a negative real number is not supported here."
+            _sq_r = _m188.sqrt(_sq_v)
+            _sl_out = f"{_sq_r:.6f}".rstrip("0").rstrip(".")
+            _sl_lbl = f"sqrt({_sq_v:g})"
+        else:
+            _lc_in = (_m_sl188.group(2) or "").strip()
+            if not _lc_in or _lc_in.lower() == "clipboard":
+                _rget_sl = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _lc_in = (_rget_sl.stdout or "").strip()
+                if not _lc_in:
+                    return "Your clipboard is empty right now, Master."
+            _l_cnt = len(_lc_in.replace("\r\n", "\n").splitlines())
+            _sl_out = f"{_l_cnt} line(s)"
+            _sl_lbl = "Line count"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sl_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sl_lbl}] {_sl_out} (copied to clipboard)", flush=True)
+        return f"{_sl_lbl}: {_sl_out} (copied to your clipboard), Master."
+
     # Offline Even/Odd Checker & Title Case Formatter ("is even 42", "title case hello world")
     _m_ec187 = re.match(
         r"^(?:is\s+(even|odd)\s+(-?\d+)|title\s+case(?:\s+(.+))?)$",

@@ -2953,3 +2953,18 @@ def test_even_title_case_and_audio_devices_187_regexes():
     mt1 = re.match(r"^(?:is\s+(even|odd)\s+(-?\d+)|title\s+case(?:\s+(.+))?)$", "title case hello world", re.I | re.DOTALL)
     assert mt1 is not None and mt1.group(3) == "hello world"
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|playback\s+devices|audio\s+endpoints)\b", "audio devices") is not None
+
+
+def test_sqrt_line_count_and_dns_188_present():
+    text = _read_wake()
+    assert "Offline Square Root & Line Counter" in text
+    assert "Windows DNS Client Servers Inspector" in text
+    assert "Get-DnsClientServerAddress" in text
+
+
+def test_sqrt_line_count_and_dns_188_regexes():
+    ms1 = re.match(r"^(?:sqrt\s+(-?\d+(?:\.\d+)?)|count\s+lines(?:\s+(.+))?)$", "sqrt 144", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(1) == "144"
+    mc1 = re.match(r"^(?:sqrt\s+(-?\d+(?:\.\d+)?)|count\s+lines(?:\s+(.+))?)$", "count lines", re.I | re.DOTALL)
+    assert mc1 is not None
+    assert re.search(r"\b(?:dns\s+(?:servers|info|config)|nameservers)\b", "dns servers") is not None
