@@ -2417,6 +2417,70 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Euclidean Norm (L2) & Word-Count-Variance Line Sorter ("euclidnorm 3,4", "sort by word count var")
+    _m_ew250 = re.match(
+        r"^(?:euclid(?:ean)?\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ew250:
+        if _m_ew250.group(1) is not None:
+            import math as _m250
+            _raw_en = re.findall(r"-?\d+(?:\.\d+)?", _m_ew250.group(1))
+            if not _raw_en:
+                return "Master, no numbers were found for Euclidean norm."
+            _vals_en = [float(x) for x in _raw_en]
+            _en_v = _m250.sqrt(sum(x * x for x in _vals_en))
+            _ew250_out = f"{_en_v:.6f}".rstrip("0").rstrip(".")
+            _ew250_lbl = f"L2Norm ({len(_vals_en)})"
+        else:
+            _wcv_dir250 = (_m_ew250.group(2) or "asc").lower()
+            _wcv_in250 = (_m_ew250.group(3) or "").strip()
+            if not _wcv_in250 or _wcv_in250.lower() == "clipboard":
+                _rget_ew250 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcv_in250 = (_rget_ew250.stdout or "").strip()
+                if not _wcv_in250:
+                    return "Your clipboard is empty right now, Master."
+            def _word_cnt_var_250(_s):
+                _wc = float(len(_s.split()))
+                _mu = _wc
+                return ((_wc - _mu) ** 2)
+            _wcv_items250 = [ln.strip() for ln in _wcv_in250.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcv_sorted250 = sorted(
+                _wcv_items250,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcv_dir250 == "desc"),
+            )
+            _ew250_out = "\n".join(_wcv_sorted250)
+            _ew250_lbl = f"Word-count-var sorted ({len(_wcv_sorted250)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ew250_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ew250_lbl}] {_ew250_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ew250_lbl}: {_ew250_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Allow Firewall Action Summary Inspector ("outbound allow firewall action summary")
+    if re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_oaa = (
+            "Get-NetFirewallRule -Direction Outbound -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _roaa250 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_oaa],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _oaa_items = [ln.strip() for ln in (_roaa250.stdout or "").splitlines() if ln.strip()]
+        if _oaa_items:
+            _oaa250_out = ", ".join(_oaa_items)
+            print(f"\n=== OUTBOUND ALLOW FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_oaa_items), flush=True)
+            return f"Outbound allow firewall action summary: {_oaa250_out}, Master."
+        return "Master, I couldn't retrieve outbound allow firewall action summary right now."
+
     # Offline Gini Impurity (1 - sum(p^2)) & Char-Length-StdDev Line Sorter ("gini 10,20,30", "sort by char stddev")
     _m_gc249 = re.match(
         r"^(?:gini\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

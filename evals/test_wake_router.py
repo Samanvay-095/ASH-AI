@@ -3868,3 +3868,18 @@ def test_gini_char_stddev_and_inbound_allow_firewall_action_summary_249_regexes(
     sc1 = re.match(r"^(?:gini\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char stddev", re.I | re.DOTALL)
     assert sc1 is not None
     assert re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+action\s+summary\b", "inbound allow firewall action summary") is not None
+
+
+def test_euclidnorm_word_count_var_and_outbound_allow_firewall_action_summary_250_present():
+    text = _read_wake()
+    assert "Offline Euclidean Norm (L2) & Word-Count-Variance Line Sorter" in text
+    assert "Windows Outbound Allow Firewall Action Summary Inspector" in text
+    assert "-Direction Outbound -Action Allow" in text
+
+
+def test_euclidnorm_word_count_var_and_outbound_allow_firewall_action_summary_250_regexes():
+    me1 = re.match(r"^(?:euclid(?:ean)?\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "euclidnorm 3, 4", re.I | re.DOTALL)
+    assert me1 is not None and "3" in me1.group(1) and "4" in me1.group(1)
+    sw1 = re.match(r"^(?:euclid(?:ean)?\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count var", re.I | re.DOTALL)
+    assert sw1 is not None
+    assert re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+action\s+summary\b", "outbound allow firewall action summary") is not None
