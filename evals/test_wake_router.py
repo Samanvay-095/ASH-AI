@@ -3388,3 +3388,18 @@ def test_rsd_indent_lines_and_interface_count_217_regexes():
     mi1 = re.match(r"^(?:rsd\s+(.+)|indent\s+lines\s+(\d+)(?:\s+(.+))?)$", "indent lines 4", re.I | re.DOTALL)
     assert mi1 is not None and mi1.group(2) == "4"
     assert re.search(r"\b(?:net(?:work)?\s*)?interfaces?\s+count\b", "interface count") is not None
+
+
+def test_stderr_dedent_lines_and_netprofile_count_218_present():
+    text = _read_wake()
+    assert "Offline Standard Error & Line Dedenter" in text
+    assert "Windows Network Connection Profile Count Inspector" in text
+    assert "Get-NetConnectionProfile" in text
+
+
+def test_stderr_dedent_lines_and_netprofile_count_218_regexes():
+    ms1 = re.match(r"^(?:std\s*-?err(?:or)?\s+(.+)|dedent\s+lines\s+(\d+)(?:\s+(.+))?)$", "stderr 10, 12, 14", re.I | re.DOTALL)
+    assert ms1 is not None and "10" in ms1.group(1) and "14" in ms1.group(1)
+    md1 = re.match(r"^(?:std\s*-?err(?:or)?\s+(.+)|dedent\s+lines\s+(\d+)(?:\s+(.+))?)$", "dedent lines 4", re.I | re.DOTALL)
+    assert md1 is not None and md1.group(2) == "4"
+    assert re.search(r"\b(?:net(?:work)?\s*profiles?\s+count|connection\s+profiles?\s+count)\b", "netprofile count") is not None

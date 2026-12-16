@@ -2417,6 +2417,67 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Standard Error & Line Dedenter ("stderr 10,12,14", "dedent lines 4")
+    _m_sd218 = re.match(
+        r"^(?:std\s*-?err(?:or)?\s+(.+)|dedent\s+lines\s+(\d+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_sd218:
+        if _m_sd218.group(1) is not None:
+            import math as _m218
+            _raw_se = re.findall(r"-?\d+(?:\.\d+)?", _m_sd218.group(1))
+            if len(_raw_se) < 2:
+                return "Master, please provide at least two numbers for standard error."
+            _vals_se = [float(x) for x in _raw_se]
+            _n_se = len(_vals_se)
+            _mean_se = sum(_vals_se) / _n_se
+            _sd_se = _m218.sqrt(sum((x - _mean_se) ** 2 for x in _vals_se) / _n_se)
+            _se_v = _sd_se / _m218.sqrt(_n_se)
+            _sd218_out = f"{_se_v:.6f}".rstrip("0").rstrip(".")
+            _sd218_lbl = f"StdErr ({_n_se})"
+        else:
+            _dl_n = min(64, int(_m_sd218.group(2)))
+            _dl_in = (_m_sd218.group(3) or "").strip()
+            if not _dl_in or _dl_in.lower() == "clipboard":
+                _rget_sd = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _dl_in = (_rget_sd.stdout or "").strip()
+                if not _dl_in:
+                    return "Your clipboard is empty right now, Master."
+            _dl_items = [ln.rstrip() for ln in _dl_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _dl_dedented = []
+            for _ln_d in _dl_items:
+                _rem = _dl_n
+                _idx = 0
+                while _idx < len(_ln_d) and _rem > 0 and _ln_d[_idx] in (" ", "\t"):
+                    _idx += 1
+                    _rem -= 1
+                _dl_dedented.append(_ln_d[_idx:])
+            _sd218_out = "\n".join(_dl_dedented)
+            _sd218_lbl = f"Dedented lines ({len(_dl_dedented)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sd218_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sd218_lbl}] {_sd218_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_sd218_lbl}: {_sd218_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Network Connection Profile Count Inspector ("netprofile count", "network profiles count")
+    if re.search(r"\b(?:net(?:work)?\s*profiles?\s+count|connection\s+profiles?\s+count)\b", _low_nl):
+        _ps_pc = "(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rpc218 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_pc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _pc218_out = (_rpc218.stdout or "").strip()
+        if _pc218_out:
+            print(f"\n=== NET PROFILES ===\n  - {_pc218_out} network profiles", flush=True)
+            return f"Network profiles: {_pc218_out}, Master."
+        return "Master, I couldn't count network profiles right now."
+
     # Offline RSD & Line Indenter ("rsd 10,12,14", "indent lines 4")
     _m_ri217 = re.match(
         r"^(?:rsd\s+(.+)|indent\s+lines\s+(\d+)(?:\s+(.+))?)$",
