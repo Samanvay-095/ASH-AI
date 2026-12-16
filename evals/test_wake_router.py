@@ -1429,3 +1429,19 @@ def test_csv_to_json_and_cpu_specs_regexes():
     assert re.search(r"\b(?:csv\s+to\s+json|convert\s+csv|csv\s+clipboard)\b", "convert csv") is not None
     assert re.search(r"\b(?:cpu\s+specs|processor\s+info|cpu\s+info|cpu\s+model)\b", "cpu specs") is not None
     assert re.search(r"\b(?:cpu\s+specs|processor\s+info|cpu\s+info|cpu\s+model)\b", "processor info") is not None
+
+
+def test_query_parser_and_bios_inspector_present():
+    text = _read_wake()
+    assert "URL & Query-String Parser" in text
+    assert "Windows Motherboard, BIOS & OS Build Inspector" in text
+    assert "Win32_BaseBoard" in text
+
+
+def test_query_parser_and_bios_inspector_regexes():
+    mq1 = re.match(r"^(?:parse\s+url|parse\s+query|query\s+to\s+json)(?:\s+(.+))?$", "parse url https://example.com/search?q=ash&page=2", re.I)
+    assert mq1 is not None and mq1.group(1) == "https://example.com/search?q=ash&page=2"
+    mq2 = re.match(r"^(?:parse\s+url|parse\s+query|query\s+to\s+json)(?:\s+(.+))?$", "query to json", re.I)
+    assert mq2 is not None
+    assert re.search(r"\b(?:bios\s+info|motherboard\s+info|system\s+board|os\s+build|windows\s+build)\b", "bios info") is not None
+    assert re.search(r"\b(?:bios\s+info|motherboard\s+info|system\s+board|os\s+build|windows\s+build)\b", "os build") is not None

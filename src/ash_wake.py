@@ -1507,6 +1507,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  HTML & Sched   : 'html escape <text>' | 'html unescape <text>' | 'scheduled tasks'\n"
             "  CIDR & RAM     : 'cidr 192.168.1.0/24' | 'subnet 10.0.0.1/16' | 'ram specs' | 'dimm info'\n"
             "  CSV & CPU      : 'csv to json' | 'convert csv' | 'cpu specs' | 'processor info'\n"
+            "  Query & BIOS   : 'parse query' | 'parse url <url>' | 'bios info' | 'os build'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1666,6 +1667,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # URL & Query-String Parser ("parse query", "query to json", "parse url <url>")
+    _m_qurl = re.match(r"^(?:parse\s+url|parse\s+query|query\s+to\s+json)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_qurl:
+        import json as _json91
+        import urllib.parse as _up91
+        _qsrc = (_m_qurl.group(1) or "").strip()
+        if not _qsrc or _qsrc.lower() == "clipboard":
+            _rget_q = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _qsrc = (_rget_q.stdout or "").strip()
+            if not _qsrc:
+                return "Your clipboard is empty right now, Master."
+        if "://" in _qsrc or "?" in _qsrc:
+            _sp = _up91.urlsplit(_qsrc)
+            _raw_qs = _sp.query
+            _parsed_params = {k: (v[0] if len(v) == 1 else v) for k, v in _up91.parse_qs(_raw_qs, keep_blank_values=True).items()}
+            _qobj = {
+                "scheme": _sp.scheme,
+                "host": _sp.netloc,
+                "path": _sp.path,
+                "params": _parsed_params,
+                "fragment": _sp.fragment,
+            }
+        else:
+            _raw_qs = _qsrc.lstrip("?")
+            _parsed_params = {k: (v[0] if len(v) == 1 else v) for k, v in _up91.parse_qs(_raw_qs, keep_blank_values=True).items()}
+            _qobj = {"params": _parsed_params}
+        _qjson = _json91.dumps(_qobj, indent=2, ensure_ascii=False)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _qjson],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== PARSED URL / QUERY ===\n{_qjson}\n(copied to clipboard)", flush=True)
+        return f"Parsed {len(_parsed_params)} query parameter(s) into JSON and copied to your clipboard, Master."
+
+    # Windows Motherboard, BIOS & OS Build Inspector ("bios info", "motherboard info", "os build", "system board")
+    if re.search(r"\b(?:bios\s+info|motherboard\s+info|system\s+board|os\s+build|windows\s+build)\b", _low_nl):
+        _ps_bios = (
+            "$m = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$b = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "$o = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($m) { Write-Output \"Board: $($m.Manufacturer) $($m.Product)\" }; "
+            "if ($b) { Write-Output \"BIOS: $($b.SMBIOSBIOSVersion) ($($b.Manufacturer))\" }; "
+            "if ($o) { Write-Output \"OS: $($o.Caption) (Build $($o.BuildNumber), Ver $($o.Version))\" }"
+        )
+        _rbios = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bios],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _blist91 = [ln.strip() for ln in (_rbios.stdout or "").splitlines() if ln.strip()]
+        if _blist91:
+            print(f"\n=== MOTHERBOARD, BIOS & OS BUILD ===\n  - " + "\n  - ".join(_blist91), flush=True)
+            return f"System firmware and OS: {'; '.join(_blist91)}, Master."
+        return "Master, I couldn't read motherboard, BIOS, or OS build details right now."
 
     # Clipboard CSV-to-JSON Converter ("csv to json", "convert csv", "csv clipboard")
     if re.search(r"\b(?:csv\s+to\s+json|convert\s+csv|csv\s+clipboard)\b", _low_nl):
