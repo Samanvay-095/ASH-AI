@@ -3883,3 +3883,18 @@ def test_euclidnorm_word_count_var_and_outbound_allow_firewall_action_summary_25
     sw1 = re.match(r"^(?:euclid(?:ean)?\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count var", re.I | re.DOTALL)
     assert sw1 is not None
     assert re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+action\s+summary\b", "outbound allow firewall action summary") is not None
+
+
+def test_manhattannorm_char_count_var_and_inbound_block_firewall_action_summary_251_present():
+    text = _read_wake()
+    assert "Offline Manhattan Norm (L1) & Char-Count-Variance Line Sorter" in text
+    assert "Windows Inbound Block Firewall Action Summary Inspector" in text
+    assert "-Direction Inbound -Action Block" in text
+
+
+def test_manhattannorm_char_count_var_and_inbound_block_firewall_action_summary_251_regexes():
+    mm1 = re.match(r"^(?:manhattan\s*-?norm\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "manhattannorm 3, -4", re.I | re.DOTALL)
+    assert mm1 is not None and "3" in mm1.group(1) and "-4" in mm1.group(1)
+    sc1 = re.match(r"^(?:manhattan\s*-?norm\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count var", re.I | re.DOTALL)
+    assert sc1 is not None
+    assert re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+action\s+summary\b", "inbound block firewall action summary") is not None

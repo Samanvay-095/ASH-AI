@@ -2417,6 +2417,65 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Manhattan Norm (L1) & Char-Count-Variance Line Sorter ("manhattannorm 3,-4", "sort by char count var")
+    _m_mc251 = re.match(
+        r"^(?:manhattan\s*-?norm\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_mc251:
+        if _m_mc251.group(1) is not None:
+            _raw_mn = re.findall(r"-?\d+(?:\.\d+)?", _m_mc251.group(1))
+            if not _raw_mn:
+                return "Master, no numbers were found for Manhattan norm."
+            _vals_mn = [float(x) for x in _raw_mn]
+            _mn_v = sum(abs(x) for x in _vals_mn)
+            _mc251_out = f"{_mn_v:.6f}".rstrip("0").rstrip(".")
+            _mc251_lbl = f"L1Norm ({len(_vals_mn)})"
+        else:
+            _ccv_dir251 = (_m_mc251.group(2) or "asc").lower()
+            _ccv_in251 = (_m_mc251.group(3) or "").strip()
+            if not _ccv_in251 or _ccv_in251.lower() == "clipboard":
+                _rget_mc251 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccv_in251 = (_rget_mc251.stdout or "").strip()
+                if not _ccv_in251:
+                    return "Your clipboard is empty right now, Master."
+            _ccv_items251 = [ln.strip() for ln in _ccv_in251.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccv_sorted251 = sorted(
+                _ccv_items251,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccv_dir251 == "desc"),
+            )
+            _mc251_out = "\n".join(_ccv_sorted251)
+            _mc251_lbl = f"Char-count-var sorted ({len(_ccv_sorted251)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mc251_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_mc251_lbl}] {_mc251_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_mc251_lbl}: {_mc251_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Block Firewall Action Summary Inspector ("inbound block firewall action summary")
+    if re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_iba = (
+            "Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _riba251 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_iba],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _iba_items = [ln.strip() for ln in (_riba251.stdout or "").splitlines() if ln.strip()]
+        if _iba_items:
+            _iba251_out = ", ".join(_iba_items)
+            print(f"\n=== INBOUND BLOCK FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_iba_items), flush=True)
+            return f"Inbound block firewall action summary: {_iba251_out}, Master."
+        return "Master, I couldn't retrieve inbound block firewall action summary right now."
+
     # Offline Euclidean Norm (L2) & Word-Count-Variance Line Sorter ("euclidnorm 3,4", "sort by word count var")
     _m_ew250 = re.match(
         r"^(?:euclid(?:ean)?\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
