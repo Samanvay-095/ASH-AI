@@ -1509,6 +1509,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  CSV & CPU      : 'csv to json' | 'convert csv' | 'cpu specs' | 'processor info'\n"
             "  Query & BIOS   : 'parse query' | 'parse url <url>' | 'bios info' | 'os build'\n"
             "  J2CSV & Power  : 'json to csv' | 'convert json to csv' | 'power plan' | 'power plans'\n"
+            "  MD & Updates   : 'csv to markdown' | 'markdown table' | 'windows updates' | 'hotfix list'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1668,6 +1669,66 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard CSV/TSV-to-Markdown Table Converter ("csv to markdown", "csv to md", "markdown table")
+    if re.search(r"\b(?:csv\s+to\s+markdown|csv\s+to\s+md|tsv\s+to\s+markdown|markdown\s+table)\b", _low_nl):
+        import csv as _csv93
+        import io as _io93
+        _rmd = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _m_raw = (_rmd.stdout or "").strip()
+        if not _m_raw:
+            return "Your clipboard is empty right now, Master."
+        _m_lines = [ln for ln in _m_raw.splitlines() if ln.strip()]
+        if len(_m_lines) < 2:
+            return "Master, clipboard content needs a header row and at least one data row."
+        _delim = "\t" if ("\t" in _m_lines[0] and "," not in _m_lines[0]) else ","
+        if _delim not in _m_lines[0]:
+            return "Master, clipboard header row must be comma- or tab-separated."
+        try:
+            _m_rows = list(_csv93.reader(_io93.StringIO("\n".join(_m_lines)), delimiter=_delim))
+        except Exception as _me93:
+            return f"Master, I couldn't parse that tabular data ({type(_me93).__name__})."
+        _ncols = max((len(r) for r in _m_rows), default=0)
+        if _ncols < 1:
+            return "Master, no columns were found to build a Markdown table."
+        _norm_rows = [
+            [c.strip().replace("|", "\\|") for c in (r + [""] * (_ncols - len(r)))]
+            for r in _m_rows
+        ]
+        _hdr_line = "| " + " | ".join(_norm_rows[0]) + " |"
+        _sep_line = "| " + " | ".join(["---"] * _ncols) + " |"
+        _body_lines = ["| " + " | ".join(r) + " |" for r in _norm_rows[1:]]
+        _md_out = "\n".join([_hdr_line, _sep_line] + _body_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _md_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[CSV -> Markdown Table] {len(_body_lines)} row(s), {_ncols} col(s) (copied to clipboard)", flush=True)
+        return f"Converted {len(_body_lines)} row(s) into a {_ncols}-column Markdown table and copied to your clipboard, Master."
+
+    # Windows Installed Hotfixes & Updates Inspector ("windows updates", "installed hotfixes", "hotfix list", "update history")
+    if re.search(r"\b(?:windows\s+updates|installed\s+hotfixes|hotfix\s+list|update\s+history|recent\s+updates)\b", _low_nl):
+        _ps_hf = (
+            "Get-HotFix -ErrorAction SilentlyContinue | "
+            "Sort-Object InstalledOn -Descending | Select-Object -First 10 | "
+            "ForEach-Object { "
+            "$dt = if ($_.InstalledOn -is [datetime]) { $_.InstalledOn.ToString('yyyy-MM-dd') } "
+            "elseif ($_.InstalledOn) { $_.InstalledOn.ToString() } else { 'n/a' }; "
+            "\"$($_.HotFixID) [$($_.Description)] - $dt\" "
+            "}"
+        )
+        _rhf = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_hf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _hflist = [ln.strip() for ln in (_rhf.stdout or "").splitlines() if ln.strip()]
+        if _hflist:
+            print(f"\n=== INSTALLED WINDOWS HOTFIXES ({len(_hflist)}) ===\n  - " + "\n  - ".join(_hflist), flush=True)
+            return f"Most recent Windows updates: {'; '.join(_hflist[:3])}, Master. Full list printed in terminal."
+        return "No installed Windows hotfix records found right now, Master."
 
     # Clipboard JSON-to-CSV Converter ("json to csv", "convert json to csv", "json clipboard to csv")
     if re.search(r"\b(?:json\s+to\s+csv|convert\s+json\s+to\s+csv|json\s+clipboard\s+to\s+csv)\b", _low_nl):

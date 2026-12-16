@@ -1459,3 +1459,17 @@ def test_json_to_csv_and_power_plan_regexes():
     assert re.search(r"\b(?:json\s+to\s+csv|convert\s+json\s+to\s+csv|json\s+clipboard\s+to\s+csv)\b", "convert json to csv") is not None
     assert re.search(r"\b(?:power\s+plans?|power\s+scheme|active\s+power\s+plan|powercfg)\b", "power plan") is not None
     assert re.search(r"\b(?:power\s+plans?|power\s+scheme|active\s+power\s+plan|powercfg)\b", "active power plan") is not None
+
+
+def test_markdown_table_and_hotfixes_present():
+    text = _read_wake()
+    assert "Clipboard CSV/TSV-to-Markdown Table Converter" in text
+    assert "Windows Installed Hotfixes & Updates Inspector" in text
+    assert "Get-HotFix" in text
+
+
+def test_markdown_table_and_hotfixes_regexes():
+    assert re.search(r"\b(?:csv\s+to\s+markdown|csv\s+to\s+md|tsv\s+to\s+markdown|markdown\s+table)\b", "csv to markdown") is not None
+    assert re.search(r"\b(?:csv\s+to\s+markdown|csv\s+to\s+md|tsv\s+to\s+markdown|markdown\s+table)\b", "markdown table") is not None
+    assert re.search(r"\b(?:windows\s+updates|installed\s+hotfixes|hotfix\s+list|update\s+history|recent\s+updates)\b", "windows updates") is not None
+    assert re.search(r"\b(?:windows\s+updates|installed\s+hotfixes|hotfix\s+list|update\s+history|recent\s+updates)\b", "hotfix list") is not None
