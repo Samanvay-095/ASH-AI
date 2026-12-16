@@ -1511,6 +1511,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  J2CSV & Power  : 'json to csv' | 'convert json to csv' | 'power plan' | 'power plans'\n"
             "  MD & Updates   : 'csv to markdown' | 'markdown table' | 'windows updates' | 'hotfix list'\n"
             "  Cron & AV      : 'explain cron */15 * * * *' | 'defender status' | 'antivirus status'\n"
+            "  SemVer & GPU   : 'bump patch 1.2.3' | 'parse semver v2.0.1' | 'gpu specs' | 'vram info'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1670,6 +1671,81 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard SemVer Parser & Bumper ("bump major <ver>", "bump minor <ver>", "bump patch <ver>", "parse semver <ver>")
+    _m_sv_cmd = re.match(r"^(?:bump\s+(major|minor|patch)|parse\s+semver|semver\s+info)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_sv_cmd:
+        _sv_bump = (_m_sv_cmd.group(1) or "").lower()
+        _sv_raw = (_m_sv_cmd.group(2) or "").strip()
+        if not _sv_raw or _sv_raw.lower() == "clipboard":
+            _rget_sv = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _sv_raw = (_rget_sv.stdout or "").strip()
+            if not _sv_raw:
+                return "Your clipboard is empty right now, Master."
+        _m_sv = re.match(r"^(v?)(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$", _sv_raw)
+        if not _m_sv:
+            return f"Master, '{_sv_raw}' is not a valid SemVer string (expected MAJOR.MINOR.PATCH)."
+        _sv_pref, _sv_maj, _sv_min, _sv_pat = _m_sv.group(1), int(_m_sv.group(2)), int(_m_sv.group(3)), int(_m_sv.group(4))
+        _sv_pre, _sv_bld = _m_sv.group(5), _m_sv.group(6)
+        if _sv_bump:
+            if _sv_bump == "major":
+                _sv_maj, _sv_min, _sv_pat = _sv_maj + 1, 0, 0
+            elif _sv_bump == "minor":
+                _sv_min, _sv_pat = _sv_min + 1, 0
+            else:
+                _sv_pat += 1
+            _sv_out = f"{_sv_pref}{_sv_maj}.{_sv_min}.{_sv_pat}"
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sv_out],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[SemVer Bump {_sv_bump}] {_sv_raw} -> {_sv_out} (copied to clipboard)", flush=True)
+            return f"Bumped {_sv_bump} version from {_sv_raw} to {_sv_out} and copied to your clipboard, Master."
+        _sv_parts = [f"major={_sv_maj}", f"minor={_sv_min}", f"patch={_sv_pat}"]
+        if _sv_pre:
+            _sv_parts.append(f"prerelease={_sv_pre}")
+        if _sv_bld:
+            _sv_parts.append(f"build={_sv_bld}")
+        _sv_desc = ", ".join(_sv_parts)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sv_desc],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[SemVer Parse] {_sv_raw} -> {_sv_desc} (copied to clipboard)", flush=True)
+        return f"SemVer {_sv_raw}: {_sv_desc} (copied to your clipboard), Master."
+
+    # Windows GPU & VRAM Status Inspector ("gpu specs", "gpu info", "vram info", "nvidia status")
+    if re.search(r"\b(?:gpu\s+specs|gpu\s+info|vram\s+info|vram\s+usage|graphics\s+card|nvidia\s+status)\b", _low_nl):
+        _ps_gpu = (
+            "$out = @(); "
+            "if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { "
+            "$out = @(nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>$null | "
+            "ForEach-Object { "
+            "$p = $_ -split ',\\s*'; "
+            "if ($p.Count -ge 5) { \"$($p[0]) | VRAM: $($p[1]) / $($p[2]) | Load: $($p[3]) | Temp: $($p[4])C\" } "
+            "}) "
+            "}; "
+            "if (-not $out -or $out.Count -eq 0) { "
+            "$out = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$vgb = if ($_.AdapterRAM) { \"$([math]::Round($_.AdapterRAM / 1GB, 1)) GB\" } else { 'n/a' }; "
+            "\"$($_.Name) | VRAM: $vgb | Driver: $($_.DriverVersion)\" "
+            "}) "
+            "}; "
+            "$out"
+        )
+        _rgpu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_gpu],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _glist95 = [ln.strip() for ln in (_rgpu.stdout or "").splitlines() if ln.strip()]
+        if _glist95:
+            print(f"\n=== GPU & VRAM STATUS ({len(_glist95)}) ===\n  - " + "\n  - ".join(_glist95), flush=True)
+            return f"GPU status: {'; '.join(_glist95)}, Master."
+        return "Master, I couldn't read GPU or VRAM status right now."
 
     # Cron Expression Human-Readable Explainer ("explain cron <expr>", "cron explain <expr>", "parse cron <expr>")
     _m_cron = re.match(r"^(?:explain\s+cron|cron\s+explain|parse\s+cron)(?:\s+(.+))?$", command.strip(), re.I)

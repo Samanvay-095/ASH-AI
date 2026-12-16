@@ -1489,3 +1489,19 @@ def test_cron_explainer_and_defender_inspector_regexes():
     assert mc2 is not None
     assert re.search(r"\b(?:defender\s+status|antivirus\s+status|check\s+defender|security\s+signatures|windows\s+defender)\b", "defender status") is not None
     assert re.search(r"\b(?:defender\s+status|antivirus\s+status|check\s+defender|security\s+signatures|windows\s+defender)\b", "antivirus status") is not None
+
+
+def test_semver_and_gpu_inspector_present():
+    text = _read_wake()
+    assert "Clipboard SemVer Parser & Bumper" in text
+    assert "Windows GPU & VRAM Status Inspector" in text
+    assert "nvidia-smi" in text
+
+
+def test_semver_and_gpu_inspector_regexes():
+    ms1 = re.match(r"^(?:bump\s+(major|minor|patch)|parse\s+semver|semver\s+info)(?:\s+(.+))?$", "bump minor v1.4.2", re.I)
+    assert ms1 is not None and ms1.group(1).lower() == "minor" and ms1.group(2) == "v1.4.2"
+    ms2 = re.match(r"^(?:bump\s+(major|minor|patch)|parse\s+semver|semver\s+info)(?:\s+(.+))?$", "parse semver 2.1.0-rc.1", re.I)
+    assert ms2 is not None and ms2.group(2) == "2.1.0-rc.1"
+    assert re.search(r"\b(?:gpu\s+specs|gpu\s+info|vram\s+info|vram\s+usage|graphics\s+card|nvidia\s+status)\b", "gpu specs") is not None
+    assert re.search(r"\b(?:gpu\s+specs|gpu\s+info|vram\s+info|vram\s+usage|graphics\s+card|nvidia\s+status)\b", "vram info") is not None
