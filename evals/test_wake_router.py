@@ -2625,3 +2625,19 @@ def test_b32_codec_and_dns_info_regexes():
     assert mb2 is not None and mb2.group(1).lower() == "decode" and mb2.group(2) == "NBSWY3DP"
     assert re.search(r"\b(?:dns\s+(?:info|servers|client|config)|name\s+servers)\b", "dns info") is not None
     assert re.search(r"\b(?:dns\s+(?:info|servers|client|config)|name\s+servers)\b", "dns servers") is not None
+
+
+def test_b64_json_and_audio_endpoints_167_present():
+    text = _read_wake()
+    assert "Offline Base64 & JSON Formatter Utility" in text
+    assert "Windows Audio Endpoints Inspector" in text
+    assert "AudioEndpoint" in text
+
+
+def test_b64_json_and_audio_endpoints_167_regexes():
+    mb1 = re.match(r"^(?:b64\s+(encode|decode)|json\s+(pretty|minify|format))(?:\s+(.+))?$", "b64 encode hello", re.I)
+    assert mb1 is not None and mb1.group(1).lower() == "encode" and mb1.group(3) == "hello"
+    mb2 = re.match(r"^(?:b64\s+(encode|decode)|json\s+(pretty|minify|format))(?:\s+(.+))?$", "json pretty", re.I)
+    assert mb2 is not None and mb2.group(2).lower() == "pretty" and mb2.group(3) is None
+    assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "audio devices") is not None
+    assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "sound devices") is not None
