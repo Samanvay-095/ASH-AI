@@ -3748,3 +3748,18 @@ def test_hartley_digit_product_and_inbound_allow_firewall_summary_241_regexes():
     sd1 = re.match(r"^(?:hartley\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+product(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by digit product", re.I | re.DOTALL)
     assert sd1 is not None
     assert re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound allow firewall summary") is not None
+
+
+def test_collision_symbol_count_and_outbound_allow_firewall_summary_242_present():
+    text = _read_wake()
+    assert "Offline Collision Entropy (-log2 sum(p^2)) & Symbol-Count Line Sorter" in text
+    assert "Windows Outbound Allow Firewall Profile Summary Inspector" in text
+    assert "-Direction Outbound -Action Allow" in text
+
+
+def test_collision_symbol_count_and_outbound_allow_firewall_summary_242_regexes():
+    mc1 = re.match(r"^(?:collision\s+(.+)|sort\s+(?:by\s+)?symb(?:ol)?s?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "collision 10, 20, 30", re.I | re.DOTALL)
+    assert mc1 is not None and "10" in mc1.group(1) and "30" in mc1.group(1)
+    ss1 = re.match(r"^(?:collision\s+(.+)|sort\s+(?:by\s+)?symb(?:ol)?s?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by symbol count", re.I | re.DOTALL)
+    assert ss1 is not None
+    assert re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound allow firewall summary") is not None

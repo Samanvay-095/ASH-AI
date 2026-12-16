@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Collision Entropy (-log2 sum(p^2)) & Symbol-Count Line Sorter ("collision 10,20,30", "sort by symbol count")
+    _m_cs242 = re.match(
+        r"^(?:collision\s+(.+)|sort\s+(?:by\s+)?symb(?:ol)?s?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cs242:
+        if _m_cs242.group(1) is not None:
+            import math as _m242
+            _raw_col = re.findall(r"-?\d+(?:\.\d+)?", _m_cs242.group(1))
+            if len(_raw_col) < 2:
+                return "Master, please provide at least two numbers for collision entropy."
+            _vals_col = [float(x) for x in _raw_col]
+            if any(x < 0 for x in _vals_col):
+                return "Master, collision weights cannot be negative."
+            _tot_col = sum(_vals_col)
+            if _tot_col <= 0:
+                return "Master, collision weight sum must be positive."
+            _probs_col = [x / _tot_col for x in _vals_col if x > 0]
+            _col_v = -_m242.log2(sum(p * p for p in _probs_col))
+            _cs242_out = f"{_col_v:.6f}".rstrip("0").rstrip(".")
+            _cs242_lbl = f"Collision ({len(_vals_col)})"
+        else:
+            _sy_dir242 = (_m_cs242.group(2) or "asc").lower()
+            _sy_in242 = (_m_cs242.group(3) or "").strip()
+            if not _sy_in242 or _sy_in242.lower() == "clipboard":
+                _rget_cs242 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sy_in242 = (_rget_cs242.stdout or "").strip()
+                if not _sy_in242:
+                    return "Your clipboard is empty right now, Master."
+            _sy_items242 = [ln.strip() for ln in _sy_in242.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _sy_sorted242 = sorted(
+                _sy_items242,
+                key=lambda s: (sum(not ch.isalnum() and not ch.isspace() for ch in s), s.lower()),
+                reverse=(_sy_dir242 == "desc"),
+            )
+            _cs242_out = "\n".join(_sy_sorted242)
+            _cs242_lbl = f"Symbol-count sorted ({len(_sy_sorted242)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cs242_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cs242_lbl}] {_cs242_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cs242_lbl}: {_cs242_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Allow Firewall Profile Summary Inspector ("outbound allow firewall summary")
+    if re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_oas = (
+            "Get-NetFirewallRule -Direction Outbound -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _roas242 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_oas],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _oas_items = [ln.strip() for ln in (_roas242.stdout or "").splitlines() if ln.strip()]
+        if _oas_items:
+            _oas242_out = ", ".join(_oas_items)
+            print(f"\n=== OUTBOUND ALLOW FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_oas_items), flush=True)
+            return f"Outbound allow firewall summary: {_oas242_out}, Master."
+        return "Master, I couldn't retrieve outbound allow firewall summary right now."
+
     # Offline Hartley Entropy (log10 effective states) & Digit-Product Line Sorter ("hartley 10,20,30", "sort by digit product")
     _m_hd241 = re.match(
         r"^(?:hartley\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+product(?:\s+(asc|desc))?(?:\s+(.+))?)$",
