@@ -3463,3 +3463,18 @@ def test_range_sort_by_length_and_disabled_firewall_count_222_regexes():
     ms1 = re.match(r"^(?:range\s+(.+)|sort\s+(?:by\s+)?length(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by length", re.I | re.DOTALL)
     assert ms1 is not None
     assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "disabled firewall rule count") is not None
+
+
+def test_mad_ratio_dedup_ci_and_inbound_firewall_count_223_present():
+    text = _read_wake()
+    assert "Offline MAD Ratio & Case-Insensitive Line Dedup" in text
+    assert "Windows Inbound Firewall Rule Count Inspector" in text
+    assert "-Direction Inbound" in text
+
+
+def test_mad_ratio_dedup_ci_and_inbound_firewall_count_223_regexes():
+    mm1 = re.match(r"^(?:mad\s+ratio\s+(.+)|dedup\s+ci\s+lines(?:\s+(.+))?)$", "mad ratio 1, 2, 3, 4, 10", re.I | re.DOTALL)
+    assert mm1 is not None and "1" in mm1.group(1) and "10" in mm1.group(1)
+    md1 = re.match(r"^(?:mad\s+ratio\s+(.+)|dedup\s+ci\s+lines(?:\s+(.+))?)$", "dedup ci lines", re.I | re.DOTALL)
+    assert md1 is not None
+    assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "inbound firewall rule count") is not None

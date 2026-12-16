@@ -2417,6 +2417,67 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline MAD Ratio & Case-Insensitive Line Dedup ("mad ratio 1,2,3,4,10", "dedup ci lines")
+    _m_md223 = re.match(
+        r"^(?:mad\s+ratio\s+(.+)|dedup\s+ci\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_md223:
+        if _m_md223.group(1) is not None:
+            _raw_mr = re.findall(r"-?\d+(?:\.\d+)?", _m_md223.group(1))
+            if not _raw_mr:
+                return "Master, no numbers were found for MAD ratio."
+            _vals_mr = sorted(float(x) for x in _raw_mr)
+            _n_mr = len(_vals_mr)
+            _med_mr = _vals_mr[_n_mr // 2] if _n_mr % 2 == 1 else 0.5 * (_vals_mr[_n_mr // 2 - 1] + _vals_mr[_n_mr // 2])
+            _devs_mr = sorted(abs(x - _med_mr) for x in _vals_mr)
+            _mad_mr = _devs_mr[_n_mr // 2] if _n_mr % 2 == 1 else 0.5 * (_devs_mr[_n_mr // 2 - 1] + _devs_mr[_n_mr // 2])
+            if _med_mr == 0:
+                return "Master, median is zero so MAD ratio is undefined."
+            _mr_v = _mad_mr / abs(_med_mr)
+            _md223_out = f"{_mr_v:.6f}".rstrip("0").rstrip(".")
+            _md223_lbl = f"MADRatio ({_n_mr})"
+        else:
+            _dc_in = (_m_md223.group(2) or "").strip()
+            if not _dc_in or _dc_in.lower() == "clipboard":
+                _rget_md = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _dc_in = (_rget_md.stdout or "").strip()
+                if not _dc_in:
+                    return "Your clipboard is empty right now, Master."
+            _seen_dc = set()
+            _dc_items = []
+            for _ln_d in _dc_in.replace("\r\n", "\n").splitlines():
+                _s_d = _ln_d.strip()
+                _k_d = _s_d.lower()
+                if _s_d and _k_d not in _seen_dc:
+                    _seen_dc.add(_k_d)
+                    _dc_items.append(_s_d)
+            _md223_out = "\n".join(_dc_items)
+            _md223_lbl = f"Dedup-CI lines ({len(_dc_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _md223_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_md223_lbl}] {_md223_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_md223_lbl}: {_md223_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Firewall Rule Count Inspector ("inbound firewall rule count")
+    if re.search(r"\binbound\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_if = "(Get-NetFirewallRule -Direction Inbound -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rif223 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_if],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _if223_out = (_rif223.stdout or "").strip()
+        if _if223_out:
+            print(f"\n=== INBOUND FIREWALL RULES ===\n  - {_if223_out} inbound firewall rules", flush=True)
+            return f"Inbound firewall rules: {_if223_out}, Master."
+        return "Master, I couldn't count inbound firewall rules right now."
+
     # Offline Range & Line Length Sorter ("range 1,5,2,9", "sort by length")
     _m_rl222 = re.match(
         r"^(?:range\s+(.+)|sort\s+(?:by\s+)?length(?:\s+(asc|desc))?(?:\s+(.+))?)$",
