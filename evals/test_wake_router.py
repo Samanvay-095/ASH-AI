@@ -2540,8 +2540,8 @@ def test_hex_codec_and_startup_apps_present():
 
 def test_hex_codec_and_startup_apps_regexes():
     mh1 = re.match(r"^(?:b64url\s+(encode|decode)|(to|from)\s+hex)(?:\s+(.+))?$", "to hex abc", re.I)
-    assert mh1 is not None and mh1.group(2).lower() == "to" and mh1.group(4) == "abc"
+    assert mh1 is not None and mh1.group(2).lower() == "to" and mh1.group(3) == "abc"
     mh2 = re.match(r"^(?:b64url\s+(encode|decode)|(to|from)\s+hex)(?:\s+(.+))?$", "b64url encode hi", re.I)
-    assert mh2 is not None and mh2.group(1).lower() == "encode" and mh2.group(4) == "hi"
+    assert mh2 is not None and mh2.group(1).lower() == "encode" and mh2.group(3) == "hi"
     assert re.search(r"\b(?:startup\s+(?:apps|programs|list|items)|boot\s+apps)\b", "startup apps") is not None
     assert re.search(r"\b(?:startup\s+(?:apps|programs|list|items)|boot\s+apps)\b", "boot apps") is not None
