@@ -2081,3 +2081,17 @@ def test_line_tools_and_disk_volumes_regexes():
     assert ml2 is not None and ml2.group(1) is None
     assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+space|volume\s+info|free\s+disk\s+space)\b", "disk space") is not None
     assert re.search(r"\b(?:disk\s+space|drive\s+space|storage\s+space|volume\s+info|free\s+disk\s+space)\b", "volume info") is not None
+
+
+def test_cidr_subnet_and_dns_hosts_present():
+    text = _read_wake()
+    assert "Offline CIDR / IPv4 Subnet Calculator" in text
+    assert "Windows Hosts File & DNS Client Cache Inspector" in text
+    assert "Get-DnsClientCache" in text
+
+
+def test_cidr_subnet_and_dns_hosts_regexes():
+    mc1 = re.match(r"^(?:subnet|cidr(?:\s+info)?|ip\s+subnet)\s+([0-9a-fA-F.:]+/\d{1,3})$", "subnet 192.168.1.0/24", re.I)
+    assert mc1 is not None and mc1.group(1) == "192.168.1.0/24"
+    assert re.search(r"\b(?:hosts\s+file|custom\s+hosts|etc\s+hosts)\b", "hosts file") is not None
+    assert re.search(r"\b(?:dns\s+cache|cached\s+dns|dns\s+entries)\b", "dns cache") is not None

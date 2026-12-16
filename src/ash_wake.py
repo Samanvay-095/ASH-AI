@@ -1684,6 +1684,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline CIDR / IPv4 Subnet Calculator ("subnet 192.168.1.0/24", "cidr info 10.0.0.1/16", "ip subnet <cidr>")
+    _m_cidr = re.match(
+        r"^(?:subnet|cidr(?:\s+info)?|ip\s+subnet)\s+([0-9a-fA-F.:]+/\d{1,3})$",
+        command.strip(),
+        re.I,
+    )
+    if _m_cidr:
+        import ipaddress as _ip132
+        _cidr_raw = _m_cidr.group(1).strip()
+        try:
+            _net132 = _ip132.ip_network(_cidr_raw, strict=False)
+        except Exception as _ce132:
+            return f"Master, '{_cidr_raw}' is not a valid CIDR block ({_ce132})."
+        _total_a = _net132.num_addresses
+        if _net132.version == 4 and _total_a >= 4:
+            _usable = _total_a - 2
+            _first_h = str(_net132.network_address + 1)
+            _last_h = str(_net132.broadcast_address - 1)
+            _rng_s = f"{_first_h} - {_last_h}"
+        else:
+            _usable = _total_a
+            _rng_s = f"{_net132.network_address} - {_net132.broadcast_address}"
+        _cidr_out = (
+            f"CIDR: {_net132} | Netmask: {_net132.netmask} | Broadcast: {_net132.broadcast_address} | "
+            f"Usable: {_usable:,} ({_rng_s})"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cidr_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[CIDR] {_cidr_out} (copied to clipboard)", flush=True)
+        return f"{_cidr_out} (copied to clipboard), Master."
+
+    # Windows Hosts File & DNS Client Cache Inspector ("hosts file", "custom hosts", "dns cache")
+    _is_hosts_q = bool(re.search(r"\b(?:hosts\s+file|custom\s+hosts|etc\s+hosts)\b", _low_nl))
+    _is_dnsc_q = bool(re.search(r"\b(?:dns\s+cache|cached\s+dns|dns\s+entries)\b", _low_nl))
+    if _is_hosts_q or _is_dnsc_q:
+        if _is_hosts_q:
+            _hosts_p = Path(r"C:\Windows\System32\drivers\etc\hosts")
+            try:
+                _hlines = [
+                    re.sub(r"\s+", " ", ln.split("#", 1)[0]).strip()
+                    for ln in _hosts_p.read_text(encoding="utf-8", errors="ignore").splitlines()
+                ]
+                _hlines = [ln for ln in _hlines if ln]
+            except Exception as _he132:
+                return f"Master, I couldn't read the Windows hosts file ({_he132})."
+            if _hlines:
+                print(f"\n=== WINDOWS HOSTS FILE ({len(_hlines)}) ===\n  - " + "\n  - ".join(_hlines[:15]), flush=True)
+                return f"Hosts file has {len(_hlines)} active mapping(s): {'; '.join(_hlines[:3])}, Master."
+            return "The Windows hosts file has no active custom mappings right now, Master."
+        _ps_dnsc = (
+            "Get-DnsClientCache -ErrorAction SilentlyContinue | "
+            "Select-Object -First 15 | "
+            "ForEach-Object { \"$($_.Entry) -> $($_.Data) (TTL: $($_.TimeToLive)s)\" }"
+        )
+        _rdnsc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dnsc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dclist132 = [ln.strip() for ln in (_rdnsc.stdout or "").splitlines() if ln.strip()]
+        if _dclist132:
+            print(f"\n=== DNS CLIENT CACHE ({len(_dclist132)}) ===\n  - " + "\n  - ".join(_dclist132), flush=True)
+            return f"DNS cache ({len(_dclist132)} entry/entries): {'; '.join(_dclist132[:3])}, Master."
+        return "No cached DNS client entries were returned right now, Master."
+
     # Offline Regex Match & Extract Tester ("regex match <pattern> | <text>", "regex find <pattern> | <text>")
     _m_rx131 = re.match(
         r"^(?:regex\s+(?:match|find|extract|test))\s+(.+)$",
