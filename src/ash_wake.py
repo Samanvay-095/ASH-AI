@@ -2417,6 +2417,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline MAPE & Distinct-Char Line Sorter ("mape 10,12,8", "sort by distinct chars")
+    _m_md231 = re.match(
+        r"^(?:mape\s+(.+)|sort\s+(?:by\s+)?distinct\s+chars?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_md231:
+        if _m_md231.group(1) is not None:
+            _raw_mape = re.findall(r"-?\d+(?:\.\d+)?", _m_md231.group(1))
+            if not _raw_mape:
+                return "Master, no numbers were found for MAPE."
+            _vals_mape = [float(x) for x in _raw_mape]
+            if any(x == 0 for x in _vals_mape):
+                return "Master, MAPE cannot include zero values."
+            _mean_mape = sum(_vals_mape) / len(_vals_mape)
+            _mape_v = (sum(abs(x - _mean_mape) / abs(x) for x in _vals_mape) / len(_vals_mape)) * 100.0
+            _md231_out = f"{_mape_v:.6f}".rstrip("0").rstrip(".") + "%"
+            _md231_lbl = f"MAPE ({len(_vals_mape)})"
+        else:
+            _dc_dir231 = (_m_md231.group(2) or "asc").lower()
+            _dc_in231 = (_m_md231.group(3) or "").strip()
+            if not _dc_in231 or _dc_in231.lower() == "clipboard":
+                _rget_md231 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _dc_in231 = (_rget_md231.stdout or "").strip()
+                if not _dc_in231:
+                    return "Your clipboard is empty right now, Master."
+            _dc_items231 = [ln.strip() for ln in _dc_in231.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _dc_sorted231 = sorted(
+                _dc_items231,
+                key=lambda s: (len(set(s.lower())), s.lower()),
+                reverse=(_dc_dir231 == "desc"),
+            )
+            _md231_out = "\n".join(_dc_sorted231)
+            _md231_lbl = f"Distinct-char sorted ({len(_dc_sorted231)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _md231_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_md231_lbl}] {_md231_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_md231_lbl}: {_md231_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Block Firewall Rule Count Inspector ("outbound block firewall rule count")
+    if re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_ob = "(Get-NetFirewallRule -Direction Outbound -Action Block -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rob231 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ob],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ob231_out = (_rob231.stdout or "").strip()
+        if _ob231_out:
+            print(f"\n=== OUTBOUND BLOCK FIREWALL RULES ===\n  - {_ob231_out} outbound block firewall rules", flush=True)
+            return f"Outbound block firewall rules: {_ob231_out}, Master."
+        return "Master, I couldn't count outbound block firewall rules right now."
+
     # Offline RMSE & Unique-Word Line Sorter ("rmse 1,2,3,4", "sort by unique words")
     _m_ru230 = re.match(
         r"^(?:rmse\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+words?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
