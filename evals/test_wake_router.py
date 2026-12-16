@@ -3913,3 +3913,18 @@ def test_chebyshevnorm_word_count_stddev_and_outbound_block_firewall_action_summ
     sw1 = re.match(r"^(?:chebyshev\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev", re.I | re.DOTALL)
     assert sw1 is not None
     assert re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+action\s+summary\b", "outbound block firewall action summary") is not None
+
+
+def test_cosinesim_char_count_stddev_and_inbound_firewall_profile_summary_253_present():
+    text = _read_wake()
+    assert "Offline Cosine Similarity & Char-Count-StdDev Line Sorter" in text
+    assert "Windows Inbound Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Direction Inbound" in text
+
+
+def test_cosinesim_char_count_stddev_and_inbound_firewall_profile_summary_253_regexes():
+    mc1 = re.match(r"^(?:cosine\s*-?sim(?:ilarity)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "cosinesim 1, 2, 3 | 2, 4, 6", re.I | re.DOTALL)
+    assert mc1 is not None and "|" in mc1.group(1)
+    sc1 = re.match(r"^(?:cosine\s*-?sim(?:ilarity)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev", re.I | re.DOTALL)
+    assert sc1 is not None
+    assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "inbound firewall profile summary") is not None

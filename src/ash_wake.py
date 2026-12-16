@@ -2417,6 +2417,56 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Cosine Similarity & Char-Count-StdDev Line Sorter ("cosinesim 1,2,3 | 2,4,6", "sort by char count stddev")
+    _m_cs253 = re.match(
+        r"^(?:cosine\s*-?sim(?:ilarity)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cs253:
+        if _m_cs253.group(1) is not None:
+            import math as _m253
+            _parts_cos = re.split(r"[|;]", _m_cs253.group(1), maxsplit=1)
+            if len(_parts_cos) < 2:
+                return "Master, please provide two vectors separated by '|' for cosine similarity."
+            _va_cos = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_cos[0])]
+            _vb_cos = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_cos[1])]
+            if not _va_cos or not _vb_cos or len(_va_cos) != len(_vb_cos):
+                return "Master, cosine similarity requires two non-empty vectors of equal length."
+            _dot_cos = sum(a * b for a, b in zip(_va_cos, _vb_cos))
+            _na_cos = _m253.sqrt(sum(a * a for a in _va_cos))
+            _nb_cos = _m253.sqrt(sum(b * b for b in _vb_cos))
+            if _na_cos == 0 or _nb_cos == 0:
+                return "Master, cosine similarity is undefined for a zero vector."
+            _cos_v = max(-1.0, min(1.0, _dot_cos / (_na_cos * _nb_cos)))
+            _cs253_out = f"{_cos_v:.6f}".rstrip("0").rstrip(".")
+            _cs253_lbl = f"CosSim ({len(_va_cos)}D)"
+        else:
+            _ccs_dir253 = (_m_cs253.group(2) or "asc").lower()
+            _ccs_in253 = (_m_cs253.group(3) or "").strip()
+            if not _ccs_in253 or _ccs_in253.lower() == "clipboard":
+                _rget_cs253 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in253 = (_rget_cs253.stdout or "").strip()
+                if not _ccs_in253:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items253 = [ln.strip() for ln in _ccs_in253.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted253 = sorted(
+                _ccs_items253,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir253 == "desc"),
+            )
+            _cs253_out = "\n".join(_ccs_sorted253)
+            _cs253_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted253)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cs253_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cs253_lbl}] {_cs253_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cs253_lbl}: {_cs253_out[:90]} (copied to your clipboard), Master."
+
     # Offline Chebyshev Norm (L-inf) & Word-Count-StdDev Line Sorter ("chebyshevnorm 3,-7,2", "sort by word count stddev")
     _m_cw252 = re.match(
         r"^(?:chebyshev\s*-?norm\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
