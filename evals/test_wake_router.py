@@ -1550,3 +1550,17 @@ def test_json_to_env_and_displays_regexes():
     assert re.search(r"\b(?:json\s+to\s+env|json\s+to\s+dotenv|convert\s+json\s+to\s+env|json\s+clipboard\s+to\s+env)\b", "json to dotenv") is not None
     assert re.search(r"\b(?:display\s+info|monitor\s+specs|connected\s+monitors|screen\s+resolution|display\s+specs)\b", "display info") is not None
     assert re.search(r"\b(?:display\s+info|monitor\s+specs|connected\s+monitors|screen\s+resolution|display\s+specs)\b", "screen resolution") is not None
+
+
+def test_json_flattener_and_usb_bt_present():
+    text = _read_wake()
+    assert "Clipboard JSON Path Flattener & Inspector" in text
+    assert "Windows USB & Bluetooth Peripherals Inspector" in text
+    assert "Get-PnpDevice -Class Bluetooth,USB" in text
+
+
+def test_json_flattener_and_usb_bt_regexes():
+    assert re.search(r"\b(?:flatten\s+json|json\s+paths|json\s+keys|inspect\s+json)\b", "flatten json") is not None
+    assert re.search(r"\b(?:flatten\s+json|json\s+paths|json\s+keys|inspect\s+json)\b", "json paths") is not None
+    assert re.search(r"\b(?:usb\s+devices|bluetooth\s+devices|connected\s+usb|connected\s+peripherals|bt\s+devices)\b", "usb devices") is not None
+    assert re.search(r"\b(?:usb\s+devices|bluetooth\s+devices|connected\s+usb|connected\s+peripherals|bt\s+devices)\b", "bluetooth devices") is not None

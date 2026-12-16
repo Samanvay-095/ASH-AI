@@ -1515,6 +1515,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Regex & Audio  : 'regex test <pat>' | 'regex match <pat>' | 'audio devices' | 'sound devices'\n"
             "  Env & Service  : 'env to json' | 'dotenv to json' | 'service status <name>' | 'running services'\n"
             "  J2Env & Screen : 'json to env' | 'json to dotenv' | 'display info' | 'monitor specs'\n"
+            "  JPath & USB/BT : 'flatten json' | 'json paths' | 'usb devices' | 'bluetooth devices'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1674,6 +1675,79 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard JSON Path Flattener & Inspector ("flatten json", "json paths", "json keys", "inspect json")
+    if re.search(r"\b(?:flatten\s+json|json\s+paths|json\s+keys|inspect\s+json)\b", _low_nl):
+        import json as _json99
+        _rjf = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _jf_raw = (_rjf.stdout or "").strip()
+        if not _jf_raw:
+            return "Your clipboard is empty right now, Master."
+        try:
+            _jf_data = _json99.loads(_jf_raw)
+        except Exception as _jfe99:
+            return f"Master, clipboard text is not valid JSON ({_jfe99})."
+        _jf_rows = []
+
+        def _walk_json_paths(path: str, node) -> None:
+            if isinstance(node, dict):
+                if not node:
+                    _jf_rows.append(f"{path or '$'} = {{}}")
+                    return
+                for _k, _v in node.items():
+                    _next = f"{path}.{_k}" if path else str(_k)
+                    _walk_json_paths(_next, _v)
+            elif isinstance(node, list):
+                if not node:
+                    _jf_rows.append(f"{path or '$'} = []")
+                    return
+                for _i, _v in enumerate(node):
+                    _next = f"{path}[{_i}]" if path else f"[{_i}]"
+                    _walk_json_paths(_next, _v)
+            else:
+                _jf_rows.append(f"{path or '$'} = {_json99.dumps(node, ensure_ascii=False)}")
+
+        _walk_json_paths("", _jf_data)
+        _jf_out = "\n".join(_jf_rows)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jf_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(
+            f"\n=== FLATTENED JSON PATHS ({len(_jf_rows)}) ===\n  - "
+            + "\n  - ".join(_jf_rows[:20])
+            + "\n(copied to clipboard)",
+            flush=True,
+        )
+        return f"Flattened {len(_jf_rows)} JSON path(s) and copied them to your clipboard, Master."
+
+    # Windows USB & Bluetooth Peripherals Inspector ("usb devices", "bluetooth devices", "connected usb", "connected peripherals")
+    if re.search(r"\b(?:usb\s+devices|bluetooth\s+devices|connected\s+usb|connected\s+peripherals|bt\s+devices)\b", _low_nl):
+        _ps_ub = (
+            "$devs = @(Get-PnpDevice -Class Bluetooth,USB -Status OK -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName -and $_.FriendlyName -notmatch 'Root Hub|Host Controller|Enumerator' } | "
+            "ForEach-Object { \"[$($_.Class)] $($_.FriendlyName)\" } | "
+            "Sort-Object -Unique | Select-Object -First 15); "
+            "if (-not $devs -or $devs.Count -eq 0) { "
+            "$devs = @(Get-PnpDevice -Class Bluetooth,USB -Status OK -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName } | "
+            "ForEach-Object { \"[$($_.Class)] $($_.FriendlyName)\" } | "
+            "Sort-Object -Unique | Select-Object -First 15) "
+            "}; "
+            "$devs"
+        )
+        _rub = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ub],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ublist99 = [ln.strip() for ln in (_rub.stdout or "").splitlines() if ln.strip()]
+        if _ublist99:
+            print(f"\n=== USB & BLUETOOTH DEVICES ({len(_ublist99)}) ===\n  - " + "\n  - ".join(_ublist99), flush=True)
+            return f"Found {len(_ublist99)} active USB/Bluetooth device(s): {'; '.join(_ublist99[:3])}, Master."
+        return "No active USB or Bluetooth peripherals reported right now, Master."
 
     # Clipboard JSON-to-.env Converter ("json to env", "json to dotenv", "convert json to env")
     if re.search(r"\b(?:json\s+to\s+env|json\s+to\s+dotenv|convert\s+json\s+to\s+env|json\s+clipboard\s+to\s+env)\b", _low_nl):
