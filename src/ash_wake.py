@@ -1684,6 +1684,130 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Roman Numeral Converter & Parser ("to roman 2026", "from roman MMXXVI", "roman numeral <val>")
+    _m_rom = re.match(
+        r"^(?:to\s+roman|from\s+roman|roman(?:\s+numeral)?)\s+([0-9]{1,4}|[IVXLCDMivxlcdm]+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_rom:
+        _r_val = _m_rom.group(1).strip()
+        _r_table = [
+            (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+            (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+            (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+        ]
+        if _r_val.isdigit():
+            _num116 = int(_r_val)
+            if not (1 <= _num116 <= 3999):
+                return f"Master, Roman numerals support integers from 1 to 3999 (got {_num116})."
+            _rem116 = _num116
+            _r_chars = []
+            for _dv, _dsym in _r_table:
+                while _rem116 >= _dv:
+                    _r_chars.append(_dsym)
+                    _rem116 -= _dv
+            _r_out = "".join(_r_chars)
+            _r_desc = f"{_num116} -> {_r_out}"
+        else:
+            _rup = _r_val.upper()
+            _r_vals = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+            _total_r = 0
+            _prev_r = 0
+            for _ch116 in reversed(_rup):
+                _cv = _r_vals[_ch116]
+                if _cv < _prev_r:
+                    _total_r -= _cv
+                else:
+                    _total_r += _cv
+                    _prev_r = _cv
+            _r_out = str(_total_r)
+            _r_desc = f"{_rup} -> {_total_r}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _r_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Roman] {_r_desc} (copied to clipboard)", flush=True)
+        return f"Roman conversion {_r_desc} (copied to your clipboard), Master."
+
+    # Windows Installed Programs & Registry Inspector ("installed apps", "installed software", "installed programs")
+    if re.search(r"\b(?:installed\s+apps|installed\s+software|installed\s+programs|winget\s+packages)\b", _low_nl):
+        _ps_apps = (
+            "$paths = @("
+            "'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+            "'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+            "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'"
+            "); "
+            "$apps = @(Get-ItemProperty -Path $paths -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.DisplayName -and $_.DisplayName.Trim() -ne '' } | "
+            "ForEach-Object { "
+            "$ver = if ($_.DisplayVersion) { \" v$($_.DisplayVersion)\" } else { '' }; "
+            "\"$($_.DisplayName.Trim())$ver\" "
+            "} | Sort-Object -Unique | Select-Object -First 15); "
+            "$apps"
+        )
+        _rapps = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_apps],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _alist116 = [ln.strip() for ln in (_rapps.stdout or "").splitlines() if ln.strip()]
+        if _alist116:
+            print(f"\n=== INSTALLED APPLICATIONS ({len(_alist116)}) ===\n  - " + "\n  - ".join(_alist116), flush=True)
+            return f"Found {len(_alist116)} installed application(s): {'; '.join(_alist116[:3])}, Master."
+        return "Master, I couldn't read installed applications from the registry right now."
+
+    # Offline Base32 Encoder/Decoder ("base32 encode <text>", "base32 decode <str>")
+    _m_b32 = re.match(r"^(?:base32|b32)\s+(encode|decode)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_b32:
+        import base64 as _b64_115
+        _b32_act = _m_b32.group(1).lower()
+        _b32_in = (_m_b32.group(2) or "")
+        if not _b32_in.strip() or _b32_in.strip().lower() == "clipboard":
+            _rget_b32 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _b32_in = (_rget_b32.stdout or "").rstrip("\r\n")
+            if not _b32_in:
+                return "Your clipboard is empty right now, Master."
+        try:
+            if _b32_act == "encode":
+                _b32_out = _b64_115.b32encode(_b32_in.encode("utf-8")).decode("ascii")
+            else:
+                _clean_32 = re.sub(r"\s+", "", _b32_in).upper()
+                _pad_32 = "=" * (-len(_clean_32) % 8)
+                _b32_out = _b64_115.b32decode((_clean_32 + _pad_32).encode("ascii")).decode("utf-8")
+        except Exception as _b32e:
+            return f"Master, Base32 {_b32_act} failed ({_b32e})."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _b32_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _prev115 = _b32_out.splitlines()[0][:120] if _b32_out else ""
+        print(f"\n[Base32 {_b32_act}] {_prev115} (copied to clipboard)", flush=True)
+        return f"Base32 {_b32_act} complete ({len(_b32_out)} char(s)) and copied to your clipboard, Master."
+
+    # Windows Active Processes & Top Memory Consumers Inspector ("top memory", "top processes", "memory consumers", "heavy processes")
+    if re.search(r"\b(?:top\s+memory|top\s+processes|memory\s+consumers|heavy\s+processes|ram\s+usage\s+by\s+process)\b", _low_nl):
+        _ps_pmem = (
+            "Get-Process -ErrorAction SilentlyContinue | "
+            "Sort-Object WorkingSet64 -Descending | Select-Object -First 12 | "
+            "ForEach-Object { "
+            "$mb = [math]::Round($_.WorkingSet64 / 1MB, 1); "
+            "$cpu = if ($null -ne $_.CPU) { [math]::Round($_.CPU, 1) } else { 0 }; "
+            "\"$($_.ProcessName) (PID $($_.Id)): $mb MB | CPU: ${cpu}s\" "
+            "}"
+        )
+        _rpmem = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_pmem],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _pmlist115 = [ln.strip() for ln in (_rpmem.stdout or "").splitlines() if ln.strip()]
+        if _pmlist115:
+            print(f"\n=== TOP MEMORY PROCESSES ({len(_pmlist115)}) ===\n  - " + "\n  - ".join(_pmlist115), flush=True)
+            return f"Top memory processes: {'; '.join(_pmlist115[:3])}, Master."
+        return "Master, I couldn't read active process memory stats right now."
+
     # Offline URL Encoder/Decoder & Query-String Parser ("url encode <text>", "url decode <text>", "parse query <url/qs>")
     _m_urlq = re.match(
         r"^(?:url\s+(encode|decode)|parse\s+query|query\s+params)(?:\s+(.+))?$",

@@ -1815,3 +1815,20 @@ def test_url_codec_and_local_users_regexes():
     assert mu2 is not None and mu2.group(2) is None
     assert re.search(r"\b(?:logged\s+in\s+users|local\s+users|who\s+is\s+logged\s+in|session\s+info|user\s+sessions)\b", "logged in users") is not None
     assert re.search(r"\b(?:logged\s+in\s+users|local\s+users|who\s+is\s+logged\s+in|session\s+info|user\s+sessions)\b", "local users") is not None
+
+
+def test_base32_topmem_roman_and_installed_apps_present():
+    text = _read_wake()
+    assert "Offline Base32 Encoder/Decoder" in text
+    assert "Windows Active Processes & Top Memory Consumers Inspector" in text
+    assert "Offline Roman Numeral Converter & Parser" in text
+    assert "Windows Installed Programs & Registry Inspector" in text
+
+
+def test_base32_topmem_roman_and_installed_apps_regexes():
+    mb32 = re.match(r"^(?:base32|b32)\s+(encode|decode)(?:\s+(.+))?$", "base32 encode hello", re.I)
+    assert mb32 is not None and mb32.group(1).lower() == "encode" and mb32.group(2) == "hello"
+    assert re.search(r"\b(?:top\s+memory|top\s+processes|memory\s+consumers|heavy\s+processes|ram\s+usage\s+by\s+process)\b", "top memory") is not None
+    mr = re.match(r"^(?:to\s+roman|from\s+roman|roman(?:\s+numeral)?)\s+([0-9]{1,4}|[IVXLCDMivxlcdm]+)$", "to roman 2026", re.I)
+    assert mr is not None and mr.group(1) == "2026"
+    assert re.search(r"\b(?:installed\s+apps|installed\s+software|installed\s+programs|winget\s+packages)\b", "installed apps") is not None
