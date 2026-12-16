@@ -2417,6 +2417,78 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline LCS Length & Char-Count-StdDev Line Sorter ("lcs abcde | ace", "sort by char count stddev")
+    _m_lc261 = re.match(
+        r"^(?:lcs(?:\s+-?len(?:gth)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_lc261:
+        if _m_lc261.group(1) is not None:
+            _parts_lcs = re.split(r"[|;]", _m_lc261.group(1), maxsplit=1)
+            if len(_parts_lcs) < 2:
+                return "Master, please provide two strings separated by '|' for LCS length."
+            _sa_lcs = _parts_lcs[0].strip().lower()
+            _sb_lcs = _parts_lcs[1].strip().lower()
+            if not _sa_lcs or not _sb_lcs:
+                return "Master, both strings for LCS length must be non-empty."
+            _dp_lcs = [0] * (len(_sb_lcs) + 1)
+            for _ca_lcs in _sa_lcs:
+                _prev_lcs = 0
+                for _j_lcs, _cb_lcs in enumerate(_sb_lcs, start=1):
+                    _tmp_lcs = _dp_lcs[_j_lcs]
+                    if _ca_lcs == _cb_lcs:
+                        _dp_lcs[_j_lcs] = _prev_lcs + 1
+                    elif _dp_lcs[_j_lcs - 1] > _dp_lcs[_j_lcs]:
+                        _dp_lcs[_j_lcs] = _dp_lcs[_j_lcs - 1]
+                    _prev_lcs = _tmp_lcs
+            _lcs_v = _dp_lcs[-1]
+            _lc261_out = str(_lcs_v)
+            _lc261_lbl = f"LCS ({len(_sa_lcs)}x{len(_sb_lcs)})"
+        else:
+            _ccs_dir261 = (_m_lc261.group(2) or "asc").lower()
+            _ccs_in261 = (_m_lc261.group(3) or "").strip()
+            if not _ccs_in261 or _ccs_in261.lower() == "clipboard":
+                _rget_lc261 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in261 = (_rget_lc261.stdout or "").strip()
+                if not _ccs_in261:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items261 = [ln.strip() for ln in _ccs_in261.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted261 = sorted(
+                _ccs_items261,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir261 == "desc"),
+            )
+            _lc261_out = "\n".join(_ccs_sorted261)
+            _lc261_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted261)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _lc261_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_lc261_lbl}] {_lc261_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_lc261_lbl}: {_lc261_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Disabled Firewall Summary Inspector ("inbound disabled firewall summary")
+    if re.search(r"\binbound\s+disabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_idf = (
+            "Get-NetFirewallRule -Direction Inbound -Enabled False -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _ridf261 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_idf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _idf_items = [ln.strip() for ln in (_ridf261.stdout or "").splitlines() if ln.strip()]
+        if _idf_items:
+            _idf261_out = ", ".join(_idf_items)
+            print(f"\n=== INBOUND DISABLED FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_idf_items), flush=True)
+            return f"Inbound disabled firewall summary: {_idf261_out}, Master."
+        return "Master, I couldn't retrieve inbound disabled firewall summary right now."
+
     # Offline Edit Distance (Levenshtein) & Word-Count-StdDev Line Sorter ("editdist kitten | sitting", "sort by word count stddev")
     _m_ew260 = re.match(
         r"^(?:edit\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

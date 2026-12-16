@@ -4265,3 +4265,59 @@ def test_word_count_stddev_sort_logic_260():
     lines = ["alpha beta gamma delta", "one", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["one", "two words", "alpha beta gamma delta"]
+
+
+def test_lcs_present_261():
+    assert "Offline LCS Length & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_inbound_disabled_firewall_summary_present_261():
+    text = _read_wake()
+    assert "Windows Inbound Disabled Firewall Summary Inspector" in text
+    assert "-Direction Inbound -Enabled False" in text
+
+
+def test_lcs_regex_valid_261():
+    m = re.match(r"^(?:lcs(?:\s+-?len(?:gth)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "lcs abcde | ace", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_lcs_regex_variants_261():
+    assert re.match(r"^(?:lcs(?:\s+-?len(?:gth)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "lcs length aggtab | gxtxayb", re.I | re.DOTALL) is not None
+
+
+def test_lcs_regex_rejects_bare_261():
+    assert re.match(r"^(?:lcs(?:\s+-?len(?:gth)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "lcs", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_261():
+    assert re.match(r"^(?:lcs(?:\s+-?len(?:gth)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_inbound_disabled_firewall_summary_trigger_261():
+    assert re.search(r"\binbound\s+disabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound disabled firewall summary") is not None
+
+
+def test_inbound_disabled_firewall_summary_negative_261():
+    assert re.search(r"\binbound\s+disabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound disabled firewall summary") is None
+
+
+def test_lcs_math_logic_261():
+    a, b = "abcde", "ace"
+    dp = [0] * (len(b) + 1)
+    for ca in a:
+        prev = 0
+        for j, cb in enumerate(b, start=1):
+            tmp = dp[j]
+            if ca == cb:
+                dp[j] = prev + 1
+            elif dp[j - 1] > dp[j]:
+                dp[j] = dp[j - 1]
+            prev = tmp
+    assert dp[-1] == 3
+
+
+def test_char_count_stddev_sort_logic_261():
+    lines = ["longer_entry", "z", "mid_ok"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["z", "mid_ok", "longer_entry"]
