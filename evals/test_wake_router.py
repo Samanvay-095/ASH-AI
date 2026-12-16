@@ -1612,3 +1612,19 @@ def test_chmod_calculator_and_wifi_inspector_regexes():
     assert mc2 is not None and mc2.group(1) == "rwxr-xr-x"
     assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wifi\s+info|wlan\s+status|wi-fi\s+status|wi-fi\s+signal)\b", "wifi status") is not None
     assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wifi\s+info|wlan\s+status|wi-fi\s+status|wi-fi\s+signal)\b", "wifi signal") is not None
+
+
+def test_data_size_converter_and_startup_apps_present():
+    text = _read_wake()
+    assert "Offline Data Size & Storage Unit Converter" in text
+    assert "Windows Startup Apps & Run Entries Inspector" in text
+    assert "Win32_StartupCommand" in text
+
+
+def test_data_size_converter_and_startup_apps_regexes():
+    md1 = re.match(r"^(?:convert\s+bytes|data\s+size|byte\s+size|storage\s+size)\s+(\d+(?:\.\d+)?)\s*(b|bytes?|kb|mb|gb|tb|pb|kib|mib|gib|tib|pib)?$", "convert bytes 1048576", re.I)
+    assert md1 is not None and md1.group(1) == "1048576"
+    md2 = re.match(r"^(?:convert\s+bytes|data\s+size|byte\s+size|storage\s+size)\s+(\d+(?:\.\d+)?)\s*(b|bytes?|kb|mb|gb|tb|pb|kib|mib|gib|tib|pib)?$", "data size 2.5 gb", re.I)
+    assert md2 is not None and md2.group(1) == "2.5" and md2.group(2).lower() == "gb"
+    assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps|autorun\s+apps|startup\s+items)\b", "startup apps") is not None
+    assert re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps|autorun\s+apps|startup\s+items)\b", "startup programs") is not None

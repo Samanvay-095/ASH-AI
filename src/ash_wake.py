@@ -1519,6 +1519,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  JWT & Health   : 'decode jwt' | 'parse jwt <tok>' | 'ash diagnostics' | 'system snapshot'\n"
             "  HTTP & Battery : 'http status 429' | 'status code 502' | 'battery health' | 'battery status'\n"
             "  Chmod & Wi-Fi  : 'chmod 755' | 'chmod rwxr-xr-x' | 'wifi status' | 'wifi signal'\n"
+            "  Size & Startup : 'convert bytes 1048576' | 'data size 2.5 gb' | 'startup apps'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1678,6 +1679,63 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Data Size & Storage Unit Converter ("convert bytes 1048576", "data size 2.5 gb", "storage size 8 gib")
+    _m_dsz = re.match(
+        r"^(?:convert\s+bytes|data\s+size|byte\s+size|storage\s+size)\s+(\d+(?:\.\d+)?)\s*(b|bytes?|kb|mb|gb|tb|pb|kib|mib|gib|tib|pib)?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_dsz:
+        _ds_val = float(_m_dsz.group(1))
+        _ds_unit = (_m_dsz.group(2) or "b").lower()
+        _ds_mult = {
+            "b": 1, "byte": 1, "bytes": 1,
+            "kb": 1000, "mb": 1000**2, "gb": 1000**3, "tb": 1000**4, "pb": 1000**5,
+            "kib": 1024, "mib": 1024**2, "gib": 1024**3, "tib": 1024**4, "pib": 1024**5,
+        }
+        _total_b = int(round(_ds_val * _ds_mult[_ds_unit]))
+
+        def _fmt_scale(nbytes: float, base: int, units: tuple) -> str:
+            _v = float(nbytes)
+            for _u in units[:-1]:
+                if _v < base:
+                    return f"{_v:,.2f} {_u}" if _u != "B" else f"{int(round(_v)):,} B"
+                _v /= base
+            return f"{_v:,.2f} {units[-1]}"
+
+        _iec_str = _fmt_scale(_total_b, 1024, ("B", "KiB", "MiB", "GiB", "TiB", "PiB"))
+        _si_str = _fmt_scale(_total_b, 1000, ("B", "KB", "MB", "GB", "TB", "PB"))
+        _ulbl = "B" if _ds_unit in ("b", "byte", "bytes") else _ds_unit.upper().replace("IB", "iB")
+        _ds_out = f"{_ds_val:g} {_ulbl} = {_total_b:,} B | IEC (1024): {_iec_str} | SI (1000): {_si_str}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ds_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Data Size] {_ds_out} (copied to clipboard)", flush=True)
+        return f"{_ds_out} (copied to your clipboard), Master."
+
+    # Windows Startup Apps & Run Entries Inspector ("startup apps", "startup programs", "boot apps", "autorun apps")
+    if re.search(r"\b(?:startup\s+apps|startup\s+programs|boot\s+apps|autorun\s+apps|startup\s+items)\b", _low_nl):
+        _ps_startup = (
+            "$items = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name) [$($_.Location)] -> $($_.Command)\" }); "
+            "if (-not $items -or $items.Count -eq 0) { "
+            "$rk = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue; "
+            "if ($rk) { $items = @($rk.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | "
+            "ForEach-Object { \"$($_.Name) [HKCU Run] -> $($_.Value)\" }) } "
+            "}; "
+            "$items | Sort-Object -Unique | Select-Object -First 15"
+        )
+        _rst = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_startup],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _stlist103 = [ln.strip() for ln in (_rst.stdout or "").splitlines() if ln.strip()]
+        if _stlist103:
+            print(f"\n=== WINDOWS STARTUP APPS ({len(_stlist103)}) ===\n  - " + "\n  - ".join(_stlist103), flush=True)
+            return f"Found {len(_stlist103)} Windows startup entry/entries, Master. Printed them in the terminal."
+        return "No Windows startup applications found right now, Master."
 
     # Offline Unix Chmod Permission Calculator ("chmod 755", "explain chmod 0644", "chmod rwxr-xr-x")
     _m_chmod = re.match(r"^(?:explain\s+chmod|chmod(?:\s+(?:calc|info|explain))?)\s+([0-7]{3,4}|[rwx-]{9})$", command.strip(), re.I)
