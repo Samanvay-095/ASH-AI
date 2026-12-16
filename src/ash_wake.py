@@ -1779,6 +1779,86 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print(f"\n[{_cs_lbl}] {_cs_out} (copied to clipboard)", flush=True)
         return f"{_cs_lbl}: {_cs_out} (copied to your clipboard), Master."
 
+    # Offline Line Deduplicator & Sorter ("dedupe lines", "sort lines", "sort lines desc")
+    _m_ln172 = re.match(
+        r"^(dedupe|sort)\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ln172:
+        _ln_op = _m_ln172.group(1).lower()
+        _ln_dir = (_m_ln172.group(2) or "asc").lower()
+        _ln_in = (_m_ln172.group(3) or "").strip()
+        if not _ln_in or _ln_in.lower() == "clipboard":
+            _rget_ln = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _ln_in = (_rget_ln.stdout or "").strip()
+            if not _ln_in:
+                return "Your clipboard is empty right now, Master."
+        _raw_lns = [ln.rstrip("\r") for ln in _ln_in.replace("\r\n", "\n").splitlines()]
+        if _ln_op == "dedupe":
+            _seen_ln = set()
+            _res_lns = []
+            for _item_ln in _raw_lns:
+                if _item_ln not in _seen_ln:
+                    _seen_ln.add(_item_ln)
+                    _res_lns.append(_item_ln)
+            _ln_lbl = f"Deduped lines ({len(_res_lns)}/{len(_raw_lns)})"
+        else:
+            _non_empty = [ln for ln in _raw_lns if ln.strip()]
+            _res_lns = sorted(_non_empty, key=lambda s: s.lower(), reverse=(_ln_dir == "desc"))
+            _ln_lbl = f"Sorted lines {_ln_dir} ({len(_res_lns)})"
+        _ln_out = "\n".join(_res_lns)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ln_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ln_lbl}] copied {len(_res_lns)} line(s) to clipboard", flush=True)
+        return f"{_ln_lbl}: {len(_res_lns)} line(s) copied to your clipboard, Master."
+
+    # Windows Active TCP Listeners & Port Inspector ("listening ports", "open ports", "check port <num>")
+    _m_pt172 = re.match(
+        r"^(?:check|inspect|test)\s+port\s+(\d{1,5})$",
+        command.strip(),
+        re.I,
+    )
+    _is_list_ports172 = bool(re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+listeners)\b", _low_nl))
+    if _m_pt172 or _is_list_ports172:
+        if _m_pt172:
+            _target_p = int(_m_pt172.group(1))
+            if not (1 <= _target_p <= 65535):
+                return "Master, TCP port numbers must be between 1 and 65535."
+            _ps_pt = (
+                f"$c = Get-NetTCPConnection -LocalPort {_target_p} -ErrorAction SilentlyContinue | Select-Object -First 5; "
+                "if ($c) { "
+                "  foreach ($x in $c) { "
+                "    $pn = (Get-Process -Id $x.OwningProcess -ErrorAction SilentlyContinue).ProcessName; "
+                "    Write-Output \"Port $($x.LocalPort) [$($x.State)] PID $($x.OwningProcess) ($pn)\" "
+                "  } "
+                "} else { "
+                f"  Write-Output 'Port {_target_p}: no active TCP connection' "
+                "}"
+            )
+        else:
+            _ps_pt = (
+                "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+                "Select-Object -First 15 | ForEach-Object { "
+                "$pn = (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName; "
+                "\"Port $($_.LocalPort) ($($_.LocalAddress)) -> PID $($_.OwningProcess) ($pn)\" "
+                "}"
+            )
+        _rpt = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_pt],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ptlist172 = [ln.strip() for ln in (_rpt.stdout or "").splitlines() if ln.strip()]
+        if _ptlist172:
+            print(f"\n=== WINDOWS TCP PORTS ({len(_ptlist172)}) ===\n  - " + "\n  - ".join(_ptlist172), flush=True)
+            return f"TCP ports ({len(_ptlist172)}): {'; '.join(_ptlist172[:3])}, Master."
+        return "No listening TCP ports were reported right now, Master."
+
     # Offline Environment Variable & PATH Inspector ("env var PATH", "get env <VAR>", "path entries")
     _m_ev171 = re.match(
         r"^(?:env\s+var|get\s+env|env)\s+([A-Za-z_][A-Za-z0-9_]*)$",

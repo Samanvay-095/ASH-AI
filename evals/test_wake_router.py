@@ -2705,3 +2705,20 @@ def test_env_path_and_scheduled_tasks_regexes():
     assert me1 is not None and me1.group(1).upper() == "PATH"
     assert re.search(r"\b(?:path\s+entries|list\s+path|path\s+folders)\b", "path entries") is not None
     assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|tasks\s+list)\b", "scheduled tasks") is not None
+
+
+def test_lines_utility_and_tcp_ports_present():
+    text = _read_wake()
+    assert "Offline Line Deduplicator & Sorter" in text
+    assert "Windows Active TCP Listeners & Port Inspector" in text
+    assert "Get-NetTCPConnection" in text
+
+
+def test_lines_utility_and_tcp_ports_regexes():
+    ml1 = re.match(r"^(dedupe|sort)\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?$", "dedupe lines", re.I | re.DOTALL)
+    assert ml1 is not None and ml1.group(1).lower() == "dedupe"
+    ml2 = re.match(r"^(dedupe|sort)\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?$", "sort lines desc", re.I | re.DOTALL)
+    assert ml2 is not None and ml2.group(1).lower() == "sort" and ml2.group(2).lower() == "desc"
+    mp1 = re.match(r"^(?:check|inspect|test)\s+port\s+(\d{1,5})$", "check port 11434", re.I)
+    assert mp1 is not None and mp1.group(1) == "11434"
+    assert re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+listeners)\b", "listening ports") is not None
