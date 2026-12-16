@@ -3853,3 +3853,18 @@ def test_perplexity_word_stddev_and_outbound_block_firewall_profile_summary_248_
     sw1 = re.match(r"^(?:perplexity\s+(.+)|sort\s+(?:by\s+)?word\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word stddev", re.I | re.DOTALL)
     assert sw1 is not None
     assert re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "outbound block firewall profile summary") is not None
+
+
+def test_gini_char_stddev_and_inbound_allow_firewall_action_summary_249_present():
+    text = _read_wake()
+    assert "Offline Gini Impurity (1 - sum(p^2)) & Char-Length-StdDev Line Sorter" in text
+    assert "Windows Inbound Allow Firewall Action Summary Inspector" in text
+    assert "-Direction Inbound -Action Allow" in text
+
+
+def test_gini_char_stddev_and_inbound_allow_firewall_action_summary_249_regexes():
+    mg1 = re.match(r"^(?:gini\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "gini 10, 20, 30", re.I | re.DOTALL)
+    assert mg1 is not None and "10" in mg1.group(1) and "30" in mg1.group(1)
+    sc1 = re.match(r"^(?:gini\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char stddev", re.I | re.DOTALL)
+    assert sc1 is not None
+    assert re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+action\s+summary\b", "inbound allow firewall action summary") is not None

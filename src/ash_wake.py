@@ -2417,6 +2417,78 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Gini Impurity (1 - sum(p^2)) & Char-Length-StdDev Line Sorter ("gini 10,20,30", "sort by char stddev")
+    _m_gc249 = re.match(
+        r"^(?:gini\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_gc249:
+        if _m_gc249.group(1) is not None:
+            _raw_gini = re.findall(r"-?\d+(?:\.\d+)?", _m_gc249.group(1))
+            if len(_raw_gini) < 2:
+                return "Master, please provide at least two numbers for Gini impurity."
+            _vals_gini = [float(x) for x in _raw_gini]
+            if any(x < 0 for x in _vals_gini):
+                return "Master, Gini weights cannot be negative."
+            _tot_gini = sum(_vals_gini)
+            if _tot_gini <= 0:
+                return "Master, Gini weight sum must be positive."
+            _probs_gini = [x / _tot_gini for x in _vals_gini if x > 0]
+            _gini_v = 1.0 - sum(p * p for p in _probs_gini)
+            _gc249_out = f"{_gini_v:.6f}".rstrip("0").rstrip(".")
+            _gc249_lbl = f"Gini ({len(_vals_gini)})"
+        else:
+            import math as _m249_s
+            _cs_dir249 = (_m_gc249.group(2) or "asc").lower()
+            _cs_in249 = (_m_gc249.group(3) or "").strip()
+            if not _cs_in249 or _cs_in249.lower() == "clipboard":
+                _rget_gc249 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _cs_in249 = (_rget_gc249.stdout or "").strip()
+                if not _cs_in249:
+                    return "Your clipboard is empty right now, Master."
+            def _char_sd_249(_s):
+                _lens = [len(ch) for ch in _s]
+                if not _lens:
+                    return 0.0
+                _mu = sum(_lens) / len(_lens)
+                return _m249_s.sqrt(sum((x - _mu) ** 2 for x in _lens) / len(_lens))
+            _cs_items249 = [ln.strip() for ln in _cs_in249.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _cs_sorted249 = sorted(
+                _cs_items249,
+                key=lambda s: (_char_sd_249(s), s.lower()),
+                reverse=(_cs_dir249 == "desc"),
+            )
+            _gc249_out = "\n".join(_cs_sorted249)
+            _gc249_lbl = f"Char-stddev sorted ({len(_cs_sorted249)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _gc249_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_gc249_lbl}] {_gc249_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_gc249_lbl}: {_gc249_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Allow Firewall Action Summary Inspector ("inbound allow firewall action summary")
+    if re.search(r"\binbound\s+allow\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_iaa = (
+            "Get-NetFirewallRule -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _riaa249 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_iaa],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _iaa_items = [ln.strip() for ln in (_riaa249.stdout or "").splitlines() if ln.strip()]
+        if _iaa_items:
+            _iaa249_out = ", ".join(_iaa_items)
+            print(f"\n=== INBOUND ALLOW FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_iaa_items), flush=True)
+            return f"Inbound allow firewall action summary: {_iaa249_out}, Master."
+        return "Master, I couldn't retrieve inbound allow firewall action summary right now."
+
     # Offline Perplexity (2^H2) & Word-Length-StdDev Line Sorter ("perplexity 10,20,30", "sort by word stddev")
     _m_pw248 = re.match(
         r"^(?:perplexity\s+(.+)|sort\s+(?:by\s+)?word\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
