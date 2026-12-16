@@ -1684,6 +1684,79 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline JSON Keys & Dot-Path Extractor ("json keys", "json get <path>")
+    _m_jp142 = re.match(
+        r"^json\s+(keys|get)(?:\s+([A-Za-z0-9_.-]+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_jp142:
+        import json as _json142
+        _jp_act = _m_jp142.group(1).lower()
+        _jp_path = (_m_jp142.group(2) or "").strip()
+        _rget_j142 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _j_raw = (_rget_j142.stdout or "").strip()
+        if not _j_raw:
+            return "Your clipboard is empty right now, Master."
+        try:
+            _j_obj = _json142.loads(_j_raw)
+        except Exception as _je142:
+            return f"Master, clipboard content is not valid JSON ({_je142})."
+        if _jp_act == "keys":
+            if isinstance(_j_obj, dict):
+                _klist = list(_j_obj.keys())
+                _jp_out = ", ".join(str(k) for k in _klist)
+                _jp_lbl = f"JSON keys ({len(_klist)})"
+            elif isinstance(_j_obj, list):
+                _jp_out = f"JSON array with {len(_j_obj)} item(s)"
+                _jp_lbl = "JSON array"
+            else:
+                _jp_out = f"JSON primitive ({type(_j_obj).__name__})"
+                _jp_lbl = "JSON primitive"
+        else:
+            if not _jp_path:
+                return "Master, specify a dot-path like 'json get user.name'."
+            _cur_j = _j_obj
+            for _seg in _jp_path.split("."):
+                if isinstance(_cur_j, dict) and _seg in _cur_j:
+                    _cur_j = _cur_j[_seg]
+                elif isinstance(_cur_j, list) and _seg.isdigit() and int(_seg) < len(_cur_j):
+                    _cur_j = _cur_j[int(_seg)]
+                else:
+                    return f"Master, JSON path '{_jp_path}' was not found."
+            _jp_out = _json142.dumps(_cur_j, ensure_ascii=False) if isinstance(_cur_j, (dict, list)) else str(_cur_j)
+            _jp_lbl = f"JSON[{_jp_path}]"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jp_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_jp_lbl}] {_jp_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_jp_lbl}: {_jp_out[:90]} (copied to your clipboard), Master."
+
+    # Windows GPU & Graphics Driver Inspector ("gpu info", "vram info", "graphics driver", "gpu driver")
+    if re.search(r"\b(?:gpu\s+info|vram\s+info|graphics\s+driver|gpu\s+driver|video\s+driver)\b", _low_nl):
+        _ps_gpu = (
+            "Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "Select-Object -First 6 | "
+            "ForEach-Object { "
+            "$vram = if ($_.AdapterRAM -and $_.AdapterRAM -gt 0) { \"$([math]::Round($_.AdapterRAM / 1GB, 1)) GB\" } else { 'n/a' }; "
+            "$dd = if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { 'n/a' }; "
+            "\"$($_.Name) | Driver: $($_.DriverVersion) ($dd) | AdapterRAM: $vram\" "
+            "}"
+        )
+        _rgpu = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_gpu],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _glist142 = [ln.strip() for ln in (_rgpu.stdout or "").splitlines() if ln.strip()]
+        if _glist142:
+            print(f"\n=== WINDOWS GPU & DRIVERS ({len(_glist142)}) ===\n  - " + "\n  - ".join(_glist142), flush=True)
+            return f"GPU info: {'; '.join(_glist142[:2])}, Master."
+        return "Master, I couldn't read Windows GPU and driver details right now."
+
     # Offline Base-N Number Converter ("to bin 255", "to hex 255", "to oct 255", "from hex ff", "from bin 101010")
     _m_bn141 = re.match(
         r"^(to|from)\s+(bin|binary|oct|octal|hex|hexadecimal)\s+([+-]?(?:0[bxo])?[0-9a-fA-F]+)$",

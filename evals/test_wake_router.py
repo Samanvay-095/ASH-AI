@@ -2238,3 +2238,19 @@ def test_base_n_converter_and_power_plan_regexes():
     assert mb2 is not None and mb2.group(1).lower() == "from" and mb2.group(2).lower() == "bin" and mb2.group(3) == "101010"
     assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|powercfg\s+plan|power\s+plans)\b", "power plan") is not None
     assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|powercfg\s+plan|power\s+plans)\b", "active power plan") is not None
+
+
+def test_json_path_and_gpu_driver_present():
+    text = _read_wake()
+    assert "Offline JSON Keys & Dot-Path Extractor" in text
+    assert "Windows GPU & Graphics Driver Inspector" in text
+    assert "DriverVersion" in text
+
+
+def test_json_path_and_gpu_driver_regexes():
+    mj1 = re.match(r"^json\s+(keys|get)(?:\s+([A-Za-z0-9_.-]+))?$", "json keys", re.I)
+    assert mj1 is not None and mj1.group(1).lower() == "keys" and mj1.group(2) is None
+    mj2 = re.match(r"^json\s+(keys|get)(?:\s+([A-Za-z0-9_.-]+))?$", "json get user.profile.name", re.I)
+    assert mj2 is not None and mj2.group(1).lower() == "get" and mj2.group(2) == "user.profile.name"
+    assert re.search(r"\b(?:gpu\s+info|vram\s+info|graphics\s+driver|gpu\s+driver|video\s+driver)\b", "gpu info") is not None
+    assert re.search(r"\b(?:gpu\s+info|vram\s+info|graphics\s+driver|gpu\s+driver|video\s+driver)\b", "graphics driver") is not None
