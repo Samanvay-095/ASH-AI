@@ -1848,3 +1848,19 @@ def test_morse_codec_and_firewall_profiles_regexes():
     assert mm2 is not None and mm2.group(2) == "... --- ..."
     assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|windows\s+firewall|fw\s+status)\b", "firewall status") is not None
     assert re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|windows\s+firewall|fw\s+status)\b", "firewall profiles") is not None
+
+
+def test_rot_caesar_and_uptime_power_present():
+    text = _read_wake()
+    assert "Offline ROT13 / Caesar Cipher Encoder & Decoder" in text
+    assert "Windows Uptime, Last Boot & Power Plan Inspector" in text
+    assert "powercfg /getactivescheme" in text
+
+
+def test_rot_caesar_and_uptime_power_regexes():
+    mr1 = re.match(r"^(?:rot13|caesar(?:\s+(-?\d{1,3}))?)(?:\s+(.+))?$", "rot13 hello", re.I)
+    assert mr1 is not None and mr1.group(2) == "hello"
+    mr2 = re.match(r"^(?:rot13|caesar(?:\s+(-?\d{1,3}))?)(?:\s+(.+))?$", "caesar 5 abc", re.I)
+    assert mr2 is not None and mr2.group(1) == "5" and mr2.group(2) == "abc"
+    assert re.search(r"\b(?:system\s+uptime|last\s+boot|power\s+plan|active\s+power\s+scheme|uptime)\b", "system uptime") is not None
+    assert re.search(r"\b(?:system\s+uptime|last\s+boot|power\s+plan|active\s+power\s+scheme|uptime)\b", "power plan") is not None

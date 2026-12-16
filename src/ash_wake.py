@@ -1684,6 +1684,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline ROT13 / Caesar Cipher Encoder & Decoder ("rot13 <text>", "caesar <shift> <text>")
+    _m_rot = re.match(r"^(?:rot13|caesar(?:\s+(-?\d{1,3}))?)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_rot:
+        _r_head = command.strip().lower()
+        _is_rot13 = _r_head.startswith("rot13")
+        _shift_118 = 13 if _is_rot13 else int(_m_rot.group(1) or "13")
+        _r_in = (_m_rot.group(2) or "")
+        if not _r_in.strip() or _r_in.strip().lower() == "clipboard":
+            _rget_rot = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _r_in = (_rget_rot.stdout or "").rstrip("\r\n")
+            if not _r_in:
+                return "Your clipboard is empty right now, Master."
+
+        def _shift_char(ch: str, k: int) -> str:
+            _o = ord(ch)
+            if 65 <= _o <= 90:
+                return chr(65 + ((_o - 65 + k) % 26))
+            if 97 <= _o <= 122:
+                return chr(97 + ((_o - 97 + k) % 26))
+            return ch
+
+        _r_out = "".join(_shift_char(c, _shift_118) for c in _r_in)
+        _r_lbl = "ROT13" if _is_rot13 else f"Caesar({_shift_118})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _r_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_r_lbl}] {_r_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_r_lbl} complete ({len(_r_out)} char(s)) and copied to your clipboard, Master."
+
+    # Windows Uptime, Last Boot & Power Plan Inspector ("system uptime", "last boot", "power plan", "active power scheme")
+    if re.search(r"\b(?:system\s+uptime|last\s+boot|power\s+plan|active\s+power\s+scheme|uptime)\b", _low_nl):
+        _ps_up = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($os -and $os.LastBootUpTime) { "
+            "$up = (Get-Date) - $os.LastBootUpTime; "
+            "$days = [math]::Floor($up.TotalDays); "
+            "$hrs = $up.Hours; $mins = $up.Minutes; "
+            "Write-Output \"Uptime: ${days}d ${hrs}h ${mins}m (Boot: $($os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm')))\" "
+            "}; "
+            "$p = (powercfg /getactivescheme 2>$null | Select-Object -First 1); "
+            "if ($p) { Write-Output \"Power Plan: $($p.Trim())\" }"
+        )
+        _rup = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_up],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _uplist118 = [ln.strip() for ln in (_rup.stdout or "").splitlines() if ln.strip()]
+        if _uplist118:
+            print(f"\n=== UPTIME & POWER PLAN ===\n  - " + "\n  - ".join(_uplist118), flush=True)
+            return f"{'; '.join(_uplist118)}, Master."
+        return "Master, I couldn't read Windows uptime or power plan right now."
+
     # Windows Firewall Profiles & Rule Summary Inspector ("firewall status", "firewall profiles", "check firewall", "windows firewall")
     if re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|windows\s+firewall|fw\s+status)\b", _low_nl):
         _ps_fw = (
