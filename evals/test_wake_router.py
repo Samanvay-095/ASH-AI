@@ -1140,3 +1140,17 @@ def test_b32_codec_and_disk_health_regexes():
     assert mb is not None and mb.group(1).lower() == "encode" and mb.group(2) == "ash ai"
     assert re.search(r"\b(?:disk\s+health|smart\s+status|physical\s+disks)\b", "disk health") is not None
     assert re.search(r"\b(?:disk\s+health|smart\s+status|physical\s+disks)\b", "smart status") is not None
+
+
+def test_url_codec_and_battery_inspector_present():
+    text = _read_wake()
+    assert "URL Percent Encoder & Decoder" in text
+    assert "Windows Battery & AC Power Inspector" in text
+    assert "Win32_Battery" in text
+
+
+def test_url_codec_and_battery_inspector_regexes():
+    mu = re.match(r"^url\s+(encode|decode)\s+(.+)$", "url encode hello world", re.I)
+    assert mu is not None and mu.group(1).lower() == "encode" and mu.group(2) == "hello world"
+    assert re.search(r"\b(?:battery\s+status|battery\s+level|power\s+status)\b", "battery status") is not None
+    assert re.search(r"\b(?:battery\s+status|battery\s+level|power\s+status)\b", "power status") is not None

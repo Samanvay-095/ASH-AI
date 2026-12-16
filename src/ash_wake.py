@@ -1488,6 +1488,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  ROT13 & Ports  : 'rot13 <text>' | 'caesar 3 <text>' | 'listening ports' | 'open ports'\n"
             "  Morse & Env    : 'to morse <text>' | 'from morse <code...>' | 'env vars' | 'path entries'\n"
             "  B32 & DiskHlth : 'b32 encode <text>' | 'b32 decode <text>' | 'disk health' | 'smart status'\n"
+            "  URL & Battery  : 'url encode <text>' | 'url decode <text>' | 'battery status' | 'power status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1647,6 +1648,38 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # URL Percent Encoder & Decoder ("url encode <text>", "url decode <text>")
+    _m_url = re.match(r"^url\s+(encode|decode)\s+(.+)$", command.strip(), re.I)
+    if _m_url:
+        import urllib.parse as _up
+        _uact, _upay = _m_url.group(1).lower(), _m_url.group(2).strip()
+        _ures = _up.quote(_upay, safe="") if _uact == "encode" else _up.unquote(_upay)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ures],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[URL {_uact}] {_ures} (copied to clipboard)", flush=True)
+        return f"URL {_uact}d result copied to your clipboard, Master."
+
+    # Windows Battery & AC Power Inspector ("battery status", "battery level", "power status")
+    if re.search(r"\b(?:battery\s+status|battery\s+level|power\s+status)\b", _low_nl):
+        _ps_bat = (
+            "$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; "
+            "if ($b) { "
+            "$st = switch ($b.BatteryStatus) { 1 {'Discharging'} 2 {'AC / Charging'} 3 {'Fully Charged'} default {'Status ' + $b.BatteryStatus} }; "
+            "Write-Output \"$($b.EstimatedChargeRemaining)% ($st)\" "
+            "}"
+        )
+        _rbat = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bat],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _bout = (_rbat.stdout or "").strip()
+        if _bout:
+            print(f"\n[Battery] {_bout}", flush=True)
+            return f"Battery is at {_bout}, Master."
+        return "No battery detected or unable to read battery status right now, Master."
 
     # Windows Physical Disk Health Inspector ("disk health", "smart status", "physical disks")
     if re.search(r"\b(?:disk\s+health|smart\s+status|physical\s+disks)\b", _low_nl):
