@@ -2417,6 +2417,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline RSD & Line Indenter ("rsd 10,12,14", "indent lines 4")
+    _m_ri217 = re.match(
+        r"^(?:rsd\s+(.+)|indent\s+lines\s+(\d+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ri217:
+        if _m_ri217.group(1) is not None:
+            import math as _m217
+            _raw_rs = re.findall(r"-?\d+(?:\.\d+)?", _m_ri217.group(1))
+            if len(_raw_rs) < 2:
+                return "Master, please provide at least two numbers for RSD."
+            _vals_rs = [float(x) for x in _raw_rs]
+            _mean_rs = sum(_vals_rs) / len(_vals_rs)
+            if _mean_rs == 0:
+                return "Master, mean is zero so RSD is undefined."
+            _sd_rs = _m217.sqrt(sum((x - _mean_rs) ** 2 for x in _vals_rs) / len(_vals_rs))
+            _rsd_v = (_sd_rs / abs(_mean_rs)) * 100.0
+            _ri217_out = f"{_rsd_v:.6f}".rstrip("0").rstrip(".") + "%"
+            _ri217_lbl = f"RSD ({len(_vals_rs)})"
+        else:
+            _il_n = min(64, int(_m_ri217.group(2)))
+            _il_in = (_m_ri217.group(3) or "").strip()
+            if not _il_in or _il_in.lower() == "clipboard":
+                _rget_ri = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _il_in = (_rget_ri.stdout or "").strip()
+                if not _il_in:
+                    return "Your clipboard is empty right now, Master."
+            _pad_str = " " * _il_n
+            _il_items = [ln.strip() for ln in _il_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _il_indented = [f"{_pad_str}{ln}" for ln in _il_items]
+            _ri217_out = "\n".join(_il_indented)
+            _ri217_lbl = f"Indented lines ({len(_il_indented)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ri217_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ri217_lbl}] {_ri217_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ri217_lbl}: {_ri217_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Network Interface Count Inspector ("interface count", "interfaces count")
+    if re.search(r"\b(?:net(?:work)?\s*)?interfaces?\s+count\b", _low_nl):
+        _ps_ic = "(Get-NetIPInterface -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _ric217 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ic],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ic217_out = (_ric217.stdout or "").strip()
+        if _ic217_out:
+            print(f"\n=== NET INTERFACES ===\n  - {_ic217_out} network interfaces", flush=True)
+            return f"Network interfaces: {_ic217_out}, Master."
+        return "Master, I couldn't count network interfaces right now."
+
     # Offline Coefficient of Variation & Line Wrapper ("cv 10,12,14", "wrap lines 40")
     _m_cw216 = re.match(
         r"^(?:cv\s+(.+)|wrap\s+lines\s+(\d+)(?:\s+(.+))?)$",

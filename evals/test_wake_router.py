@@ -3373,3 +3373,18 @@ def test_cv_wrap_lines_and_route_count_216_regexes():
     mw1 = re.match(r"^(?:cv\s+(.+)|wrap\s+lines\s+(\d+)(?:\s+(.+))?)$", "wrap lines 40", re.I | re.DOTALL)
     assert mw1 is not None and mw1.group(2) == "40"
     assert re.search(r"\b(?:net\s*)?routes?\s+count\b", "route count") is not None
+
+
+def test_rsd_indent_lines_and_interface_count_217_present():
+    text = _read_wake()
+    assert "Offline RSD & Line Indenter" in text
+    assert "Windows Network Interface Count Inspector" in text
+    assert "Get-NetIPInterface" in text
+
+
+def test_rsd_indent_lines_and_interface_count_217_regexes():
+    mr1 = re.match(r"^(?:rsd\s+(.+)|indent\s+lines\s+(\d+)(?:\s+(.+))?)$", "rsd 10, 12, 14", re.I | re.DOTALL)
+    assert mr1 is not None and "10" in mr1.group(1) and "14" in mr1.group(1)
+    mi1 = re.match(r"^(?:rsd\s+(.+)|indent\s+lines\s+(\d+)(?:\s+(.+))?)$", "indent lines 4", re.I | re.DOTALL)
+    assert mi1 is not None and mi1.group(2) == "4"
+    assert re.search(r"\b(?:net(?:work)?\s*)?interfaces?\s+count\b", "interface count") is not None
