@@ -1512,6 +1512,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  MD & Updates   : 'csv to markdown' | 'markdown table' | 'windows updates' | 'hotfix list'\n"
             "  Cron & AV      : 'explain cron */15 * * * *' | 'defender status' | 'antivirus status'\n"
             "  SemVer & GPU   : 'bump patch 1.2.3' | 'parse semver v2.0.1' | 'gpu specs' | 'vram info'\n"
+            "  Regex & Audio  : 'regex test <pat>' | 'regex match <pat>' | 'audio devices' | 'sound devices'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1671,6 +1672,60 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard Regex Match Tester ("regex test <pattern>", "regex match <pattern>", "regex find <pattern>")
+    _m_rx_cmd = re.match(r"^(?:regex\s+(?:test|match|find)|match\s+regex)\s+(.+)$", command.strip(), re.I)
+    if _m_rx_cmd:
+        _rx_pat = _m_rx_cmd.group(1).strip()
+        try:
+            _rx_obj = re.compile(_rx_pat)
+        except re.error as _rx_err:
+            return f"Master, invalid regex pattern ({_rx_err})."
+        _rget_rx = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _rx_src = (_rget_rx.stdout or "").rstrip("\r\n")
+        if not _rx_src:
+            return "Your clipboard is empty right now, Master."
+        _rx_hits = [m.group(0) for m in _rx_obj.finditer(_rx_src)]
+        if not _rx_hits:
+            print(f"\n[Regex Test] Pattern /{_rx_pat}/ -> 0 matches", flush=True)
+            return f"Pattern '{_rx_pat}' found 0 matches in your clipboard, Master."
+        _rx_out = "\n".join(_rx_hits)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rx_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _rx_uniq = len(dict.fromkeys(_rx_hits))
+        print(
+            f"\n=== REGEX MATCHES ({len(_rx_hits)} total, {_rx_uniq} unique) ===\n  - "
+            + "\n  - ".join(_rx_hits[:15])
+            + "\n(copied to clipboard)",
+            flush=True,
+        )
+        return f"Regex matched {len(_rx_hits)} item(s) ({_rx_uniq} unique) and copied them to your clipboard, Master."
+
+    # Windows Audio & Sound Devices Inspector ("audio devices", "sound devices", "audio endpoints", "mic and speakers")
+    if re.search(r"\b(?:audio\s+devices|sound\s+devices|audio\s+endpoints|mic\s+and\s+speakers|sound\s+cards?)\b", _low_nl):
+        _ps_aud = (
+            "$devs = @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.FriendlyName) [Active Endpoint]\" }); "
+            "if (-not $devs -or $devs.Count -eq 0) { "
+            "$devs = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name) [$($_.Status)]\" }) "
+            "}; "
+            "$devs | Sort-Object -Unique | Select-Object -First 12"
+        )
+        _raud = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_aud],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _alist96 = [ln.strip() for ln in (_raud.stdout or "").splitlines() if ln.strip()]
+        if _alist96:
+            print(f"\n=== AUDIO & SOUND DEVICES ({len(_alist96)}) ===\n  - " + "\n  - ".join(_alist96), flush=True)
+            return f"Found {len(_alist96)} active audio device(s): {'; '.join(_alist96[:3])}, Master."
+        return "No active Windows audio devices found right now, Master."
 
     # Clipboard SemVer Parser & Bumper ("bump major <ver>", "bump minor <ver>", "bump patch <ver>", "parse semver <ver>")
     _m_sv_cmd = re.match(r"^(?:bump\s+(major|minor|patch)|parse\s+semver|semver\s+info)(?:\s+(.+))?$", command.strip(), re.I)

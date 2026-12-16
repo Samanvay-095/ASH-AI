@@ -1505,3 +1505,19 @@ def test_semver_and_gpu_inspector_regexes():
     assert ms2 is not None and ms2.group(2) == "2.1.0-rc.1"
     assert re.search(r"\b(?:gpu\s+specs|gpu\s+info|vram\s+info|vram\s+usage|graphics\s+card|nvidia\s+status)\b", "gpu specs") is not None
     assert re.search(r"\b(?:gpu\s+specs|gpu\s+info|vram\s+info|vram\s+usage|graphics\s+card|nvidia\s+status)\b", "vram info") is not None
+
+
+def test_regex_tester_and_audio_devices_present():
+    text = _read_wake()
+    assert "Clipboard Regex Match Tester" in text
+    assert "Windows Audio & Sound Devices Inspector" in text
+    assert "AudioEndpoint" in text
+
+
+def test_regex_tester_and_audio_devices_regexes():
+    mr1 = re.match(r"^(?:regex\s+(?:test|match|find)|match\s+regex)\s+(.+)$", r"regex test \b\d{3}-\d{4}\b", re.I)
+    assert mr1 is not None and mr1.group(1) == r"\b\d{3}-\d{4}\b"
+    mr2 = re.match(r"^(?:regex\s+(?:test|match|find)|match\s+regex)\s+(.+)$", "regex match [A-Z]+", re.I)
+    assert mr2 is not None and mr2.group(1) == "[A-Z]+"
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|audio\s+endpoints|mic\s+and\s+speakers|sound\s+cards?)\b", "audio devices") is not None
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|audio\s+endpoints|mic\s+and\s+speakers|sound\s+cards?)\b", "sound devices") is not None
