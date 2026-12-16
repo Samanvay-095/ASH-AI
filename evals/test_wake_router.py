@@ -1536,3 +1536,17 @@ def test_dotenv_to_json_and_service_inspector_regexes():
     ms = re.match(r"^(?:service\s+status|check\s+service|windows\s+service)\s+([A-Za-z0-9._ -]{2,48})$", "check service ollama", re.I)
     assert ms is not None and ms.group(1) == "ollama"
     assert re.search(r"\b(?:running\s+services|windows\s+services|services\s+summary)\b", "running services") is not None
+
+
+def test_json_to_env_and_displays_present():
+    text = _read_wake()
+    assert "Clipboard JSON-to-.env Converter" in text
+    assert "Windows Connected Displays & Monitors Inspector" in text
+    assert "WmiMonitorID" in text
+
+
+def test_json_to_env_and_displays_regexes():
+    assert re.search(r"\b(?:json\s+to\s+env|json\s+to\s+dotenv|convert\s+json\s+to\s+env|json\s+clipboard\s+to\s+env)\b", "json to env") is not None
+    assert re.search(r"\b(?:json\s+to\s+env|json\s+to\s+dotenv|convert\s+json\s+to\s+env|json\s+clipboard\s+to\s+env)\b", "json to dotenv") is not None
+    assert re.search(r"\b(?:display\s+info|monitor\s+specs|connected\s+monitors|screen\s+resolution|display\s+specs)\b", "display info") is not None
+    assert re.search(r"\b(?:display\s+info|monitor\s+specs|connected\s+monitors|screen\s+resolution|display\s+specs)\b", "screen resolution") is not None

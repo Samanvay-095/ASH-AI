@@ -1514,6 +1514,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  SemVer & GPU   : 'bump patch 1.2.3' | 'parse semver v2.0.1' | 'gpu specs' | 'vram info'\n"
             "  Regex & Audio  : 'regex test <pat>' | 'regex match <pat>' | 'audio devices' | 'sound devices'\n"
             "  Env & Service  : 'env to json' | 'dotenv to json' | 'service status <name>' | 'running services'\n"
+            "  J2Env & Screen : 'json to env' | 'json to dotenv' | 'display info' | 'monitor specs'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1673,6 +1674,80 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Clipboard JSON-to-.env Converter ("json to env", "json to dotenv", "convert json to env")
+    if re.search(r"\b(?:json\s+to\s+env|json\s+to\s+dotenv|convert\s+json\s+to\s+env|json\s+clipboard\s+to\s+env)\b", _low_nl):
+        import json as _json98
+        _rj2e = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _je_raw = (_rj2e.stdout or "").strip()
+        if not _je_raw:
+            return "Your clipboard is empty right now, Master."
+        try:
+            _je_obj = _json98.loads(_je_raw)
+        except Exception as _jee98:
+            return f"Master, clipboard text is not valid JSON ({_jee98})."
+        if not isinstance(_je_obj, dict) or not _je_obj:
+            return "Master, clipboard JSON must be a non-empty JSON object."
+        _env_pairs = []
+
+        def _flatten_env(prefix: str, obj: dict) -> None:
+            for _k, _v in obj.items():
+                _clean_k = re.sub(r"[^A-Za-z0-9_]+", "_", str(_k).strip()).strip("_")
+                if not _clean_k:
+                    continue
+                _full_k = f"{prefix}_{_clean_k}" if prefix else _clean_k
+                if isinstance(_v, dict):
+                    _flatten_env(_full_k, _v)
+                else:
+                    if isinstance(_v, bool):
+                        _vs = "true" if _v else "false"
+                    elif _v is None:
+                        _vs = ""
+                    elif isinstance(_v, list):
+                        _vs = _json98.dumps(_v, ensure_ascii=False)
+                    else:
+                        _vs = str(_v)
+                    if any(ch in _vs for ch in (" ", "\t", "#", '"', "'", "\n")):
+                        _vs_esc = _vs.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+                        _vs = f'"{_vs_esc}"'
+                    _env_pairs.append(f"{_full_k}={_vs}")
+
+        _flatten_env("", _je_obj)
+        if not _env_pairs:
+            return "Master, no valid keys were found to export to .env format."
+        _env_out = "\n".join(_env_pairs)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _env_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[JSON -> .env] Exported {len(_env_pairs)} variable(s) (copied to clipboard)", flush=True)
+        return f"Converted {len(_env_pairs)} JSON key(s) to .env format and copied to your clipboard, Master."
+
+    # Windows Connected Displays & Monitors Inspector ("display info", "monitor specs", "connected monitors", "screen resolution")
+    if re.search(r"\b(?:display\s+info|monitor\s+specs|connected\s+monitors|screen\s+resolution|display\s+specs)\b", _low_nl):
+        _ps_disp = (
+            "$vc = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.CurrentHorizontalResolution -and $_.CurrentVerticalResolution } | "
+            "ForEach-Object { \"$($_.Name): $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) @ $($_.CurrentRefreshRate)Hz\" }); "
+            "$mons = @(Get-CimInstance -Namespace root\\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$n = ($_.UserFriendlyName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ }) -join ''; "
+            "if ($n) { \"Monitor: $n\" } "
+            "}); "
+            "($vc + $mons) | Select-Object -Unique -First 10"
+        )
+        _rdisp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_disp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist98 = [ln.strip() for ln in (_rdisp.stdout or "").splitlines() if ln.strip()]
+        if _dlist98:
+            print(f"\n=== DISPLAYS & MONITORS ({len(_dlist98)}) ===\n  - " + "\n  - ".join(_dlist98), flush=True)
+            return f"Display info: {'; '.join(_dlist98[:3])}, Master."
+        return "Master, I couldn't read connected display details right now."
 
     # Clipboard .env-to-JSON Converter ("env to json", "dotenv to json", "parse dotenv")
     if re.search(r"\b(?:env\s+to\s+json|dotenv\s+to\s+json|parse\s+dotenv|parse\s+env)\b", _low_nl):
