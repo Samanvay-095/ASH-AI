@@ -2417,6 +2417,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Range Wrapper & Exact Character Counter ("wrap num 370 min 0 max 360", "char count hello")
+    _m_wc198 = re.match(
+        r"^(?:wrap\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?)|char\s+count(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_wc198:
+        if _m_wc198.group(1) is not None:
+            _val_w = float(_m_wc198.group(1))
+            _min_w = float(_m_wc198.group(2))
+            _max_w = float(_m_wc198.group(3))
+            if _min_w > _max_w:
+                _min_w, _max_w = _max_w, _min_w
+            _span_w = _max_w - _min_w
+            if _span_w == 0:
+                _wr_v = _min_w
+            else:
+                _wr_v = _min_w + ((_val_w - _min_w) % _span_w)
+            _wc198_out = f"{_wr_v:g}"
+            _wc198_lbl = f"Wrap [{_min_w:g}..{_max_w:g})"
+        else:
+            _cc_in = (_m_wc198.group(4) or "")
+            if _cc_in.strip().lower() == "clipboard" or _cc_in == "":
+                _rget_wc = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _cc_in = (_rget_wc.stdout or "").strip()
+                if not _cc_in:
+                    return "Your clipboard is empty right now, Master."
+            _wc198_out = f"{len(_cc_in)} chars"
+            _wc198_lbl = "Char count"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _wc198_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_wc198_lbl}] {_wc198_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_wc198_lbl}: {_wc198_out[:90]} (copied to your clipboard), Master."
+
+    # Windows TimeWait TCP Connections Count Inspector ("timewait tcp count", "time wait count")
+    if re.search(r"\b(?:time\s*wait\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+time\s*wait\s+count)\b", _low_nl):
+        _ps_tw = "(Get-NetTCPConnection -State TimeWait -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rtw198 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_tw],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _tw198_out = (_rtw198.stdout or "").strip()
+        if _tw198_out:
+            print(f"\n=== TIMEWAIT TCP ===\n  - {_tw198_out} TimeWait TCP connections", flush=True)
+            return f"TimeWait TCP: {_tw198_out}, Master."
+        return "Master, I couldn't count TimeWait TCP connections right now."
+
     # Offline Number Product & Numeric Clamper ("product nums 2,3,4", "clamp num 15 min 0 max 10")
     _m_pc197 = re.match(
         r"^(?:prod(?:uct)?\s+nums?\s+(.+)|clamp\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?))$",

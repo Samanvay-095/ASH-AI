@@ -3103,3 +3103,18 @@ def test_product_clamp_and_established_tcp_197_regexes():
     mc1 = re.match(r"^(?:prod(?:uct)?\s+nums?\s+(.+)|clamp\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?))$", "clamp num 15 min 0 max 10", re.I)
     assert mc1 is not None and mc1.group(2) == "15" and mc1.group(3) == "0" and mc1.group(4) == "10"
     assert re.search(r"\b(?:established\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+established\s+count)\b", "established tcp count") is not None
+
+
+def test_wrap_char_count_and_timewait_tcp_198_present():
+    text = _read_wake()
+    assert "Offline Range Wrapper & Exact Character Counter" in text
+    assert "Windows TimeWait TCP Connections Count Inspector" in text
+    assert "-State TimeWait" in text
+
+
+def test_wrap_char_count_and_timewait_tcp_198_regexes():
+    mw1 = re.match(r"^(?:wrap\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?)|char\s+count(?:\s+(.+))?)$", "wrap num 370 min 0 max 360", re.I | re.DOTALL)
+    assert mw1 is not None and mw1.group(1) == "370" and mw1.group(2) == "0" and mw1.group(3) == "360"
+    mc1 = re.match(r"^(?:wrap\s+num\s+(-?\d+(?:\.\d+)?)\s+min\s+(-?\d+(?:\.\d+)?)\s+max\s+(-?\d+(?:\.\d+)?)|char\s+count(?:\s+(.+))?)$", "char count hello", re.I | re.DOTALL)
+    assert mc1 is not None and mc1.group(4) == "hello"
+    assert re.search(r"\b(?:time\s*wait\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+time\s*wait\s+count)\b", "timewait tcp count") is not None
