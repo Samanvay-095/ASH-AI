@@ -3268,3 +3268,18 @@ def test_hmean_pad_lines_and_deletetcb_tcp_208_regexes():
     mp1 = re.match(r"^(?:hmean|harm(?:onic)?\s*-?mean)\s+(.+)|pad\s+lines\s+(.)\s+(\d+)(?:\s+(.+))?$", "pad lines 0 4", re.I | re.DOTALL)
     assert mp1 is not None and mp1.group(2) == "0" and mp1.group(3) == "4"
     assert re.search(r"\b(?:delete\s*tcb\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+delete\s*tcb\s+count)\b", "deletetcb tcp count") is not None
+
+
+def test_chmean_filter_lines_and_tcp_states_210_present():
+    text = _read_wake()
+    assert "Offline Contraharmonic Mean & Line Filter" in text
+    assert "Windows TCP State Summary Inspector" in text
+    assert "Group-Object State" in text
+
+
+def test_chmean_filter_lines_and_tcp_states_210_regexes():
+    mc1 = re.match(r"^(?:chm(?:ean)?|contra(?:harmonic)?\s*-?mean)\s+(.+)|filter\s+lines\s+(\S+)(?:\s+(.+))?$", "chmean 2, 6", re.I | re.DOTALL)
+    assert mc1 is not None and "2" in mc1.group(1) and "6" in mc1.group(1)
+    mf1 = re.match(r"^(?:chm(?:ean)?|contra(?:harmonic)?\s*-?mean)\s+(.+)|filter\s+lines\s+(\S+)(?:\s+(.+))?$", "filter lines foo", re.I | re.DOTALL)
+    assert mf1 is not None and mf1.group(2) == "foo"
+    assert re.search(r"\b(?:tcp\s+state\s+summary|tcp\s+states?)\b", "tcp state summary") is not None

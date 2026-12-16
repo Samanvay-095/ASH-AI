@@ -2417,6 +2417,66 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Contraharmonic Mean & Line Filter ("chmean 2,6", "filter lines foo")
+    _m_cf210 = re.match(
+        r"^(?:chm(?:ean)?|contra(?:harmonic)?\s*-?mean)\s+(.+)|filter\s+lines\s+(\S+)(?:\s+(.+))?$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cf210:
+        if _m_cf210.group(1) is not None:
+            _raw_ch = re.findall(r"-?\d+(?:\.\d+)?", _m_cf210.group(1))
+            if not _raw_ch:
+                return "Master, no numbers were found for contraharmonic mean."
+            _vals_ch = [float(x) for x in _raw_ch]
+            _den_ch = sum(_vals_ch)
+            if _den_ch == 0:
+                return "Master, contraharmonic mean denominator summed to zero."
+            _chm_v = sum(x * x for x in _vals_ch) / _den_ch
+            _cf210_out = f"{_chm_v:.6f}".rstrip("0").rstrip(".")
+            _cf210_lbl = f"CHMean ({len(_vals_ch)})"
+        else:
+            _fl_needle = _m_cf210.group(2)
+            _fl_in = (_m_cf210.group(3) or "").strip()
+            if not _fl_in or _fl_in.lower() == "clipboard":
+                _rget_cf = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _fl_in = (_rget_cf.stdout or "").strip()
+                if not _fl_in:
+                    return "Your clipboard is empty right now, Master."
+            _fl_items = [
+                ln.strip() for ln in _fl_in.replace("\r\n", "\n").splitlines()
+                if ln.strip() and _fl_needle.lower() in ln.lower()
+            ]
+            _cf210_out = "\n".join(_fl_items)
+            _cf210_lbl = f"Filtered lines ({len(_fl_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cf210_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cf210_lbl}] {_cf210_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cf210_lbl}: {_cf210_out[:90]} (copied to your clipboard), Master."
+
+    # Windows TCP State Summary Inspector ("tcp state summary", "tcp states")
+    if re.search(r"\b(?:tcp\s+state\s+summary|tcp\s+states?)\b", _low_nl):
+        _ps_ts = (
+            "Get-NetTCPConnection -ErrorAction SilentlyContinue | Group-Object State | "
+            "Sort-Object Count -Descending | Select-Object -First 8 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rts210 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ts],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _ts_items = [ln.strip() for ln in (_rts210.stdout or "").splitlines() if ln.strip()]
+        if _ts_items:
+            _ts210_out = ", ".join(_ts_items)
+            print(f"\n=== TCP STATE SUMMARY ===\n  - " + "\n  - ".join(_ts_items), flush=True)
+            return f"TCP states: {_ts210_out}, Master."
+        return "Master, I couldn't retrieve TCP state counts right now."
+
     # Offline Harmonic Mean & Line Padder ("hmean 2,6", "pad lines 0 4")
     _m_hp208 = re.match(
         r"^(?:hmean|harm(?:onic)?\s*-?mean)\s+(.+)|pad\s+lines\s+(.)\s+(\d+)(?:\s+(.+))?$",
