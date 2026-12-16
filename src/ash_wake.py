@@ -1684,6 +1684,41 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Base-N Number Converter ("to bin 255", "to hex 255", "to oct 255", "from hex ff", "from bin 101010")
+    _m_bn141 = re.match(
+        r"^(to|from)\s+(bin|binary|oct|octal|hex|hexadecimal)\s+([+-]?(?:0[bxo])?[0-9a-fA-F]+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_bn141:
+        _bn_dir = _m_bn141.group(1).lower()
+        _bn_base_s = _m_bn141.group(2).lower()
+        _bn_raw = _m_bn141.group(3).strip()
+        _base_map = {"bin": 2, "binary": 2, "oct": 8, "octal": 8, "hex": 16, "hexadecimal": 16}
+        _bn_base = _base_map[_bn_base_s]
+        try:
+            if _bn_dir == "to":
+                _dec_v = int(_bn_raw, 10)
+                if _bn_base == 2:
+                    _bn_out = bin(_dec_v)
+                elif _bn_base == 8:
+                    _bn_out = oct(_dec_v)
+                else:
+                    _bn_out = hex(_dec_v).upper().replace("0X", "0x")
+                _bn_lbl = f"{_dec_v} -> {_bn_out}"
+            else:
+                _dec_v = int(_bn_raw, _bn_base)
+                _bn_out = str(_dec_v)
+                _bn_lbl = f"{_bn_raw} (base {_bn_base}) -> {_bn_out}"
+        except ValueError:
+            return f"Master, '{_bn_raw}' is not valid for base-{_bn_base} conversion."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _bn_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Base-N] {_bn_lbl} (copied '{_bn_out}' to clipboard)", flush=True)
+        return f"Base-N: {_bn_lbl} (copied '{_bn_out}' to your clipboard), Master."
+
     # Windows System Uptime & Last Boot Time Inspector ("system uptime", "boot time", "last reboot", "uptime info")
     if re.search(r"\b(?:system\s+uptime|boot\s+time|last\s+reboot|uptime\s+info|last\s+boot)\b", _low_nl):
         _ps_up = (

@@ -2222,3 +2222,19 @@ def test_roman_converter_and_system_uptime_regexes():
     assert mr2 is not None and mr2.group(3) == "MMXXVI"
     assert re.search(r"\b(?:system\s+uptime|boot\s+time|last\s+reboot|uptime\s+info|last\s+boot)\b", "system uptime") is not None
     assert re.search(r"\b(?:system\s+uptime|boot\s+time|last\s+reboot|uptime\s+info|last\s+boot)\b", "last reboot") is not None
+
+
+def test_base_n_converter_and_power_plan_present():
+    text = _read_wake()
+    assert "Offline Base-N Number Converter" in text
+    assert "Windows Active Power Plan Inspector" in text
+    assert "powercfg /getactivescheme" in text
+
+
+def test_base_n_converter_and_power_plan_regexes():
+    mb1 = re.match(r"^(to|from)\s+(bin|binary|oct|octal|hex|hexadecimal)\s+([+-]?(?:0[bxo])?[0-9a-fA-F]+)$", "to hex 255", re.I)
+    assert mb1 is not None and mb1.group(1).lower() == "to" and mb1.group(2).lower() == "hex" and mb1.group(3) == "255"
+    mb2 = re.match(r"^(to|from)\s+(bin|binary|oct|octal|hex|hexadecimal)\s+([+-]?(?:0[bxo])?[0-9a-fA-F]+)$", "from bin 101010", re.I)
+    assert mb2 is not None and mb2.group(1).lower() == "from" and mb2.group(2).lower() == "bin" and mb2.group(3) == "101010"
+    assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|powercfg\s+plan|power\s+plans)\b", "power plan") is not None
+    assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|powercfg\s+plan|power\s+plans)\b", "active power plan") is not None
