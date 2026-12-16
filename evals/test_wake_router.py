@@ -3568,3 +3568,18 @@ def test_mse_char_count_and_outbound_allow_firewall_count_229_regexes():
     mc1 = re.match(r"^(?:mse\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count", re.I | re.DOTALL)
     assert mc1 is not None
     assert re.search(r"\boutbound\s+allow\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "outbound allow firewall rule count") is not None
+
+
+def test_rmse_unique_words_and_inbound_block_firewall_count_230_present():
+    text = _read_wake()
+    assert "Offline RMSE & Unique-Word Line Sorter" in text
+    assert "Windows Inbound Block Firewall Rule Count Inspector" in text
+    assert "-Direction Inbound -Action Block" in text
+
+
+def test_rmse_unique_words_and_inbound_block_firewall_count_230_regexes():
+    mr1 = re.match(r"^(?:rmse\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+words?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "rmse 1, 2, 3, 4", re.I | re.DOTALL)
+    assert mr1 is not None and "1" in mr1.group(1) and "4" in mr1.group(1)
+    mu1 = re.match(r"^(?:rmse\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+words?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by unique words", re.I | re.DOTALL)
+    assert mu1 is not None
+    assert re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+rules?\s+count\b", "inbound block firewall rule count") is not None

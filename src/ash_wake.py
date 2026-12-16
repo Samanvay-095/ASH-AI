@@ -2417,6 +2417,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline RMSE & Unique-Word Line Sorter ("rmse 1,2,3,4", "sort by unique words")
+    _m_ru230 = re.match(
+        r"^(?:rmse\s+(.+)|sort\s+(?:by\s+)?uniq(?:ue)?\s+words?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ru230:
+        if _m_ru230.group(1) is not None:
+            import math as _m230
+            _raw_rmse = re.findall(r"-?\d+(?:\.\d+)?", _m_ru230.group(1))
+            if not _raw_rmse:
+                return "Master, no numbers were found for RMSE."
+            _vals_rmse = [float(x) for x in _raw_rmse]
+            _mean_rmse = sum(_vals_rmse) / len(_vals_rmse)
+            _rmse_v = _m230.sqrt(sum((x - _mean_rmse) ** 2 for x in _vals_rmse) / len(_vals_rmse))
+            _ru230_out = f"{_rmse_v:.6f}".rstrip("0").rstrip(".")
+            _ru230_lbl = f"RMSE ({len(_vals_rmse)})"
+        else:
+            _uw_dir = (_m_ru230.group(2) or "asc").lower()
+            _uw_in = (_m_ru230.group(3) or "").strip()
+            if not _uw_in or _uw_in.lower() == "clipboard":
+                _rget_ru = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _uw_in = (_rget_ru.stdout or "").strip()
+                if not _uw_in:
+                    return "Your clipboard is empty right now, Master."
+            _uw_items = [ln.strip() for ln in _uw_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _uw_sorted = sorted(
+                _uw_items,
+                key=lambda s: (len({w.lower() for w in s.split()}), s.lower()),
+                reverse=(_uw_dir == "desc"),
+            )
+            _ru230_out = "\n".join(_uw_sorted)
+            _ru230_lbl = f"Unique-word sorted ({len(_uw_sorted)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ru230_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ru230_lbl}] {_ru230_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ru230_lbl}: {_ru230_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Block Firewall Rule Count Inspector ("inbound block firewall rule count")
+    if re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_ib = "(Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rib230 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ib],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ib230_out = (_rib230.stdout or "").strip()
+        if _ib230_out:
+            print(f"\n=== INBOUND BLOCK FIREWALL RULES ===\n  - {_ib230_out} inbound block firewall rules", flush=True)
+            return f"Inbound block firewall rules: {_ib230_out}, Master."
+        return "Master, I couldn't count inbound block firewall rules right now."
+
     # Offline MSE & Char-Count Line Sorter ("mse 1,2,3,4", "sort by char count")
     _m_mc229 = re.match(
         r"^(?:mse\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
