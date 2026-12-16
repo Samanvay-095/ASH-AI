@@ -2786,3 +2786,19 @@ def test_stats_subnet_and_cpu_info_176_regexes():
     assert ms2 is not None and ms2.group(2) == "hello world"
     assert re.search(r"\b(?:cpu\s+(?:info|specs|status)|processor\s+(?:info|specs))\b", "cpu info") is not None
     assert re.search(r"\b(?:cpu\s+(?:info|specs|status)|processor\s+(?:info|specs))\b", "processor info") is not None
+
+
+def test_math_time_and_ram_info_177_present():
+    text = _read_wake()
+    assert "Offline Temp/Length Converter & Unix Timestamp Utility" in text
+    assert "Windows Physical RAM & Memory Summary Inspector" in text
+    assert "TotalVisibleMemorySize" in text
+
+
+def test_math_time_and_ram_info_177_regexes():
+    mm1 = re.match(r"^(?:convert\s+(-?\d+(?:\.\d+)?)\s*([cfkm]|mi|km)\s+(?:to|in)\s+([cfkm]|mi|km)|unix\s+now|from\s+epoch\s+(-?\d+))$", "convert 100 c to f", re.I)
+    assert mm1 is not None and mm1.group(1) == "100" and mm1.group(2).lower() == "c" and mm1.group(3).lower() == "f"
+    mm2 = re.match(r"^(?:convert\s+(-?\d+(?:\.\d+)?)\s*([cfkm]|mi|km)\s+(?:to|in)\s+([cfkm]|mi|km)|unix\s+now|from\s+epoch\s+(-?\d+))$", "unix now", re.I)
+    assert mm2 is not None
+    assert re.search(r"\b(?:ram\s+(?:info|summary|status)|memory\s+(?:info|summary)|total\s+ram)\b", "ram info") is not None
+    assert re.search(r"\b(?:ram\s+(?:info|summary|status)|memory\s+(?:info|summary)|total\s+ram)\b", "total ram") is not None

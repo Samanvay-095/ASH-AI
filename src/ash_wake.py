@@ -2417,6 +2417,65 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Temp/Length Converter & Unix Timestamp Utility ("convert 100 c to f", "unix now", "from epoch 1700000000")
+    _m_mt177 = re.match(
+        r"^(?:convert\s+(-?\d+(?:\.\d+)?)\s*([cfkm]|mi|km)\s+(?:to|in)\s+([cfkm]|mi|km)|unix\s+now|from\s+epoch\s+(-?\d+))$",
+        command.strip(),
+        re.I,
+    )
+    if _m_mt177:
+        import datetime as _dt177
+        if _m_mt177.group(1) is not None:
+            _val = float(_m_mt177.group(1))
+            _u1 = _m_mt177.group(2).lower()
+            _u2 = _m_mt177.group(3).lower()
+            if _u1 in ("c", "f") and _u2 in ("c", "f"):
+                _c = _val if _u1 == "c" else (_val - 32.0) * 5.0 / 9.0
+                _res = _c if _u2 == "c" else (_c * 9.0 / 5.0) + 32.0
+            elif _u1 in ("km", "mi") and _u2 in ("km", "mi"):
+                _km = _val if _u1 == "km" else _val * 1.609344
+                _res = _km if _u2 == "km" else _km / 1.609344
+            else:
+                return f"Master, cannot convert between '{_u1}' and '{_u2}'."
+            _mt_out = f"{_res:.4f}".rstrip("0").rstrip(".") + f" {_u2}"
+            _mt_lbl = f"Convert {_val:g}{_u1}"
+        elif _m_mt177.group(4) is not None:
+            _ep = int(_m_mt177.group(4))
+            _dt_obj = _dt177.datetime.fromtimestamp(_ep, tz=_dt177.timezone.utc)
+            _mt_out = _dt_obj.strftime("%Y-%m-%d %H:%M:%S UTC")
+            _mt_lbl = f"Epoch {_ep}"
+        else:
+            _now_ep = int(_dt177.datetime.now(tz=_dt177.timezone.utc).timestamp())
+            _mt_out = str(_now_ep)
+            _mt_lbl = "Unix timestamp"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mt_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_mt_lbl}] {_mt_out} (copied to clipboard)", flush=True)
+        return f"{_mt_lbl}: {_mt_out} (copied to your clipboard), Master."
+
+    # Windows Physical RAM & Memory Summary Inspector ("ram info", "memory info", "total ram")
+    if re.search(r"\b(?:ram\s+(?:info|summary|status)|memory\s+(?:info|summary)|total\s+ram)\b", _low_nl):
+        _ps_rm = (
+            "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+            "if ($os) { "
+            "$tot = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1); "
+            "$free = [math]::Round($os.FreePhysicalMemory / 1MB, 1); "
+            "$used = [math]::Round($tot - $free, 1); "
+            "Write-Output \"Used: $used / $tot GB (Free: $free GB)\" "
+            "}"
+        )
+        _rrm = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_rm],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _rmout177 = (_rrm.stdout or "").strip()
+        if _rmout177:
+            print(f"\n=== WINDOWS RAM INFO ===\n  - {_rmout177}", flush=True)
+            return f"RAM: {_rmout177}, Master."
+        return "Master, I couldn't read Windows RAM summary right now."
+
     # Offline Text Stats & IPv4 Subnet Calculator ("text stats", "subnet 192.168.1.0/24")
     _m_si176 = re.match(
         r"^(?:text\s+stats|subnet\s+([0-9.]+/\d{1,2}))(?:\s+(.+))?$",
