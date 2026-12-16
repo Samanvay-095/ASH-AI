@@ -3163,3 +3163,18 @@ def test_variance_shuffle_lines_and_finwait1_tcp_201_regexes():
     ms1 = re.match(r"^(?:var(?:iance)?\s+(.+)|shuffle\s+lines(?:\s+(.+))?)$", "shuffle lines", re.I | re.DOTALL)
     assert ms1 is not None
     assert re.search(r"\b(?:fin\s*wait\s*1\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+fin\s*wait\s*1\s+count)\b", "finwait1 tcp count") is not None
+
+
+def test_stddev_reverse_lines_and_finwait2_tcp_202_present():
+    text = _read_wake()
+    assert "Offline StdDev Calculator & Line Reverser" in text
+    assert "Windows FinWait2 TCP Connections Count Inspector" in text
+    assert "-State FinWait2" in text
+
+
+def test_stddev_reverse_lines_and_finwait2_tcp_202_regexes():
+    ms1 = re.match(r"^(?:std(?:dev)?\s+(.+)|reverse\s+lines(?:\s+(.+))?)$", "stddev 2, 4, 6, 8", re.I | re.DOTALL)
+    assert ms1 is not None and "2" in ms1.group(1) and "8" in ms1.group(1)
+    mr1 = re.match(r"^(?:std(?:dev)?\s+(.+)|reverse\s+lines(?:\s+(.+))?)$", "reverse lines", re.I | re.DOTALL)
+    assert mr1 is not None
+    assert re.search(r"\b(?:fin\s*wait\s*2\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+fin\s*wait\s*2\s+count)\b", "finwait2 tcp count") is not None
