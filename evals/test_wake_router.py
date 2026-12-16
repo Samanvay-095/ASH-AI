@@ -3178,3 +3178,18 @@ def test_stddev_reverse_lines_and_finwait2_tcp_202_regexes():
     mr1 = re.match(r"^(?:std(?:dev)?\s+(.+)|reverse\s+lines(?:\s+(.+))?)$", "reverse lines", re.I | re.DOTALL)
     assert mr1 is not None
     assert re.search(r"\b(?:fin\s*wait\s*2\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+fin\s*wait\s*2\s+count)\b", "finwait2 tcp count") is not None
+
+
+def test_percentile_sort_nums_and_lastack_tcp_203_present():
+    text = _read_wake()
+    assert "Offline Percentile & Numeric Line Sorter" in text
+    assert "Windows LastAck TCP Connections Count Inspector" in text
+    assert "-State LastAck" in text
+
+
+def test_percentile_sort_nums_and_lastack_tcp_203_regexes():
+    mp1 = re.match(r"^(?:percentile\s+(\d+(?:\.\d+)?)\s+(.+)|sort\s+nums(?:\s+(asc|desc))?(?:\s+(.+))?)$", "percentile 50 1, 2, 3, 4", re.I | re.DOTALL)
+    assert mp1 is not None and mp1.group(1) == "50" and "4" in mp1.group(2)
+    ms1 = re.match(r"^(?:percentile\s+(\d+(?:\.\d+)?)\s+(.+)|sort\s+nums(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort nums desc", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(3).lower() == "desc"
+    assert re.search(r"\b(?:last\s*ack\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+last\s*ack\s+count)\b", "lastack tcp count") is not None

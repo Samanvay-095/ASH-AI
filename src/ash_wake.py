@@ -2417,6 +2417,65 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Percentile & Numeric Line Sorter ("percentile 50 1,2,3,4", "sort nums")
+    _m_ps203 = re.match(
+        r"^(?:percentile\s+(\d+(?:\.\d+)?)\s+(.+)|sort\s+nums(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ps203:
+        if _m_ps203.group(1) is not None:
+            _pct_q = float(_m_ps203.group(1))
+            if not (0 <= _pct_q <= 100):
+                return "Master, percentile must be between 0 and 100."
+            _raw_pc = re.findall(r"-?\d+(?:\.\d+)?", _m_ps203.group(2))
+            if not _raw_pc:
+                return "Master, no numbers were found for percentile."
+            _vals_pc = sorted(float(x) for x in _raw_pc)
+            _pos_pc = (_pct_q / 100.0) * (len(_vals_pc) - 1)
+            _lo_i = int(_pos_pc)
+            _hi_i = min(len(_vals_pc) - 1, _lo_i + 1)
+            _frac_p = _pos_pc - _lo_i
+            _pct_v = _vals_pc[_lo_i] + (_vals_pc[_hi_i] - _vals_pc[_lo_i]) * _frac_p
+            _ps203_out = f"{_pct_v:.6f}".rstrip("0").rstrip(".")
+            _ps203_lbl = f"P{_pct_q:g} ({len(_vals_pc)})"
+        else:
+            _sn_dir = (_m_ps203.group(3) or "asc").lower()
+            _sn_in = (_m_ps203.group(4) or "").strip()
+            if not _sn_in or _sn_in.lower() == "clipboard":
+                _rget_ps = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sn_in = (_rget_ps.stdout or "").strip()
+                if not _sn_in:
+                    return "Your clipboard is empty right now, Master."
+            _sn_raw = re.findall(r"-?\d+(?:\.\d+)?", _sn_in)
+            if not _sn_raw:
+                return "Master, no numbers were found to sort."
+            _sn_nums = sorted([float(x) if "." in x else int(x) for x in _sn_raw], reverse=(_sn_dir == "desc"))
+            _ps203_out = "\n".join(f"{n:g}" if isinstance(n, float) else str(n) for n in _sn_nums)
+            _ps203_lbl = f"Sorted nums ({len(_sn_nums)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ps203_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ps203_lbl}] {_ps203_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ps203_lbl}: {_ps203_out[:90]} (copied to your clipboard), Master."
+
+    # Windows LastAck TCP Connections Count Inspector ("lastack tcp count", "last ack count")
+    if re.search(r"\b(?:last\s*ack\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+last\s*ack\s+count)\b", _low_nl):
+        _ps_la = "(Get-NetTCPConnection -State LastAck -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rla203 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_la],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _la203_out = (_rla203.stdout or "").strip()
+        if _la203_out:
+            print(f"\n=== LASTACK TCP ===\n  - {_la203_out} LastAck TCP connections", flush=True)
+            return f"LastAck TCP: {_la203_out}, Master."
+        return "Master, I couldn't count LastAck TCP connections right now."
+
     # Offline StdDev Calculator & Line Reverser ("stddev 2,4,6,8", "reverse lines")
     _m_sr202 = re.match(
         r"^(?:std(?:dev)?\s+(.+)|reverse\s+lines(?:\s+(.+))?)$",
