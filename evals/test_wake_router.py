@@ -2346,3 +2346,19 @@ def test_csv_inspector_and_top_ram_regexes():
     assert mc2 is not None and mc2.group(1).lower() == "tsv" and mc2.group(2).lower() == "headers"
     assert re.search(r"\b(?:top\s+ram|top\s+memory|memory\s+hogs|ram\s+hogs|top\s+ram\s+processes)\b", "top ram") is not None
     assert re.search(r"\b(?:top\s+ram|top\s+memory|memory\s+hogs|ram\s+hogs|top\s+ram\s+processes)\b", "memory hogs") is not None
+
+
+def test_jwt_decoder_and_display_info_present():
+    text = _read_wake()
+    assert "Offline JWT Header & Payload Decoder" in text
+    assert "Windows Display & Monitor Resolution Inspector" in text
+    assert "System.Windows.Forms.Screen" in text
+
+
+def test_jwt_decoder_and_display_info_regexes():
+    mj1 = re.match(r"^(?:jwt\s+decode|decode\s+jwt|inspect\s+jwt)(?:\s+(.+))?$", "jwt decode eyJhbGciOiJIUzI1NiJ9.e30.sig", re.I)
+    assert mj1 is not None and mj1.group(1) == "eyJhbGciOiJIUzI1NiJ9.e30.sig"
+    mj2 = re.match(r"^(?:jwt\s+decode|decode\s+jwt|inspect\s+jwt)(?:\s+(.+))?$", "decode jwt", re.I)
+    assert mj2 is not None and mj2.group(1) is None
+    assert re.search(r"\b(?:display\s+info|monitor\s+info|screen\s+resolution|monitors\s+list|display\s+resolution)\b", "display info") is not None
+    assert re.search(r"\b(?:display\s+info|monitor\s+info|screen\s+resolution|monitors\s+list|display\s+resolution)\b", "screen resolution") is not None

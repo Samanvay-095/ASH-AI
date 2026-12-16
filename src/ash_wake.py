@@ -1684,6 +1684,50 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline JWT Header & Payload Decoder ("jwt decode <token>", "decode jwt")
+    _m_jwt149 = re.match(
+        r"^(?:jwt\s+decode|decode\s+jwt|inspect\s+jwt)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_jwt149:
+        import base64 as _b64_149
+        import json as _json149
+        from datetime import datetime as _dt149, timezone as _tz149
+        _jwt_in = (_m_jwt149.group(1) or "").strip()
+        if not _jwt_in or _jwt_in.lower() == "clipboard":
+            _rget_jwt = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _jwt_in = (_rget_jwt.stdout or "").strip()
+            if not _jwt_in:
+                return "Your clipboard is empty right now, Master."
+        _jparts = _jwt_in.split(".")
+        if len(_jparts) < 2:
+            return "Master, that doesn't look like a valid JWT (expected header.payload.signature)."
+        try:
+            def _b64u_dec(seg: str) -> dict:
+                pad = "=" * (-len(seg) % 4)
+                return _json149.loads(_b64_149.urlsafe_b64decode(seg + pad).decode("utf-8"))
+            _j_hdr = _b64u_dec(_jparts[0])
+            _j_pay = _b64u_dec(_jparts[1])
+        except Exception as _je149:
+            return f"Master, I couldn't decode that JWT ({_je149})."
+        _exp_note = ""
+        if isinstance(_j_pay, dict) and isinstance(_j_pay.get("exp"), (int, float)):
+            _exp_dt = _dt149.fromtimestamp(float(_j_pay["exp"]), tz=_tz149.utc).strftime("%Y-%m-%d %H:%M UTC")
+            _exp_note = f" | exp={_exp_dt}"
+        _jwt_out = _json149.dumps({"header": _j_hdr, "payload": _j_pay}, indent=2, ensure_ascii=False)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jwt_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _alg = _j_hdr.get("alg", "?") if isinstance(_j_hdr, dict) else "?"
+        _sub = _j_pay.get("sub", "n/a") if isinstance(_j_pay, dict) else "n/a"
+        print(f"\n=== JWT DECODED (alg={_alg}) ===\n{_jwt_out}\n(copied to clipboard)", flush=True)
+        return f"JWT decoded (alg={_alg}, sub={_sub}{_exp_note}) and copied to your clipboard, Master."
+
     # Offline CSV / TSV Clipboard Inspector ("csv info", "csv headers", "tsv info")
     _m_csv148 = re.match(
         r"^(csv|tsv)\s+(info|headers|columns|rows)$",
