@@ -1684,6 +1684,64 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline NATO Phonetic Alphabet Speller ("nato <text>", "phonetic <text>", "spell nato <text>")
+    _m_n145 = re.match(
+        r"^(?:spell\s+nato|nato(?:\s+spell)?|phonetic(?:\s+spell)?)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_n145:
+        _n_in = (_m_n145.group(1) or "").strip()
+        if not _n_in or _n_in.lower() == "clipboard":
+            _rget_n145 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _n_in = (_rget_n145.stdout or "").strip()
+            if not _n_in:
+                return "Your clipboard is empty right now, Master."
+        _nato_map = {
+            "A": "Alfa", "B": "Bravo", "C": "Charlie", "D": "Delta", "E": "Echo",
+            "F": "Foxtrot", "G": "Golf", "H": "Hotel", "I": "India", "J": "Juliett",
+            "K": "Kilo", "L": "Lima", "M": "Mike", "N": "November", "O": "Oscar",
+            "P": "Papa", "Q": "Quebec", "R": "Romeo", "S": "Sierra", "T": "Tango",
+            "U": "Uniform", "V": "Victor", "W": "Whiskey", "X": "X-ray", "Y": "Yankee",
+            "Z": "Zulu", "0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four",
+            "5": "Five", "6": "Six", "7": "Seven", "8": "Eight", "9": "Nine",
+        }
+        _n_words = []
+        for _w in _n_in.upper().split():
+            _sp = [_nato_map.get(ch, ch) for ch in _w]
+            _n_words.append(" ".join(_sp))
+        _n_out = " / ".join(_n_words)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _n_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[NATO] {_n_out[:120]} (copied to clipboard)", flush=True)
+        return f"NATO: {_n_out[:90]} (copied to your clipboard), Master."
+
+    # Windows BIOS & Motherboard Inspector ("bios info", "motherboard info", "baseboard info", "system serial")
+    if re.search(r"\b(?:bios\s+info|motherboard\s+info|baseboard\s+info|system\s+serial|bios\s+version)\b", _low_nl):
+        _ps_bios = (
+            "$b = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue; "
+            "if ($b) { "
+            "$rd = if ($b.ReleaseDate) { $b.ReleaseDate.ToString('yyyy-MM-dd') } else { 'n/a' }; "
+            "Write-Output \"BIOS: $($b.Manufacturer) $($b.SMBIOSBIOSVersion) (Date: $rd)\" "
+            "}; "
+            "$mb = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue; "
+            "if ($mb) { Write-Output \"Board: $($mb.Manufacturer) $($mb.Product)\" }"
+        )
+        _rbios = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_bios],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _blist145 = [ln.strip() for ln in (_rbios.stdout or "").splitlines() if ln.strip()]
+        if _blist145:
+            print(f"\n=== WINDOWS BIOS & MOTHERBOARD ===\n  - " + "\n  - ".join(_blist145), flush=True)
+            return f"{'; '.join(_blist145)}, Master."
+        return "Master, I couldn't read Windows BIOS or motherboard details right now."
+
     # Offline Unix Epoch & ISO Timestamp Converter ("unix now", "from epoch 1700000000", "to epoch 2026-12-16")
     _m_ep_now = re.match(r"^(?:unix\s+now|epoch\s+now|unix\s+time)$", command.strip(), re.I)
     _m_ep_from = re.match(r"^(?:from\s+(?:epoch|unix)|epoch\s+to\s+date)\s+(\d{9,13})$", command.strip(), re.I)

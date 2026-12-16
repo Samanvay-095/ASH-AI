@@ -2284,3 +2284,17 @@ def test_epoch_converter_and_cpu_specs_regexes():
     assert me2 is not None and me2.group(1) == "1700000000"
     assert re.search(r"\b(?:cpu\s+info|processor\s+info|cpu\s+specs|core\s+count|processor\s+specs)\b", "cpu info") is not None
     assert re.search(r"\b(?:cpu\s+info|processor\s+info|cpu\s+specs|core\s+count|processor\s+specs)\b", "core count") is not None
+
+
+def test_nato_speller_and_bios_info_present():
+    text = _read_wake()
+    assert "Offline NATO Phonetic Alphabet Speller" in text
+    assert "Windows BIOS & Motherboard Inspector" in text
+    assert "Win32_BaseBoard" in text
+
+
+def test_nato_speller_and_bios_info_regexes():
+    mn1 = re.match(r"^(?:spell\s+nato|nato(?:\s+spell)?|phonetic(?:\s+spell)?)(?:\s+(.+))?$", "nato ASH 95", re.I)
+    assert mn1 is not None and mn1.group(1) == "ASH 95"
+    assert re.search(r"\b(?:bios\s+info|motherboard\s+info|baseboard\s+info|system\s+serial|bios\s+version)\b", "bios info") is not None
+    assert re.search(r"\b(?:bios\s+info|motherboard\s+info|baseboard\s+info|system\s+serial|bios\s+version)\b", "motherboard info") is not None
