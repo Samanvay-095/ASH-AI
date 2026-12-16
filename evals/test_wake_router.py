@@ -1212,3 +1212,20 @@ def test_password_generator_and_bluetooth_inspector_regexes():
     assert re.search(r"\b(?:new\s+token|generate\s+token|random\s+token)\b", "new token") is not None
     assert re.search(r"\b(?:bluetooth\s+devices|bluetooth\s+status|paired\s+bluetooth)\b", "bluetooth devices") is not None
     assert re.search(r"\b(?:bluetooth\s+devices|bluetooth\s+status|paired\s+bluetooth)\b", "bluetooth status") is not None
+
+
+def test_text_reverser_and_display_inspector_present():
+    text = _read_wake()
+    assert "Text Reverser & Palindrome Checker" in text
+    assert "Windows Display & Monitor Resolution Inspector" in text
+    assert "=== DISPLAY RESOLUTION" in text
+
+
+def test_text_reverser_and_display_inspector_regexes():
+    mr = re.match(r"^reverse\s+text\s+(.+)$", "reverse text ash ai", re.I)
+    assert mr is not None and mr.group(1) == "ash ai"
+    assert re.search(r"\breverse\s+clipboard\b", "reverse clipboard") is not None
+    mp = re.match(r"^(?:check\s+)?palindrome\s+(.+)$", "check palindrome racecar", re.I)
+    assert mp is not None and mp.group(1) == "racecar"
+    assert re.search(r"\b(?:display\s+info|monitor\s+resolution|screen\s+resolution|display\s+resolution)\b", "display info") is not None
+    assert re.search(r"\b(?:display\s+info|monitor\s+resolution|screen\s+resolution|display\s+resolution)\b", "screen resolution") is not None

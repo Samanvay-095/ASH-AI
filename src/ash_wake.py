@@ -1493,6 +1493,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Hash & Wi-Fi   : 'sha256 <text>' | 'md5 <text>' | 'wifi status' | 'wifi signal'\n"
             "  Epoch & Audio  : 'to epoch' | 'from epoch <ts>' | 'audio devices' | 'sound devices'\n"
             "  Pass & BT      : 'new password' | 'new token' | 'bluetooth devices' | 'bluetooth status'\n"
+            "  Rev & Display  : 'reverse text <text>' | 'reverse clipboard' | 'display info' | 'screen resolution'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1652,6 +1653,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Text Reverser & Palindrome Checker ("reverse text <text>", "reverse clipboard", "check palindrome <text>")
+    _m_rev = re.match(r"^reverse\s+text\s+(.+)$", command.strip(), re.I)
+    if _m_rev:
+        _rtxt = _m_rev.group(1)[::-1]
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rtxt],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Reverse] {_rtxt} (copied to clipboard)", flush=True)
+        return "Reversed text copied to your clipboard, Master."
+
+    if re.search(r"\breverse\s+clipboard\b", _low_nl):
+        _rget = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _cb_raw = (_rget.stdout or "").rstrip("\r\n")
+        if not _cb_raw:
+            return "Your clipboard is empty right now, Master."
+        _rtxt = _cb_raw[::-1]
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rtxt],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Reverse Clipboard] {_rtxt[:120]} (copied to clipboard)", flush=True)
+        return "Reversed your clipboard text and copied it back, Master."
+
+    _m_pal = re.match(r"^(?:check\s+)?palindrome\s+(.+)$", command.strip(), re.I)
+    if _m_pal:
+        _orig_p = _m_pal.group(1).strip()
+        _norm_p = re.sub(r"[^a-z0-9]", "", _orig_p.lower())
+        _is_pal = bool(_norm_p) and (_norm_p == _norm_p[::-1])
+        _verdict = "is a palindrome" if _is_pal else "is not a palindrome"
+        print(f"\n[Palindrome] '{_orig_p}' -> {_verdict}", flush=True)
+        return f"'{_orig_p}' {_verdict}, Master."
+
+    # Windows Display & Monitor Resolution Inspector ("display info", "monitor resolution", "screen resolution")
+    if re.search(r"\b(?:display\s+info|monitor\s+resolution|screen\s+resolution|display\s+resolution)\b", _low_nl):
+        _ps_disp = (
+            "Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.CurrentHorizontalResolution -and $_.CurrentVerticalResolution } | "
+            "ForEach-Object { "
+            "\"$($_.Name): $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) @ $($_.CurrentRefreshRate)Hz ($($_.CurrentBitsPerPixel)-bit)\" "
+            "}"
+        )
+        _rdisp = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_disp],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dlist = [ln.strip() for ln in (_rdisp.stdout or "").splitlines() if ln.strip()]
+        if _dlist:
+            print(f"\n=== DISPLAY RESOLUTION ({len(_dlist)}) ===\n  - " + "\n  - ".join(_dlist), flush=True)
+            return f"Display status: {'; '.join(_dlist)}, Master."
+        return "Master, I couldn't read active display resolution details right now."
 
     # Password & Hex Token Generator ("new password", "generate password 20", "new token")
     _m_pwd = re.search(r"\b(?:new|generate)\s+password(?:\s+(\d{1,2}))?\b", _low_nl)
