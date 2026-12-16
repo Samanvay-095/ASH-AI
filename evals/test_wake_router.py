@@ -3193,3 +3193,18 @@ def test_percentile_sort_nums_and_lastack_tcp_203_regexes():
     ms1 = re.match(r"^(?:percentile\s+(\d+(?:\.\d+)?)\s+(.+)|sort\s+nums(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort nums desc", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(3).lower() == "desc"
     assert re.search(r"\b(?:last\s*ack\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+last\s*ack\s+count)\b", "lastack tcp count") is not None
+
+
+def test_iqr_dedup_sort_and_closing_tcp_204_present():
+    text = _read_wake()
+    assert "Offline IQR Calculator & Dedup-Sorted Lines" in text
+    assert "Windows Closing TCP Connections Count Inspector" in text
+    assert "-State Closing" in text
+
+
+def test_iqr_dedup_sort_and_closing_tcp_204_regexes():
+    mi1 = re.match(r"^(?:iqr\s+(.+)|dedup\s+sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "iqr 1, 2, 3, 4, 5, 6, 7, 8", re.I | re.DOTALL)
+    assert mi1 is not None and "1" in mi1.group(1) and "8" in mi1.group(1)
+    md1 = re.match(r"^(?:iqr\s+(.+)|dedup\s+sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "dedup sort lines asc", re.I | re.DOTALL)
+    assert md1 is not None and md1.group(2).lower() == "asc"
+    assert re.search(r"\b(?:closing\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+closing\s+count)\b", "closing tcp count") is not None

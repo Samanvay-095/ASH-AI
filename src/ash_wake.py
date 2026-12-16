@@ -2417,6 +2417,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline IQR Calculator & Dedup-Sorted Lines ("iqr 1,2,3,4,5,6,7,8", "dedup sort lines")
+    _m_id204 = re.match(
+        r"^(?:iqr\s+(.+)|dedup\s+sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_id204:
+        if _m_id204.group(1) is not None:
+            _raw_iq = re.findall(r"-?\d+(?:\.\d+)?", _m_id204.group(1))
+            if len(_raw_iq) < 2:
+                return "Master, please provide at least two numbers for IQR."
+            _vals_iq = sorted(float(x) for x in _raw_iq)
+            def _pct204(_arr, _q):
+                _pos = (_q / 100.0) * (len(_arr) - 1)
+                _lo = int(_pos)
+                _hi = min(len(_arr) - 1, _lo + 1)
+                return _arr[_lo] + (_arr[_hi] - _arr[_lo]) * (_pos - _lo)
+            _iqr_v = _pct204(_vals_iq, 75.0) - _pct204(_vals_iq, 25.0)
+            _id204_out = f"{_iqr_v:.6f}".rstrip("0").rstrip(".")
+            _id204_lbl = f"IQR ({len(_vals_iq)})"
+        else:
+            _ds_dir = (_m_id204.group(2) or "asc").lower()
+            _ds_in = (_m_id204.group(3) or "").strip()
+            if not _ds_in or _ds_in.lower() == "clipboard":
+                _rget_id = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ds_in = (_rget_id.stdout or "").strip()
+                if not _ds_in:
+                    return "Your clipboard is empty right now, Master."
+            _ds_uq = {ln.strip() for ln in _ds_in.replace("\r\n", "\n").splitlines() if ln.strip()}
+            _ds_sorted = sorted(_ds_uq, key=str.lower, reverse=(_ds_dir == "desc"))
+            _id204_out = "\n".join(_ds_sorted)
+            _id204_lbl = f"Dedup-sorted ({len(_ds_sorted)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _id204_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_id204_lbl}] {_id204_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_id204_lbl}: {_id204_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Closing TCP Connections Count Inspector ("closing tcp count", "tcp closing count")
+    if re.search(r"\b(?:closing\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+closing\s+count)\b", _low_nl):
+        _ps_cl = "(Get-NetTCPConnection -State Closing -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rcl204 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_cl],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _cl204_out = (_rcl204.stdout or "").strip()
+        if _cl204_out:
+            print(f"\n=== CLOSING TCP ===\n  - {_cl204_out} Closing TCP connections", flush=True)
+            return f"Closing TCP: {_cl204_out}, Master."
+        return "Master, I couldn't count Closing TCP connections right now."
+
     # Offline Percentile & Numeric Line Sorter ("percentile 50 1,2,3,4", "sort nums")
     _m_ps203 = re.match(
         r"^(?:percentile\s+(\d+(?:\.\d+)?)\s+(.+)|sort\s+nums(?:\s+(asc|desc))?(?:\s+(.+))?)$",
