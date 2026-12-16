@@ -1510,6 +1510,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Query & BIOS   : 'parse query' | 'parse url <url>' | 'bios info' | 'os build'\n"
             "  J2CSV & Power  : 'json to csv' | 'convert json to csv' | 'power plan' | 'power plans'\n"
             "  MD & Updates   : 'csv to markdown' | 'markdown table' | 'windows updates' | 'hotfix list'\n"
+            "  Cron & AV      : 'explain cron */15 * * * *' | 'defender status' | 'antivirus status'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1669,6 +1670,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Cron Expression Human-Readable Explainer ("explain cron <expr>", "cron explain <expr>", "parse cron <expr>")
+    _m_cron = re.match(r"^(?:explain\s+cron|cron\s+explain|parse\s+cron)(?:\s+(.+))?$", command.strip(), re.I)
+    if _m_cron:
+        _c_expr = (_m_cron.group(1) or "").strip()
+        if not _c_expr or _c_expr.lower() == "clipboard":
+            _rget_cr = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _c_expr = (_rget_cr.stdout or "").strip()
+            if not _c_expr:
+                return "Your clipboard is empty right now, Master."
+        _c_parts = _c_expr.split()
+        if len(_c_parts) != 5:
+            return "Master, a standard cron expression must have 5 space-separated fields (min hour dom month dow)."
+        _dow_map = {"0": "Sun", "1": "Mon", "2": "Tue", "3": "Wed", "4": "Thu", "5": "Fri", "6": "Sat", "7": "Sun"}
+
+        def _fmt_cron_field(val: str, unit: str, names: dict | None = None) -> str:
+            if val == "*":
+                return f"every {unit}"
+            if val.startswith("*/") and val[2:].isdigit():
+                return f"every {val[2:]} {unit}(s)"
+            if names:
+                _mapped = re.sub(r"\b[0-7]\b", lambda m: names.get(m.group(0), m.group(0)), val)
+                return f"on {_mapped}"
+            return f"at {unit} {val}"
+
+        _c_min, _c_hr, _c_dom, _c_mon, _c_dow = _c_parts
+        _c_desc = (
+            f"Runs {_fmt_cron_field(_c_min, 'minute')}, "
+            f"{_fmt_cron_field(_c_hr, 'hour')}, "
+            f"{_fmt_cron_field(_c_dom, 'day of month')}, "
+            f"{_fmt_cron_field(_c_mon, 'month')}, "
+            f"{_fmt_cron_field(_c_dow, 'day of week', _dow_map)}"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c_desc],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Cron] {_c_expr} -> {_c_desc} (copied to clipboard)", flush=True)
+        return f"Cron '{_c_expr}': {_c_desc} (copied to your clipboard), Master."
+
+    # Windows Defender & Security Signatures Inspector ("defender status", "antivirus status", "check defender")
+    if re.search(r"\b(?:defender\s+status|antivirus\s+status|check\s+defender|security\s+signatures|windows\s+defender)\b", _low_nl):
+        _ps_def = (
+            "$mp = Get-MpComputerStatus -ErrorAction SilentlyContinue; "
+            "if ($mp) { "
+            "$rtp = if ($mp.RealTimeProtectionEnabled) { 'Enabled' } else { 'Disabled' }; "
+            "$upd = if ($mp.AntivirusSignatureLastUpdated) { $mp.AntivirusSignatureLastUpdated.ToString('yyyy-MM-dd HH:mm') } else { 'n/a' }; "
+            "Write-Output \"Real-Time: $rtp | Sig: $($mp.AntivirusSignatureVersion) (Updated: $upd) | Engine: $($mp.AMEngineVersion)\" "
+            "}"
+        )
+        _rdef = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_def],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _def_out = (_rdef.stdout or "").strip()
+        if _def_out:
+            print(f"\n=== WINDOWS DEFENDER STATUS ===\n  {_def_out}", flush=True)
+            return f"Windows Defender status: {_def_out}, Master."
+        return "Master, I couldn't query Windows Defender status right now."
 
     # Clipboard CSV/TSV-to-Markdown Table Converter ("csv to markdown", "csv to md", "markdown table")
     if re.search(r"\b(?:csv\s+to\s+markdown|csv\s+to\s+md|tsv\s+to\s+markdown|markdown\s+table)\b", _low_nl):

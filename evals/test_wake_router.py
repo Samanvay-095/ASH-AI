@@ -1473,3 +1473,19 @@ def test_markdown_table_and_hotfixes_regexes():
     assert re.search(r"\b(?:csv\s+to\s+markdown|csv\s+to\s+md|tsv\s+to\s+markdown|markdown\s+table)\b", "markdown table") is not None
     assert re.search(r"\b(?:windows\s+updates|installed\s+hotfixes|hotfix\s+list|update\s+history|recent\s+updates)\b", "windows updates") is not None
     assert re.search(r"\b(?:windows\s+updates|installed\s+hotfixes|hotfix\s+list|update\s+history|recent\s+updates)\b", "hotfix list") is not None
+
+
+def test_cron_explainer_and_defender_inspector_present():
+    text = _read_wake()
+    assert "Cron Expression Human-Readable Explainer" in text
+    assert "Windows Defender & Security Signatures Inspector" in text
+    assert "Get-MpComputerStatus" in text
+
+
+def test_cron_explainer_and_defender_inspector_regexes():
+    mc1 = re.match(r"^(?:explain\s+cron|cron\s+explain|parse\s+cron)(?:\s+(.+))?$", "explain cron */15 * * * *", re.I)
+    assert mc1 is not None and mc1.group(1) == "*/15 * * * *"
+    mc2 = re.match(r"^(?:explain\s+cron|cron\s+explain|parse\s+cron)(?:\s+(.+))?$", "parse cron", re.I)
+    assert mc2 is not None
+    assert re.search(r"\b(?:defender\s+status|antivirus\s+status|check\s+defender|security\s+signatures|windows\s+defender)\b", "defender status") is not None
+    assert re.search(r"\b(?:defender\s+status|antivirus\s+status|check\s+defender|security\s+signatures|windows\s+defender)\b", "antivirus status") is not None
