@@ -2417,6 +2417,49 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Fibonacci & ASCII Codec ("fibonacci 10", "ascii A", "char 65")
+    _m_fa183 = re.match(
+        r"^(?:fib(?:onacci)?\s+(\d+)|ascii\s+(.+)|char\s+(\d+))$",
+        command.strip(),
+        re.I,
+    )
+    if _m_fa183:
+        if _m_fa183.group(1) is not None:
+            _n_fb = int(_m_fa183.group(1))
+            if _n_fb < 0 or _n_fb > 50:
+                return "Master, please enter a Fibonacci count between 0 and 50."
+            _seq_fb = []
+            _a_f, _b_f = 0, 1
+            for _ in range(_n_fb):
+                _seq_fb.append(str(_a_f))
+                _a_f, _b_f = _b_f, _a_f + _b_f
+            _fa_out = ", ".join(_seq_fb)
+            _fa_lbl = f"Fib({_n_fb})"
+        elif _m_fa183.group(2) is not None:
+            _ch_in = _m_fa183.group(2).strip()
+            if _ch_in.lower() == "clipboard":
+                _rget_fa = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ch_in = (_rget_fa.stdout or "").strip()
+                if not _ch_in:
+                    return "Your clipboard is empty right now, Master."
+            _fa_out = " ".join(str(ord(c)) for c in _ch_in[:32])
+            _fa_lbl = f"ASCII '{_ch_in[:16]}'"
+        else:
+            _cp_v = int(_m_fa183.group(3))
+            if not (0 <= _cp_v <= 0x10FFFF):
+                return "Master, Unicode code point must be between 0 and 1114111."
+            _fa_out = chr(_cp_v)
+            _fa_lbl = f"Char({_cp_v})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _fa_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_fa_lbl}] {_fa_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_fa_lbl}: {_fa_out[:90]} (copied to your clipboard), Master."
+
     # Offline Factorial & Octal Base Converter ("factorial 6", "to oct 64", "from oct 100")
     _m_fo182 = re.match(
         r"^(?:factorial|fact)\s+(\d+)|(to|from)\s+oct(?:\s+([0-7oOxX]+))?$",

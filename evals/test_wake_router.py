@@ -2878,3 +2878,18 @@ def test_factorial_octal_and_uptime_182_regexes():
     mo1 = re.match(r"^(?:factorial|fact)\s+(\d+)|(to|from)\s+oct(?:\s+([0-7oOxX]+))?$", "to oct 64", re.I)
     assert mo1 is not None and mo1.group(3) == "64"
     assert re.search(r"\b(?:system\s+uptime|uptime|last\s+boot)\b", "system uptime") is not None
+
+
+def test_fib_ascii_and_battery_183_present():
+    text = _read_wake()
+    assert "Offline Fibonacci & ASCII Codec" in text
+    assert "Windows Battery & Power Status Inspector" in text
+    assert "Win32_Battery" in text
+
+
+def test_fib_ascii_and_battery_183_regexes():
+    mf1 = re.match(r"^(?:fib(?:onacci)?\s+(\d+)|ascii\s+(.+)|char\s+(\d+))$", "fibonacci 10", re.I)
+    assert mf1 is not None and mf1.group(1) == "10"
+    ma1 = re.match(r"^(?:fib(?:onacci)?\s+(\d+)|ascii\s+(.+)|char\s+(\d+))$", "ascii A", re.I)
+    assert ma1 is not None and ma1.group(2) == "A"
+    assert re.search(r"\b(?:battery\s+(?:status|info|level)|power\s+(?:status|info))\b", "battery status") is not None
