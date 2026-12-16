@@ -1684,6 +1684,92 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Byte & Duration Formatter/Parser ("human bytes <n>", "human seconds <n>", "parse duration <str>")
+    _m_u125 = re.match(
+        r"^(?:human\s+bytes|format\s+bytes|human\s+seconds|format\s+seconds|parse\s+duration|duration\s+to\s+sec)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_u125:
+        _u_head = command.strip().lower()
+        _u_arg = (_m_u125.group(1) or "").strip()
+        if not _u_arg or _u_arg.lower() == "clipboard":
+            _rget_u125 = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _u_arg = (_rget_u125.stdout or "").strip()
+            if not _u_arg:
+                return "Your clipboard is empty right now, Master."
+        if "bytes" in _u_head:
+            try:
+                _b_num = float(_u_arg.replace(",", ""))
+            except Exception as _be125:
+                return f"Master, '{_u_arg}' is not a valid byte count ({_be125})."
+            _units_b = ["B", "KB", "MB", "GB", "TB", "PB"]
+            _idx_b = 0
+            _val_b = _b_num
+            while abs(_val_b) >= 1024.0 and _idx_b < len(_units_b) - 1:
+                _val_b /= 1024.0
+                _idx_b += 1
+            _u_out = f"{_val_b:.2f} {_units_b[_idx_b]}" if _idx_b > 0 else f"{int(_val_b)} B"
+            _u_lbl = f"Bytes({int(_b_num) if _b_num.is_integer() else _b_num})"
+        elif "seconds" in _u_head:
+            try:
+                _s_tot = int(float(_u_arg.replace(",", "")))
+            except Exception as _se125:
+                return f"Master, '{_u_arg}' is not a valid second count ({_se125})."
+            _rem_s = abs(_s_tot)
+            _sgn_s = "-" if _s_tot < 0 else ""
+            _d125, _rem_s = divmod(_rem_s, 86400)
+            _h125, _rem_s = divmod(_rem_s, 3600)
+            _m125, _sec125 = divmod(_rem_s, 60)
+            _parts_d = []
+            if _d125:
+                _parts_d.append(f"{_d125}d")
+            if _h125:
+                _parts_d.append(f"{_h125}h")
+            if _m125:
+                _parts_d.append(f"{_m125}m")
+            _parts_d.append(f"{_sec125}s")
+            _u_out = _sgn_s + " ".join(_parts_d)
+            _u_lbl = f"Seconds({_s_tot})"
+        else:
+            _toks_d = re.findall(r"(\d+(?:\.\d+)?)\s*(w|d|h|m|s|ms)", _u_arg.lower())
+            if not _toks_d:
+                return f"Master, I couldn't parse duration '{_u_arg}' (try '2h30m' or '90s')."
+            _mult_d = {"w": 604800.0, "d": 86400.0, "h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+            _tot_sec_f = sum(float(v) * _mult_d[u] for v, u in _toks_d)
+            _tot_sec_disp = int(_tot_sec_f) if _tot_sec_f.is_integer() else round(_tot_sec_f, 3)
+            _u_out = f"{_tot_sec_disp}s"
+            _u_lbl = f"Duration('{_u_arg}')"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _u_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_u_lbl}] -> {_u_out} (copied to clipboard)", flush=True)
+        return f"{_u_lbl} = {_u_out} (copied to your clipboard), Master."
+
+    # Windows Recent Hotfixes & Updates Inspector ("windows updates", "recent hotfixes", "installed updates", "qfe list")
+    if re.search(r"\b(?:windows\s+updates|recent\s+hotfixes|installed\s+updates|qfe\s+list|hotfix\s+list)\b", _low_nl):
+        _ps_hf = (
+            "Get-HotFix -ErrorAction SilentlyContinue | "
+            "Sort-Object InstalledOn -Descending | Select-Object -First 12 | "
+            "ForEach-Object { "
+            "$dt = if ($_.InstalledOn) { $_.InstalledOn.ToString('yyyy-MM-dd') } else { 'n/a' }; "
+            "\"$($_.HotFixID) [$($_.Description)] (Installed: $dt)\" "
+            "}"
+        )
+        _rhf = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_hf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _hflist125 = [ln.strip() for ln in (_rhf.stdout or "").splitlines() if ln.strip()]
+        if _hflist125:
+            print(f"\n=== WINDOWS HOTFIXES & UPDATES ({len(_hflist125)}) ===\n  - " + "\n  - ".join(_hflist125), flush=True)
+            return f"Recent Windows hotfixes ({len(_hflist125)}): {'; '.join(_hflist125[:3])}, Master."
+        return "No recent hotfix entries were returned by Get-HotFix right now, Master."
+
     # Offline Slugify & Markdown Formatter ("slugify <text>", "to markdown bullets", "to markdown table")
     _m_smd = re.match(
         r"^(?:slugify|make\s+slug|to\s+markdown\s+(?:bullets|list|table))(?:\s+(.+))?$",

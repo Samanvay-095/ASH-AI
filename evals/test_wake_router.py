@@ -1977,3 +1977,27 @@ def test_slugify_markdown_and_audio_devices_regexes():
     assert ms2 is not None and ms2.group(1) is None
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speaker\s+info|microphone\s+info|audio\s+endpoints)\b", "audio devices") is not None
     assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speaker\s+info|microphone\s+info|audio\s+endpoints)\b", "sound devices") is not None
+
+
+def test_byte_duration_and_hotfixes_present():
+    text = _read_wake()
+    assert "Offline Byte & Duration Formatter/Parser" in text
+    assert "Windows Recent Hotfixes & Updates Inspector" in text
+    assert "Get-HotFix" in text
+
+
+def test_byte_duration_and_hotfixes_regexes():
+    mu1 = re.match(
+        r"^(?:human\s+bytes|format\s+bytes|human\s+seconds|format\s+seconds|parse\s+duration|duration\s+to\s+sec)(?:\s+(.+))?$",
+        "human bytes 1073741824",
+        re.I,
+    )
+    assert mu1 is not None and mu1.group(1) == "1073741824"
+    mu2 = re.match(
+        r"^(?:human\s+bytes|format\s+bytes|human\s+seconds|format\s+seconds|parse\s+duration|duration\s+to\s+sec)(?:\s+(.+))?$",
+        "parse duration 2h30m",
+        re.I,
+    )
+    assert mu2 is not None and mu2.group(1) == "2h30m"
+    assert re.search(r"\b(?:windows\s+updates|recent\s+hotfixes|installed\s+updates|qfe\s+list|hotfix\s+list)\b", "windows updates") is not None
+    assert re.search(r"\b(?:windows\s+updates|recent\s+hotfixes|installed\s+updates|qfe\s+list|hotfix\s+list)\b", "recent hotfixes") is not None
