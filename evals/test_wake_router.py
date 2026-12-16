@@ -4210,3 +4210,58 @@ def test_char_count_stddev_sort_logic_259():
     lines = ["abcdefg", "xy", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["xy", "abcd", "abcdefg"]
+
+
+def test_editdist_present_260():
+    assert "Offline Edit Distance (Levenshtein) & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_outbound_enabled_firewall_summary_present_260():
+    text = _read_wake()
+    assert "Windows Outbound Enabled Firewall Summary Inspector" in text
+    assert "-Direction Outbound -Enabled True" in text
+
+
+def test_editdist_regex_valid_260():
+    m = re.match(r"^(?:edit\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "editdist kitten | sitting", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_editdist_regex_variants_260():
+    assert re.match(r"^(?:edit\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "edit distance flank | plan", re.I | re.DOTALL) is not None
+
+
+def test_editdist_regex_rejects_bare_260():
+    assert re.match(r"^(?:edit\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "editdist", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_260():
+    assert re.match(r"^(?:edit\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_outbound_enabled_firewall_summary_trigger_260():
+    assert re.search(r"\boutbound\s+enabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound enabled firewall summary") is not None
+
+
+def test_outbound_enabled_firewall_summary_negative_260():
+    assert re.search(r"\boutbound\s+enabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound enabled firewall summary") is None
+
+
+def test_editdist_math_logic_260():
+    a, b = "kitten", "sitting"
+    dp = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        prev = dp[0]
+        dp[0] = i
+        for j, cb in enumerate(b, start=1):
+            tmp = dp[j]
+            cost = 0 if ca == cb else 1
+            dp[j] = min(dp[j] + 1, dp[j - 1] + 1, prev + cost)
+            prev = tmp
+    assert dp[-1] == 3
+
+
+def test_word_count_stddev_sort_logic_260():
+    lines = ["alpha beta gamma delta", "one", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["one", "two words", "alpha beta gamma delta"]

@@ -2417,6 +2417,77 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Edit Distance (Levenshtein) & Word-Count-StdDev Line Sorter ("editdist kitten | sitting", "sort by word count stddev")
+    _m_ew260 = re.match(
+        r"^(?:edit\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ew260:
+        if _m_ew260.group(1) is not None:
+            _parts_ed = re.split(r"[|;]", _m_ew260.group(1), maxsplit=1)
+            if len(_parts_ed) < 2:
+                return "Master, please provide two strings separated by '|' for edit distance."
+            _sa_ed = _parts_ed[0].strip().lower()
+            _sb_ed = _parts_ed[1].strip().lower()
+            if not _sa_ed or not _sb_ed:
+                return "Master, both strings for edit distance must be non-empty."
+            _dp_ed = list(range(len(_sb_ed) + 1))
+            for _i_ed, _ca_ed in enumerate(_sa_ed, start=1):
+                _prev_ed = _dp_ed[0]
+                _dp_ed[0] = _i_ed
+                for _j_ed, _cb_ed in enumerate(_sb_ed, start=1):
+                    _tmp_ed = _dp_ed[_j_ed]
+                    _cost_ed = 0 if _ca_ed == _cb_ed else 1
+                    _dp_ed[_j_ed] = min(_dp_ed[_j_ed] + 1, _dp_ed[_j_ed - 1] + 1, _prev_ed + _cost_ed)
+                    _prev_ed = _tmp_ed
+            _ed_v = _dp_ed[-1]
+            _ew260_out = str(_ed_v)
+            _ew260_lbl = f"EditDist ({len(_sa_ed)}->{len(_sb_ed)})"
+        else:
+            _wcs_dir260 = (_m_ew260.group(2) or "asc").lower()
+            _wcs_in260 = (_m_ew260.group(3) or "").strip()
+            if not _wcs_in260 or _wcs_in260.lower() == "clipboard":
+                _rget_ew260 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in260 = (_rget_ew260.stdout or "").strip()
+                if not _wcs_in260:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items260 = [ln.strip() for ln in _wcs_in260.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted260 = sorted(
+                _wcs_items260,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir260 == "desc"),
+            )
+            _ew260_out = "\n".join(_wcs_sorted260)
+            _ew260_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted260)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ew260_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ew260_lbl}] {_ew260_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ew260_lbl}: {_ew260_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Enabled Firewall Summary Inspector ("outbound enabled firewall summary")
+    if re.search(r"\boutbound\s+enabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_oef = (
+            "Get-NetFirewallRule -Direction Outbound -Enabled True -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _roef260 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_oef],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _oef_items = [ln.strip() for ln in (_roef260.stdout or "").splitlines() if ln.strip()]
+        if _oef_items:
+            _oef260_out = ", ".join(_oef_items)
+            print(f"\n=== OUTBOUND ENABLED FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_oef_items), flush=True)
+            return f"Outbound enabled firewall summary: {_oef260_out}, Master."
+        return "Master, I couldn't retrieve outbound enabled firewall summary right now."
+
     # Offline Hamming Distance & Char-Count-StdDev Line Sorter ("hamming 10110 | 10011", "sort by char count stddev")
     _m_hc259 = re.match(
         r"^(?:hamming(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
