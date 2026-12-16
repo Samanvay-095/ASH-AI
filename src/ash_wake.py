@@ -1684,6 +1684,67 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Offline Base64 & JSON Formatter Utility ("b64 encode <text>", "b64 decode <text>", "json pretty", "json minify")
+    _m_bj164 = re.match(
+        r"^(?:b64\s+(encode|decode)|json\s+(pretty|minify|format))(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_bj164:
+        import base64 as _b64_164
+        import json as _json164
+        _bj_in = (_m_bj164.group(3) or "").strip()
+        if not _bj_in or _bj_in.lower() == "clipboard":
+            _rget_bj = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _bj_in = (_rget_bj.stdout or "").strip()
+            if not _bj_in:
+                return "Your clipboard is empty right now, Master."
+        try:
+            if _m_bj164.group(1):
+                if _m_bj164.group(1).lower() == "encode":
+                    _bj_out = _b64_164.b64encode(_bj_in.encode("utf-8")).decode("ascii")
+                    _bj_lbl = "Base64 encoded"
+                else:
+                    _bj_out = _b64_164.b64decode(_bj_in.encode("ascii")).decode("utf-8")
+                    _bj_lbl = "Base64 decoded"
+            else:
+                _parsed_j = _json164.loads(_bj_in)
+                if _m_bj164.group(2).lower() == "minify":
+                    _bj_out = _json164.dumps(_parsed_j, separators=(",", ":"), ensure_ascii=False)
+                    _bj_lbl = "JSON minified"
+                else:
+                    _bj_out = _json164.dumps(_parsed_j, indent=2, ensure_ascii=False)
+                    _bj_lbl = "JSON formatted"
+        except Exception as _bje164:
+            return f"Master, I couldn't process that input ({_bje164})."
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _bj_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_bj_lbl}] {_bj_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_bj_lbl}: {_bj_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Audio Endpoints & Volume Inspector ("audio devices", "sound devices", "audio endpoints")
+    if re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", _low_nl):
+        _ps_aud = (
+            "Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.FriendlyName -and $_.FriendlyName.Trim() -ne '' } | "
+            "Sort-Object Status, FriendlyName | Select-Object -First 12 | "
+            "ForEach-Object { \"$($_.FriendlyName.Trim()) [$($_.Status)]\" }"
+        )
+        _raud = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_aud],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _audlist164 = [ln.strip() for ln in (_raud.stdout or "").splitlines() if ln.strip()]
+        if _audlist164:
+            print(f"\n=== WINDOWS AUDIO ENDPOINTS ({len(_audlist164)}) ===\n  - " + "\n  - ".join(_audlist164), flush=True)
+            return f"Audio endpoints ({len(_audlist164)}): {'; '.join(_audlist164[:3])}, Master."
+        return "No Windows audio endpoints were reported right now, Master."
+
     # Offline ROT13 & Caesar Cipher Utility ("rot13 <text>", "caesar 3 <text>", "caesar -3 <text>")
     _m_cp163 = re.match(
         r"^(rot13|caesar(?:\s+(-?\d+))?)(?:\s+(.+))?$",

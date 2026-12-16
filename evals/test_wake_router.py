@@ -2577,3 +2577,19 @@ def test_cipher_and_power_plan_regexes():
     assert mc2 is not None and mc2.group(2) == "-4" and mc2.group(3) == "secret"
     assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|power\s+mode)\b", "power plan") is not None
     assert re.search(r"\b(?:power\s+plan|active\s+power\s+plan|power\s+scheme|power\s+mode)\b", "power scheme") is not None
+
+
+def test_b64_json_and_audio_endpoints_present():
+    text = _read_wake()
+    assert "Offline Base64 & JSON Formatter Utility" in text
+    assert "Windows Audio Endpoints & Volume Inspector" in text
+    assert "AudioEndpoint" in text
+
+
+def test_b64_json_and_audio_endpoints_regexes():
+    mb1 = re.match(r"^(?:b64\s+(encode|decode)|json\s+(pretty|minify|format))(?:\s+(.+))?$", "b64 encode hello", re.I)
+    assert mb1 is not None and mb1.group(1).lower() == "encode" and mb1.group(3) == "hello"
+    mb2 = re.match(r"^(?:b64\s+(encode|decode)|json\s+(pretty|minify|format))(?:\s+(.+))?$", "json pretty", re.I)
+    assert mb2 is not None and mb2.group(2).lower() == "pretty" and mb2.group(3) is None
+    assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "audio devices") is not None
+    assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "sound devices") is not None
