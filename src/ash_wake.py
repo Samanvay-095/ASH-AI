@@ -2417,6 +2417,62 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Perplexity (2^H2) & Word-Length-StdDev Line Sorter ("perplexity 10,20,30", "sort by word stddev")
+    _m_pw248 = re.match(
+        r"^(?:perplexity\s+(.+)|sort\s+(?:by\s+)?word\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_pw248:
+        if _m_pw248.group(1) is not None:
+            import math as _m248
+            _raw_ppl = re.findall(r"-?\d+(?:\.\d+)?", _m_pw248.group(1))
+            if len(_raw_ppl) < 2:
+                return "Master, please provide at least two numbers for perplexity."
+            _vals_ppl = [float(x) for x in _raw_ppl]
+            if any(x < 0 for x in _vals_ppl):
+                return "Master, perplexity weights cannot be negative."
+            _tot_ppl = sum(_vals_ppl)
+            if _tot_ppl <= 0:
+                return "Master, perplexity weight sum must be positive."
+            _probs_ppl = [x / _tot_ppl for x in _vals_ppl if x > 0]
+            _h2_ppl = -sum(pi * _m248.log2(pi) for pi in _probs_ppl)
+            _ppl_v = 2.0 ** _h2_ppl
+            _pw248_out = f"{_ppl_v:.6f}".rstrip("0").rstrip(".")
+            _pw248_lbl = f"Perplexity ({len(_vals_ppl)})"
+        else:
+            import math as _m248_s
+            _ws_dir248 = (_m_pw248.group(2) or "asc").lower()
+            _ws_in248 = (_m_pw248.group(3) or "").strip()
+            if not _ws_in248 or _ws_in248.lower() == "clipboard":
+                _rget_pw248 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ws_in248 = (_rget_pw248.stdout or "").strip()
+                if not _ws_in248:
+                    return "Your clipboard is empty right now, Master."
+            def _word_sd_248(_s):
+                _lens = [len(w) for w in _s.split()]
+                if not _lens:
+                    return 0.0
+                _mu = sum(_lens) / len(_lens)
+                return _m248_s.sqrt(sum((x - _mu) ** 2 for x in _lens) / len(_lens))
+            _ws_items248 = [ln.strip() for ln in _ws_in248.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ws_sorted248 = sorted(
+                _ws_items248,
+                key=lambda s: (_word_sd_248(s), s.lower()),
+                reverse=(_ws_dir248 == "desc"),
+            )
+            _pw248_out = "\n".join(_ws_sorted248)
+            _pw248_lbl = f"Word-stddev sorted ({len(_ws_sorted248)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _pw248_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_pw248_lbl}] {_pw248_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_pw248_lbl}: {_pw248_out[:90]} (copied to your clipboard), Master."
+
     # Offline Cross-Entropy vs Uniform & Char-Length-Variance Line Sorter ("xent 10,20,30", "sort by char var")
     _m_xc247 = re.match(
         r"^(?:xent\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

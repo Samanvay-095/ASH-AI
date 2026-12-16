@@ -3838,3 +3838,18 @@ def test_xent_char_var_and_inbound_block_firewall_profile_summary_247_regexes():
     sc1 = re.match(r"^(?:xent\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char var", re.I | re.DOTALL)
     assert sc1 is not None
     assert re.search(r"\binbound\s+block\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "inbound block firewall profile summary") is not None
+
+
+def test_perplexity_word_stddev_and_outbound_block_firewall_profile_summary_248_present():
+    text = _read_wake()
+    assert "Offline Perplexity (2^H2) & Word-Length-StdDev Line Sorter" in text
+    assert "Windows Outbound Block Firewall Profile Summary Inspector" in text
+    assert "-Direction Outbound -Action Block" in text
+
+
+def test_perplexity_word_stddev_and_outbound_block_firewall_profile_summary_248_regexes():
+    mp1 = re.match(r"^(?:perplexity\s+(.+)|sort\s+(?:by\s+)?word\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "perplexity 10, 20, 30", re.I | re.DOTALL)
+    assert mp1 is not None and "10" in mp1.group(1) and "30" in mp1.group(1)
+    sw1 = re.match(r"^(?:perplexity\s+(.+)|sort\s+(?:by\s+)?word\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word stddev", re.I | re.DOTALL)
+    assert sw1 is not None
+    assert re.search(r"\boutbound\s+block\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "outbound block firewall profile summary") is not None
