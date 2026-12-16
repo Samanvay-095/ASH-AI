@@ -1182,3 +1182,18 @@ def test_hash_generator_and_wifi_inspector_regexes():
     assert mh is not None and mh.group(1).lower() == "sha256" and mh.group(2) == "ash ai"
     assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wlan\s+info|check\s+wifi)\b", "wifi status") is not None
     assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wlan\s+info|check\s+wifi)\b", "wifi signal") is not None
+
+
+def test_epoch_converter_and_audio_devices_present():
+    text = _read_wake()
+    assert "Unix Epoch Timestamp Converter" in text
+    assert "Windows Audio Endpoints Inspector" in text
+    assert "=== AUDIO ENDPOINTS" in text
+
+
+def test_epoch_converter_and_audio_devices_regexes():
+    assert re.search(r"\b(?:to\s+epoch|current\s+epoch|unix\s+timestamp)\b", "to epoch") is not None
+    me = re.search(r"\bfrom\s+epoch\s+(\d{10,13})\b", "from epoch 1735689600")
+    assert me is not None and me.group(1) == "1735689600"
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+check|mic\s+check)\b", "audio devices") is not None
+    assert re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+check|mic\s+check)\b", "sound devices") is not None

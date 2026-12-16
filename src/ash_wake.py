@@ -1491,6 +1491,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  URL & Battery  : 'url encode <text>' | 'url decode <text>' | 'battery status' | 'power status'\n"
             "  UUID & GPU     : 'new uuid' | 'generate uuid' | 'gpu info' | 'vram status'\n"
             "  Hash & Wi-Fi   : 'sha256 <text>' | 'md5 <text>' | 'wifi status' | 'wifi signal'\n"
+            "  Epoch & Audio  : 'to epoch' | 'from epoch <ts>' | 'audio devices' | 'sound devices'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1650,6 +1651,49 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Unix Epoch Timestamp Converter ("to epoch", "from epoch <ts>")
+    if re.search(r"\b(?:to\s+epoch|current\s+epoch|unix\s+timestamp)\b", _low_nl):
+        import time as _tm
+        _ep = int(_tm.time())
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", str(_ep)],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[To Epoch] {_ep} (copied to clipboard)", flush=True)
+        return f"Current Unix epoch is {_ep} (copied to your clipboard), Master."
+
+    _m_fep = re.search(r"\bfrom\s+epoch\s+(\d{10,13})\b", _low_nl)
+    if _m_fep:
+        import datetime as _dt
+        _raw_ep = int(_m_fep.group(1))
+        _sec_ep = _raw_ep / 1000.0 if len(_m_fep.group(1)) == 13 else float(_raw_ep)
+        _utc_s = _dt.datetime.fromtimestamp(_sec_ep, tz=_dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        _loc_s = _dt.datetime.fromtimestamp(_sec_ep).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+        _ep_out = f"{_loc_s} | {_utc_s}"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ep_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[From Epoch] {_raw_ep} -> {_ep_out} (copied to clipboard)", flush=True)
+        return f"Epoch {_raw_ep} is {_ep_out} (copied to clipboard), Master."
+
+    # Windows Audio Endpoints Inspector ("audio devices", "sound devices", "speakers check")
+    if re.search(r"\b(?:audio\s+devices|sound\s+devices|speakers\s+check|mic\s+check)\b", _low_nl):
+        _ps_aud = (
+            "Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.FriendlyName) [$($_.Status)]\" } | "
+            "Sort-Object -Unique | Select-Object -First 12"
+        )
+        _raud = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_aud],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _alist = [ln.strip() for ln in (_raud.stdout or "").splitlines() if ln.strip()]
+        if _alist:
+            print(f"\n=== AUDIO ENDPOINTS ({len(_alist)}) ===\n  - " + "\n  - ".join(_alist), flush=True)
+            return f"Found {len(_alist)} active audio endpoint(s), Master. Printed them in the terminal."
+        return "No active Windows audio endpoints found right now, Master."
 
     # SHA-256 & MD5 Hash Generator ("sha256 <text>", "md5 <text>")
     _m_hash = re.match(r"^(sha256|md5)\s+(.+)$", command.strip(), re.I)
