@@ -2641,3 +2641,19 @@ def test_b64_json_and_audio_endpoints_167_regexes():
     assert mb2 is not None and mb2.group(2).lower() == "pretty" and mb2.group(3) is None
     assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "audio devices") is not None
     assert re.search(r"\b(?:audio\s+(?:devices|endpoints|info)|sound\s+devices)\b", "sound devices") is not None
+
+
+def test_roman_codec_and_volume_info_present():
+    text = _read_wake()
+    assert "Offline Roman Numeral Encoder & Decoder" in text
+    assert "Windows Mounted Volumes & Drive Letters Inspector" in text
+    assert "Get-Volume -ErrorAction SilentlyContinue" in text
+
+
+def test_roman_codec_and_volume_info_regexes():
+    mr1 = re.match(r"^(to|from)\s+roman(?:\s+(.+))?$", "to roman 2026", re.I)
+    assert mr1 is not None and mr1.group(1).lower() == "to" and mr1.group(2) == "2026"
+    mr2 = re.match(r"^(to|from)\s+roman(?:\s+(.+))?$", "from roman MMXXVI", re.I)
+    assert mr2 is not None and mr2.group(1).lower() == "from" and mr2.group(2) == "MMXXVI"
+    assert re.search(r"\b(?:mounted\s+drives|volume\s+info|drive\s+letters|volumes\s+info)\b", "volume info") is not None
+    assert re.search(r"\b(?:mounted\s+drives|volume\s+info|drive\s+letters|volumes\s+info)\b", "drive letters") is not None

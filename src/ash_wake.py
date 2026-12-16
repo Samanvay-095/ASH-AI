@@ -1779,6 +1779,87 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print(f"\n[{_cs_lbl}] {_cs_out} (copied to clipboard)", flush=True)
         return f"{_cs_lbl}: {_cs_out} (copied to your clipboard), Master."
 
+    # Offline Roman Numeral Encoder & Decoder ("to roman 2026", "from roman MMXXVI")
+    _m_rm168 = re.match(
+        r"^(to|from)\s+roman(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_rm168:
+        _rm_act = _m_rm168.group(1).lower()
+        _rm_in = (_m_rm168.group(2) or "").strip()
+        if not _rm_in or _rm_in.lower() == "clipboard":
+            _rget_rm = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _rm_in = (_rget_rm.stdout or "").strip()
+            if not _rm_in:
+                return "Your clipboard is empty right now, Master."
+        _rm_vals = [
+            (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+            (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+            (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+        ]
+        _rm_map = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+        if _rm_act == "to":
+            try:
+                _n_rm = int(_rm_in)
+            except ValueError:
+                return f"Master, '{_rm_in}' is not a valid integer for Roman conversion."
+            if not (1 <= _n_rm <= 3999):
+                return "Master, Roman numerals support integers from 1 to 3999."
+            _rem = _n_rm
+            _parts_rm = []
+            for _val, _sym in _rm_vals:
+                while _rem >= _val:
+                    _parts_rm.append(_sym)
+                    _rem -= _val
+            _rm_out = "".join(_parts_rm)
+            _rm_lbl = f"Roman ({_n_rm})"
+        else:
+            _s_rm = _rm_in.upper().strip()
+            if not _s_rm or any(ch not in _rm_map for ch in _s_rm):
+                return f"Master, '{_rm_in}' contains non-Roman numeral characters."
+            _tot_rm = 0
+            for _i_rm, _ch_rm in enumerate(_s_rm):
+                _cur_v = _rm_map[_ch_rm]
+                _nxt_v = _rm_map[_s_rm[_i_rm + 1]] if _i_rm + 1 < len(_s_rm) else 0
+                if _cur_v < _nxt_v:
+                    _tot_rm -= _cur_v
+                else:
+                    _tot_rm += _cur_v
+            _rm_out = str(_tot_rm)
+            _rm_lbl = f"Decimal ({_s_rm})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rm_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rm_lbl}] {_rm_out} (copied to clipboard)", flush=True)
+        return f"{_rm_lbl}: {_rm_out} (copied to your clipboard), Master."
+
+    # Windows Mounted Volumes & Drive Letters Inspector ("mounted drives", "volume info", "drive letters")
+    if re.search(r"\b(?:mounted\s+drives|volume\s+info|drive\s+letters|volumes\s+info)\b", _low_nl):
+        _ps_vol = (
+            "Get-Volume -ErrorAction SilentlyContinue | "
+            "Where-Object { $_.DriveLetter } | "
+            "Sort-Object DriveLetter | Select-Object -First 12 | ForEach-Object { "
+            "$free = [math]::Round($_.SizeRemaining / 1GB, 1); "
+            "$sz = [math]::Round($_.Size / 1GB, 1); "
+            "$lbl = if ($_.FileSystemLabel) { $_.FileSystemLabel } else { 'NoLabel' }; "
+            "\"$($_.DriveLetter): ($lbl, $($_.FileSystem)) $free/$sz GB free [$($_.HealthStatus)]\" "
+            "}"
+        )
+        _rvol = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_vol],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _vollist168 = [ln.strip() for ln in (_rvol.stdout or "").splitlines() if ln.strip()]
+        if _vollist168:
+            print(f"\n=== WINDOWS VOLUMES ({len(_vollist168)}) ===\n  - " + "\n  - ".join(_vollist168), flush=True)
+            return f"Volumes ({len(_vollist168)}): {'; '.join(_vollist168[:3])}, Master."
+        return "No mounted Windows drive volumes were reported right now, Master."
+
     # Offline Base64 & JSON Formatter Utility ("b64 encode <text>", "b64 decode <text>", "json pretty", "json minify")
     _m_bj164 = re.match(
         r"^(?:b64\s+(encode|decode)|json\s+(pretty|minify|format))(?:\s+(.+))?$",
