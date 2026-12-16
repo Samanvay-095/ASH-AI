@@ -1399,3 +1399,19 @@ def test_html_codec_and_scheduled_tasks_regexes():
     assert mh2 is not None and mh2.group(1).lower() == "unescape"
     assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|windows\s+scheduled\s+tasks|check\s+scheduled\s+tasks)\b", "scheduled tasks") is not None
     assert re.search(r"\b(?:scheduled\s+tasks|task\s+scheduler|windows\s+scheduled\s+tasks|check\s+scheduled\s+tasks)\b", "task scheduler") is not None
+
+
+def test_cidr_calculator_and_ram_dimm_present():
+    text = _read_wake()
+    assert "IPv4 CIDR Subnet Calculator" in text
+    assert "Windows RAM & DIMM Modules Inspector" in text
+    assert "Win32_PhysicalMemory" in text
+
+
+def test_cidr_calculator_and_ram_dimm_regexes():
+    mc1 = re.match(r"^(?:cidr|subnet)(?:\s+info)?\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$", "cidr 192.168.1.0/24", re.I)
+    assert mc1 is not None and mc1.group(1) == "192.168.1.0/24"
+    mc2 = re.match(r"^(?:cidr|subnet)(?:\s+info)?\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$", "subnet info 10.0.0.1/16", re.I)
+    assert mc2 is not None and mc2.group(1) == "10.0.0.1/16"
+    assert re.search(r"\b(?:ram\s+specs|ram\s+slots|dimm\s+info|memory\s+sticks|memory\s+slots)\b", "ram specs") is not None
+    assert re.search(r"\b(?:ram\s+specs|ram\s+slots|dimm\s+info|memory\s+sticks|memory\s+slots)\b", "dimm info") is not None

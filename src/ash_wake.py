@@ -1505,6 +1505,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  Lines & NICs   : 'sort lines' | 'dedupe lines' | 'network adapters' | 'link speed'\n"
             "  Base & Ports   : 'to binary 42' | 'from hex 0xFF' | 'listening ports' | 'open ports'\n"
             "  HTML & Sched   : 'html escape <text>' | 'html unescape <text>' | 'scheduled tasks'\n"
+            "  CIDR & RAM     : 'cidr 192.168.1.0/24' | 'subnet 10.0.0.1/16' | 'ram specs' | 'dimm info'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1664,6 +1665,56 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # IPv4 CIDR Subnet Calculator ("cidr <ip/prefix>", "subnet <ip/prefix>")
+    _m_cidr = re.match(r"^(?:cidr|subnet)(?:\s+info)?\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})$", command.strip(), re.I)
+    if _m_cidr:
+        import ipaddress as _ipa
+        _c_raw = _m_cidr.group(1).strip()
+        try:
+            _net = _ipa.ip_network(_c_raw, strict=False)
+        except ValueError:
+            return f"Master, '{_c_raw}' is not a valid IPv4 CIDR block."
+        if _net.num_addresses <= 2:
+            _usable = _net.num_addresses
+            _hrange = f"{_net.network_address} - {_net.broadcast_address}"
+        else:
+            _usable = _net.num_addresses - 2
+            _first_h = _ipa.IPv4Address(int(_net.network_address) + 1)
+            _last_h = _ipa.IPv4Address(int(_net.broadcast_address) - 1)
+            _hrange = f"{_first_h} - {_last_h}"
+        _c_summary = (
+            f"CIDR: {_net.with_prefixlen} | Mask: {_net.netmask} | "
+            f"Range: {_hrange} | Broadcast: {_net.broadcast_address} | Usable: {_usable}"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _c_summary],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n=== IPv4 SUBNET INFO ===\n  {_c_summary}\n(copied to clipboard)", flush=True)
+        return f"Subnet {_net.with_prefixlen} has {_usable} usable hosts ({_hrange}), copied to clipboard, Master."
+
+    # Windows RAM & DIMM Modules Inspector ("ram specs", "ram slots", "dimm info", "memory sticks")
+    if re.search(r"\b(?:ram\s+specs|ram\s+slots|dimm\s+info|memory\s+sticks|memory\s+slots)\b", _low_nl):
+        _ps_ram = (
+            "Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$gb = [math]::Round($_.Capacity / 1GB, 1); "
+            "$spd = if ($_.ConfiguredClockSpeed) { $_.ConfiguredClockSpeed } else { $_.Speed }; "
+            "$loc = if ($_.DeviceLocator) { $_.DeviceLocator.Trim() } else { 'Slot' }; "
+            "$mfr = if ($_.Manufacturer) { $_.Manufacturer.Trim() } else { 'Unknown' }; "
+            "\"$($loc): $gb GB @ $spd MHz ($mfr)\" "
+            "}"
+        )
+        _rram = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ram],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _rlist89 = [ln.strip() for ln in (_rram.stdout or "").splitlines() if ln.strip()]
+        if _rlist89:
+            print(f"\n=== PHYSICAL RAM MODULES ({len(_rlist89)}) ===\n  - " + "\n  - ".join(_rlist89), flush=True)
+            return f"Installed RAM modules: {'; '.join(_rlist89)}, Master."
+        return "Master, I couldn't read physical RAM module details right now."
 
     # HTML Entity Escaper & Unescaper ("html escape <text>", "html unescape <text>", "html escape clipboard")
     _m_html = re.match(r"^html\s+(escape|unescape)(?:\s+(.+))?$", command.strip(), re.I)
