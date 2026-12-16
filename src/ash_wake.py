@@ -2417,6 +2417,61 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline MAD Calculator & Line Deduplicator ("mad 2,4,6,8", "dedup lines")
+    _m_md200 = re.match(
+        r"^(?:mad\s+(.+)|dedup\s+lines(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_md200:
+        if _m_md200.group(1) is not None:
+            _raw_md200 = re.findall(r"-?\d+(?:\.\d+)?", _m_md200.group(1))
+            if not _raw_md200:
+                return "Master, no numbers were found for MAD."
+            _vals_md200 = [float(x) for x in _raw_md200]
+            _mean_md200 = sum(_vals_md200) / len(_vals_md200)
+            _mad_v = sum(abs(x - _mean_md200) for x in _vals_md200) / len(_vals_md200)
+            _md200_out = f"{_mad_v:.6f}".rstrip("0").rstrip(".")
+            _md200_lbl = f"MAD ({len(_vals_md200)})"
+        else:
+            _dd_in = (_m_md200.group(2) or "").strip()
+            if not _dd_in or _dd_in.lower() == "clipboard":
+                _rget_md = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _dd_in = (_rget_md.stdout or "").strip()
+                if not _dd_in:
+                    return "Your clipboard is empty right now, Master."
+            _seen_dd = set()
+            _dd_items = []
+            for ln in _dd_in.replace("\r\n", "\n").splitlines():
+                _s_ln = ln.strip()
+                if _s_ln and _s_ln not in _seen_dd:
+                    _seen_dd.add(_s_ln)
+                    _dd_items.append(_s_ln)
+            _md200_out = "\n".join(_dd_items)
+            _md200_lbl = f"Deduped lines ({len(_dd_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _md200_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_md200_lbl}] {_md200_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_md200_lbl}: {_md200_out[:90]} (copied to your clipboard), Master."
+
+    # Windows CloseWait TCP Connections Count Inspector ("closewait tcp count", "close wait count")
+    if re.search(r"\b(?:close\s*wait\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+close\s*wait\s+count)\b", _low_nl):
+        _ps_cw = "(Get-NetTCPConnection -State CloseWait -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rcw200 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_cw],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _cw200_out = (_rcw200.stdout or "").strip()
+        if _cw200_out:
+            print(f"\n=== CLOSEWAIT TCP ===\n  - {_cw200_out} CloseWait TCP connections", flush=True)
+            return f"CloseWait TCP: {_cw200_out}, Master."
+        return "Master, I couldn't count CloseWait TCP connections right now."
+
     # Offline RMS Calculator & Line Sorter ("rms 3, 4", "sort lines")
     _m_rs199 = re.match(
         r"^(?:rms\s+(.+)|sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$",

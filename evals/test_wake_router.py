@@ -3133,3 +3133,18 @@ def test_rms_sort_lines_and_synsent_tcp_199_regexes():
     ms1 = re.match(r"^(?:rms\s+(.+)|sort\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort lines desc", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(2).lower() == "desc"
     assert re.search(r"\b(?:syn\s*sent\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+syn\s*sent\s+count)\b", "synsent tcp count") is not None
+
+
+def test_mad_dedup_lines_and_closewait_tcp_200_present():
+    text = _read_wake()
+    assert "Offline MAD Calculator & Line Deduplicator" in text
+    assert "Windows CloseWait TCP Connections Count Inspector" in text
+    assert "-State CloseWait" in text
+
+
+def test_mad_dedup_lines_and_closewait_tcp_200_regexes():
+    mm1 = re.match(r"^(?:mad\s+(.+)|dedup\s+lines(?:\s+(.+))?)$", "mad 2, 4, 6, 8", re.I | re.DOTALL)
+    assert mm1 is not None and "2" in mm1.group(1) and "8" in mm1.group(1)
+    md1 = re.match(r"^(?:mad\s+(.+)|dedup\s+lines(?:\s+(.+))?)$", "dedup lines", re.I | re.DOTALL)
+    assert md1 is not None
+    assert re.search(r"\b(?:close\s*wait\s+(?:tcp\s+)?(?:connections?\s+)?count|tcp\s+close\s*wait\s+count)\b", "closewait tcp count") is not None
