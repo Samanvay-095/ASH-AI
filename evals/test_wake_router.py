@@ -1596,3 +1596,19 @@ def test_http_status_and_battery_health_regexes():
     assert mh2 is not None and mh2.group(1) == "502"
     assert re.search(r"\b(?:battery\s+health|battery\s+status|battery\s+info|battery\s+wear|charge\s+status)\b", "battery health") is not None
     assert re.search(r"\b(?:battery\s+health|battery\s+status|battery\s+info|battery\s+wear|charge\s+status)\b", "charge status") is not None
+
+
+def test_chmod_calculator_and_wifi_inspector_present():
+    text = _read_wake()
+    assert "Offline Unix Chmod Permission Calculator" in text
+    assert "Windows Wi-Fi Signal, SSID & Band Inspector" in text
+    assert "netsh wlan show interfaces" in text
+
+
+def test_chmod_calculator_and_wifi_inspector_regexes():
+    mc1 = re.match(r"^(?:explain\s+chmod|chmod(?:\s+(?:calc|info|explain))?)\s+([0-7]{3,4}|[rwx-]{9})$", "chmod 755", re.I)
+    assert mc1 is not None and mc1.group(1) == "755"
+    mc2 = re.match(r"^(?:explain\s+chmod|chmod(?:\s+(?:calc|info|explain))?)\s+([0-7]{3,4}|[rwx-]{9})$", "explain chmod rwxr-xr-x", re.I)
+    assert mc2 is not None and mc2.group(1) == "rwxr-xr-x"
+    assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wifi\s+info|wlan\s+status|wi-fi\s+status|wi-fi\s+signal)\b", "wifi status") is not None
+    assert re.search(r"\b(?:wifi\s+status|wifi\s+signal|wifi\s+info|wlan\s+status|wi-fi\s+status|wi-fi\s+signal)\b", "wifi signal") is not None

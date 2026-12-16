@@ -1518,6 +1518,7 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             "  JPath & USB/BT : 'flatten json' | 'json paths' | 'usb devices' | 'bluetooth devices'\n"
             "  JWT & Health   : 'decode jwt' | 'parse jwt <tok>' | 'ash diagnostics' | 'system snapshot'\n"
             "  HTTP & Battery : 'http status 429' | 'status code 502' | 'battery health' | 'battery status'\n"
+            "  Chmod & Wi-Fi  : 'chmod 755' | 'chmod rwxr-xr-x' | 'wifi status' | 'wifi signal'\n"
             "  Shutdown        : 'shut down yourself' | 'u can go to sleep now'\n"
         )
         print(_help_txt, flush=True)
@@ -1677,6 +1678,76 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             pass
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
+
+    # Offline Unix Chmod Permission Calculator ("chmod 755", "explain chmod 0644", "chmod rwxr-xr-x")
+    _m_chmod = re.match(r"^(?:explain\s+chmod|chmod(?:\s+(?:calc|info|explain))?)\s+([0-7]{3,4}|[rwx-]{9})$", command.strip(), re.I)
+    if _m_chmod:
+        _cm_arg = _m_chmod.group(1).strip()
+        _spec_bits = 0
+        if _cm_arg.isdigit():
+            _spec_bits = int(_cm_arg[0]) if len(_cm_arg) == 4 else 0
+            _digits = [int(ch) for ch in _cm_arg[-3:]]
+            _sym = "".join(
+                ("r" if d & 4 else "-") + ("w" if d & 2 else "-") + ("x" if d & 1 else "-")
+                for d in _digits
+            )
+            _oct_out = _cm_arg
+        else:
+            _sym = _cm_arg.lower()
+            _triads = [_sym[0:3], _sym[3:6], _sym[6:9]]
+            if not all(tr[0] in "r-" and tr[1] in "w-" and tr[2] in "x-" for tr in _triads):
+                return f"Master, '{_cm_arg}' is not a valid 9-character symbolic chmod mode (use r/w/x/- in order)."
+            _digits = [
+                (4 if tr[0] == "r" else 0) + (2 if tr[1] == "w" else 0) + (1 if tr[2] == "x" else 0)
+                for tr in _triads
+            ]
+            _oct_out = "".join(str(d) for d in _digits)
+
+        def _fmt_perm(d: int) -> str:
+            _parts = [p for bit, p in ((4, "read"), (2, "write"), (1, "exec")) if d & bit]
+            return "+".join(_parts) if _parts else "none"
+
+        _spec_note = ""
+        if _spec_bits:
+            _sp = [lbl for bit, lbl in ((4, "setuid"), (2, "setgid"), (1, "sticky")) if _spec_bits & bit]
+            if _sp:
+                _spec_note = f" | Special: {'+'.join(_sp)}"
+        _cm_out = (
+            f"chmod {_oct_out} ({_sym}) | "
+            f"Owner: {_fmt_perm(_digits[0])}, Group: {_fmt_perm(_digits[1])}, Other: {_fmt_perm(_digits[2])}"
+            f"{_spec_note}"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cm_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Chmod] {_cm_out} (copied to clipboard)", flush=True)
+        return f"{_cm_out} (copied to your clipboard), Master."
+
+    # Windows Wi-Fi Signal, SSID & Band Inspector ("wifi status", "wifi signal", "wifi info", "wlan status")
+    if re.search(r"\b(?:wifi\s+status|wifi\s+signal|wifi\s+info|wlan\s+status|wi-fi\s+status|wi-fi\s+signal)\b", _low_nl):
+        _ps_wifi = (
+            "$raw = @(netsh wlan show interfaces 2>$null); "
+            "$out = @(); "
+            "foreach ($ln in $raw) { "
+            "if ($ln -match '^\\s*([^:]+?)\\s*:\\s*(.+)$') { "
+            "$k = $Matches[1].Trim(); $v = $Matches[2].Trim(); "
+            "if ($k -in @('SSID','State','Radio type','Channel','Signal','Authentication') -or $k -like 'Receive rate*' -or $k -like 'Transmit rate*') { "
+            "$out += \"$($k): $v\" "
+            "} "
+            "} "
+            "}; "
+            "$out | Select-Object -First 10"
+        )
+        _rwifi = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_wifi],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _wlist102 = [ln.strip() for ln in (_rwifi.stdout or "").splitlines() if ln.strip()]
+        if _wlist102:
+            print(f"\n=== WI-FI INTERFACE STATUS ({len(_wlist102)}) ===\n  - " + "\n  - ".join(_wlist102), flush=True)
+            return f"Wi-Fi status: {'; '.join(_wlist102[:5])}, Master."
+        return "No active Wi-Fi interface details reported right now, Master."
 
     # Offline HTTP Status Code Lookup ("http status 429", "http code 502", "status code 403")
     _m_http = re.match(r"^(?:http\s+(?:status|code)|status\s+code)\s+(\d{3})$", command.strip(), re.I)
