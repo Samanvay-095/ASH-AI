@@ -1684,6 +1684,86 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Clipboard Entity Extractor ("extract urls", "extract emails", "extract ips")
+    _m_ext = re.match(r"^extract\s+(urls?|links?|emails?|ips?|ipv4s?)$", command.strip(), re.I)
+    if _m_ext:
+        _ext_kind = _m_ext.group(1).lower()
+        _rget_ex = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _ex_raw = (_rget_ex.stdout or "").strip()
+        if not _ex_raw:
+            return "Your clipboard is empty right now, Master."
+        if _ext_kind.startswith(("url", "link")):
+            _ex_pat = r"https?://[^\s<>\"'\]\)]+"
+            _ex_lbl = "URL"
+        elif _ext_kind.startswith("email"):
+            _ex_pat = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+            _ex_lbl = "email"
+        else:
+            _ex_pat = r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b"
+            _ex_lbl = "IPv4"
+        _ex_hits = list(dict.fromkeys(m.rstrip(".,;:!?") for m in re.findall(_ex_pat, _ex_raw)))
+        if not _ex_hits:
+            return f"No {_ex_lbl} matches were found in your clipboard, Master."
+        _ex_out = "\n".join(_ex_hits)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ex_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(
+            f"\n=== EXTRACTED {_ex_lbl.upper()}S ({len(_ex_hits)}) ===\n  - "
+            + "\n  - ".join(_ex_hits[:15])
+            + "\n(copied to clipboard)",
+            flush=True,
+        )
+        return f"Extracted {len(_ex_hits)} unique {_ex_lbl}(s) and copied them to your clipboard, Master."
+
+    # Windows Listening TCP Ports & Owning Process Inspector ("check port <num>", "who is using port <num>", "listening ports", "open ports")
+    _m_port = re.match(r"^(?:check\s+port|who\s+is\s+using\s+port|port\s+owner|port\s+info)\s+(\d{1,5})$", command.strip(), re.I)
+    _is_ports_all = bool(re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+ports)\b", _low_nl))
+    if _m_port or _is_ports_all:
+        if _m_port:
+            _pnum = int(_m_port.group(1))
+            if not (1 <= _pnum <= 65535):
+                return f"Master, port {_pnum} is outside the valid TCP range (1-65535)."
+            _ps_port = (
+                f"Get-NetTCPConnection -LocalPort {_pnum} -State Listen -ErrorAction SilentlyContinue | "
+                "ForEach-Object { "
+                "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+                "$pn = if ($p) { $p.ProcessName } else { 'unknown' }; "
+                "\"$($_.LocalAddress):$($_.LocalPort) -> $pn (PID $($_.OwningProcess))\" "
+                "} | Sort-Object -Unique"
+            )
+            _rport = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", _ps_port],
+                capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+            )
+            _plist109 = [ln.strip() for ln in (_rport.stdout or "").splitlines() if ln.strip()]
+            if _plist109:
+                print(f"\n=== PORT {_pnum} LISTENERS ===\n  - " + "\n  - ".join(_plist109), flush=True)
+                return f"Port {_pnum} is in use by: {'; '.join(_plist109[:3])}, Master."
+            return f"No local process is listening on TCP port {_pnum} right now, Master."
+        _ps_ports_all = (
+            "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
+            "Sort-Object LocalPort -Unique | Select-Object -First 15 | "
+            "ForEach-Object { "
+            "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "$pn = if ($p) { $p.ProcessName } else { 'unknown' }; "
+            "\":$($_.LocalPort) ($($_.LocalAddress)) -> $pn (PID $($_.OwningProcess))\" "
+            "}"
+        )
+        _rports = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ports_all],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _palist = [ln.strip() for ln in (_rports.stdout or "").splitlines() if ln.strip()]
+        if _palist:
+            print(f"\n=== LISTENING TCP PORTS ({len(_palist)}) ===\n  - " + "\n  - ".join(_palist), flush=True)
+            return f"Found {len(_palist)} listening TCP port(s): {'; '.join(_palist[:4])}, Master."
+        return "No listening TCP ports were reported right now, Master."
+
     # Clipboard Line Deduplicator & Sorter ("dedupe lines", "unique lines", "sort lines", "reverse lines")
     _m_lops = re.match(r"^(dedupe|unique|sort|reverse)\s+lines(?:\s+(asc|desc|unique))?$", command.strip(), re.I)
     if _m_lops:

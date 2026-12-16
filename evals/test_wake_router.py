@@ -1725,3 +1725,20 @@ def test_line_ops_and_network_adapters_regexes():
     assert ml2 is not None and ml2.group(1).lower() == "sort" and ml2.group(2).lower() == "desc"
     assert re.search(r"\b(?:network\s+adapters|mac\s+address|nic\s+info|ipconfig\s+info|active\s+adapters)\b", "network adapters") is not None
     assert re.search(r"\b(?:network\s+adapters|mac\s+address|nic\s+info|ipconfig\s+info|active\s+adapters)\b", "mac address") is not None
+
+
+def test_entity_extractor_and_listening_ports_present():
+    text = _read_wake()
+    assert "Clipboard Entity Extractor" in text
+    assert "Windows Listening TCP Ports & Owning Process Inspector" in text
+    assert "Get-NetTCPConnection" in text
+
+
+def test_entity_extractor_and_listening_ports_regexes():
+    me1 = re.match(r"^extract\s+(urls?|links?|emails?|ips?|ipv4s?)$", "extract urls", re.I)
+    assert me1 is not None and me1.group(1).lower() == "urls"
+    me2 = re.match(r"^extract\s+(urls?|links?|emails?|ips?|ipv4s?)$", "extract emails", re.I)
+    assert me2 is not None and me2.group(1).lower() == "emails"
+    mp1 = re.match(r"^(?:check\s+port|who\s+is\s+using\s+port|port\s+owner|port\s+info)\s+(\d{1,5})$", "check port 11434", re.I)
+    assert mp1 is not None and mp1.group(1) == "11434"
+    assert re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+ports)\b", "listening ports") is not None
