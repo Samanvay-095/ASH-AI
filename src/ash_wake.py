@@ -1660,6 +1660,25 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Windows Firewall Profiles Status Inspector ("firewall status", "firewall profiles", "check firewall")
+    if re.search(r"\b(?:firewall\s+status|firewall\s+profiles|check\s+firewall|defender\s+firewall)\b", _low_nl):
+        _ps_fw = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            "$st = if ($_.Enabled) { 'Enabled' } else { 'Disabled' }; "
+            "\"$($_.Name): $st (In:$($_.DefaultInboundAction) / Out:$($_.DefaultOutboundAction))\" "
+            "}"
+        )
+        _rfw = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fw],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _fwlist = [ln.strip() for ln in (_rfw.stdout or "").splitlines() if ln.strip()]
+        if _fwlist:
+            print(f"\n=== WINDOWS FIREWALL PROFILES ({len(_fwlist)}) ===\n  - " + "\n  - ".join(_fwlist), flush=True)
+            return f"Firewall profiles: {'; '.join(_fwlist)}, Master."
+        return "Master, I couldn't query Windows Firewall profiles right now."
+
     # Clipboard JSON Pretty-Printer & Minifier ("format json", "prettify json", "minify json")
     if re.search(r"\b(?:format\s+json|prettify\s+json|pretty\s+json|minify\s+json|compact\s+json)\b", _low_nl):
         import json as _json82
