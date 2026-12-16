@@ -2417,6 +2417,58 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Shannon Entropy & Line Joiner ("entropy 1,1,2,2", "join lines ,")
+    _m_ej214 = re.match(
+        r"^(?:entropy\s+(.+)|join\s+lines\s+(\S+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ej214:
+        if _m_ej214.group(1) is not None:
+            import math as _m214
+            from collections import Counter as _cnt214
+            _raw_en = re.findall(r"-?\d+(?:\.\d+)?", _m_ej214.group(1))
+            if not _raw_en:
+                return "Master, no values were found for entropy."
+            _freqs_en = _cnt214(_raw_en)
+            _tot_en = len(_raw_en)
+            _ent_v = -sum((c / _tot_en) * _m214.log2(c / _tot_en) for c in _freqs_en.values() if c > 0)
+            _ej214_out = f"{_ent_v:.6f}".rstrip("0").rstrip(".")
+            _ej214_lbl = f"Entropy ({_tot_en})"
+        else:
+            _jl_sep = _m_ej214.group(2)
+            _jl_in = (_m_ej214.group(3) or "").strip()
+            if not _jl_in or _jl_in.lower() == "clipboard":
+                _rget_ej = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _jl_in = (_rget_ej.stdout or "").strip()
+                if not _jl_in:
+                    return "Your clipboard is empty right now, Master."
+            _jl_items = [ln.strip() for ln in _jl_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ej214_out = _jl_sep.join(_jl_items)
+            _ej214_lbl = f"Joined lines ({len(_jl_items)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ej214_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ej214_lbl}] {_ej214_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ej214_lbl}: {_ej214_out[:90]} (copied to your clipboard), Master."
+
+    # Windows DNS Client Cache Entry Count Inspector ("dns cache count", "dnscache count")
+    if re.search(r"\b(?:dns\s*cache\s+count|dns\s+client\s+cache\s+count)\b", _low_nl):
+        _ps_dc = "(Get-DnsClientCache -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rdc214 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dc],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _dc214_out = (_rdc214.stdout or "").strip()
+        if _dc214_out:
+            print(f"\n=== DNS CACHE ===\n  - {_dc214_out} DNS cache entries", flush=True)
+            return f"DNS cache entries: {_dc214_out}, Master."
+        return "Master, I couldn't count DNS cache entries right now."
+
     # Offline Winsorized Mean & Line Slicer ("wmean 10 1,2,3,4,100", "slice lines 2 4")
     _m_ws213 = re.match(
         r"^(?:w(?:insor(?:ized)?)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|slice\s+lines\s+(-?\d+)\s+(-?\d+)(?:\s+(.+))?)$",

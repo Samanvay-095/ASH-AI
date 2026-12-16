@@ -3328,3 +3328,18 @@ def test_wmean_slice_lines_and_ip_summary_213_regexes():
     ms1 = re.match(r"^(?:w(?:insor(?:ized)?)?\s*-?mean\s+(\d+(?:\.\d+)?)\s+(.+)|slice\s+lines\s+(-?\d+)\s+(-?\d+)(?:\s+(.+))?)$", "slice lines 2 4", re.I | re.DOTALL)
     assert ms1 is not None and ms1.group(3) == "2" and ms1.group(4) == "4"
     assert re.search(r"\b(?:ip\s+summary|ip\s+addresses?\s+summary)\b", "ip summary") is not None
+
+
+def test_entropy_join_lines_and_dns_cache_count_214_present():
+    text = _read_wake()
+    assert "Offline Shannon Entropy & Line Joiner" in text
+    assert "Windows DNS Client Cache Entry Count Inspector" in text
+    assert "Get-DnsClientCache" in text
+
+
+def test_entropy_join_lines_and_dns_cache_count_214_regexes():
+    me1 = re.match(r"^(?:entropy\s+(.+)|join\s+lines\s+(\S+)(?:\s+(.+))?)$", "entropy 1, 1, 2, 2", re.I | re.DOTALL)
+    assert me1 is not None and "1" in me1.group(1) and "2" in me1.group(1)
+    mj1 = re.match(r"^(?:entropy\s+(.+)|join\s+lines\s+(\S+)(?:\s+(.+))?)$", "join lines ,", re.I | re.DOTALL)
+    assert mj1 is not None and mj1.group(2) == ","
+    assert re.search(r"\b(?:dns\s*cache\s+count|dns\s+client\s+cache\s+count)\b", "dns cache count") is not None
