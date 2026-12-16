@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline RMSLE & Alpha-Count Line Sorter ("rmsle 10,12,8", "sort by alpha count")
+    _m_ra234 = re.match(
+        r"^(?:rmsle\s+(.+)|sort\s+(?:by\s+)?alpha(?:betic)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ra234:
+        if _m_ra234.group(1) is not None:
+            import math as _m234
+            _raw_rmsle = re.findall(r"-?\d+(?:\.\d+)?", _m_ra234.group(1))
+            if not _raw_rmsle:
+                return "Master, no numbers were found for RMSLE."
+            _vals_rmsle = [float(x) for x in _raw_rmsle]
+            if any(x <= -1.0 for x in _vals_rmsle):
+                return "Master, RMSLE requires values greater than -1."
+            _mean_rmsle = sum(_vals_rmsle) / len(_vals_rmsle)
+            if _mean_rmsle <= -1.0:
+                return "Master, RMSLE mean must be greater than -1."
+            _lp_mean234 = _m234.log1p(_mean_rmsle)
+            _rmsle_v = _m234.sqrt(sum((_m234.log1p(x) - _lp_mean234) ** 2 for x in _vals_rmsle) / len(_vals_rmsle))
+            _ra234_out = f"{_rmsle_v:.6f}".rstrip("0").rstrip(".")
+            _ra234_lbl = f"RMSLE ({len(_vals_rmsle)})"
+        else:
+            _ac_dir234 = (_m_ra234.group(2) or "asc").lower()
+            _ac_in234 = (_m_ra234.group(3) or "").strip()
+            if not _ac_in234 or _ac_in234.lower() == "clipboard":
+                _rget_ra234 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ac_in234 = (_rget_ra234.stdout or "").strip()
+                if not _ac_in234:
+                    return "Your clipboard is empty right now, Master."
+            _ac_items234 = [ln.strip() for ln in _ac_in234.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ac_sorted234 = sorted(
+                _ac_items234,
+                key=lambda s: (sum(ch.isalpha() for ch in s), s.lower()),
+                reverse=(_ac_dir234 == "desc"),
+            )
+            _ra234_out = "\n".join(_ac_sorted234)
+            _ra234_lbl = f"Alpha-count sorted ({len(_ac_sorted234)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ra234_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ra234_lbl}] {_ra234_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ra234_lbl}: {_ra234_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Firewall Profile Summary Inspector ("inbound firewall summary")
+    if re.search(r"\binbound\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_ifs = (
+            "Get-NetFirewallRule -Direction Inbound -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rifs234 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ifs],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ifs_items = [ln.strip() for ln in (_rifs234.stdout or "").splitlines() if ln.strip()]
+        if _ifs_items:
+            _ifs234_out = ", ".join(_ifs_items)
+            print(f"\n=== INBOUND FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_ifs_items), flush=True)
+            return f"Inbound firewall summary: {_ifs234_out}, Master."
+        return "Master, I couldn't retrieve inbound firewall summary right now."
+
     # Offline MSLE & Digit-Count Line Sorter ("msle 10,12,8", "sort by digit count")
     _m_md233 = re.match(
         r"^(?:msle\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$",

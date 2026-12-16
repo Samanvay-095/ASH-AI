@@ -3628,3 +3628,18 @@ def test_msle_digit_count_and_enabled_firewall_summary_233_regexes():
     sd1 = re.match(r"^(?:msle\s+(.+)|sort\s+(?:by\s+)?digit(?:s)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by digit count", re.I | re.DOTALL)
     assert sd1 is not None
     assert re.search(r"\benabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "enabled firewall summary") is not None
+
+
+def test_rmsle_alpha_count_and_inbound_firewall_summary_234_present():
+    text = _read_wake()
+    assert "Offline RMSLE & Alpha-Count Line Sorter" in text
+    assert "Windows Inbound Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Direction Inbound" in text
+
+
+def test_rmsle_alpha_count_and_inbound_firewall_summary_234_regexes():
+    mr1 = re.match(r"^(?:rmsle\s+(.+)|sort\s+(?:by\s+)?alpha(?:betic)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "rmsle 10, 12, 8", re.I | re.DOTALL)
+    assert mr1 is not None and "10" in mr1.group(1) and "8" in mr1.group(1)
+    sa1 = re.match(r"^(?:rmsle\s+(.+)|sort\s+(?:by\s+)?alpha(?:betic)?\s+count(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by alpha count", re.I | re.DOTALL)
+    assert sa1 is not None
+    assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound firewall summary") is not None
