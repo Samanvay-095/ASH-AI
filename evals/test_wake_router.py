@@ -2802,3 +2802,17 @@ def test_math_time_and_ram_info_177_regexes():
     assert mm2 is not None
     assert re.search(r"\b(?:ram\s+(?:info|summary|status)|memory\s+(?:info|summary)|total\s+ram)\b", "ram info") is not None
     assert re.search(r"\b(?:ram\s+(?:info|summary|status)|memory\s+(?:info|summary)|total\s+ram)\b", "total ram") is not None
+
+
+def test_safe_calc_and_service_status_178_present():
+    text = _read_wake()
+    assert "Offline Safe Arithmetic Evaluator" in text
+    assert "Windows Service Status Inspector" in text
+    assert "Get-Service -Name" in text
+
+
+def test_safe_calc_and_service_status_178_regexes():
+    mc1 = re.match(r"^(?:eval|calc|calculate)\s+([0-9+\-*/().%^ \t]+)$", "eval 2^10 + 64", re.I)
+    assert mc1 is not None and "2^10" in mc1.group(1)
+    ms1 = re.match(r"^(?:check\s+)?service\s+([A-Za-z0-9_.\-]+)$", "service WinDefend", re.I)
+    assert ms1 is not None and ms1.group(1) == "WinDefend"

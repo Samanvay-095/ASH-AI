@@ -2417,6 +2417,54 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Safe Arithmetic Evaluator ("eval 2^10 + 64", "calc 15 * 24")
+    _m_ev178 = re.match(
+        r"^(?:eval|calc|calculate)\s+([0-9+\-*/().%^ \t]+)$",
+        command.strip(),
+        re.I,
+    )
+    if _m_ev178:
+        import ast as _ast178
+        import operator as _op178
+        _expr_raw = (_m_ev178.group(1) or "").strip().replace("^", "**")
+        _ops178 = {
+            _ast178.Add: _op178.add,
+            _ast178.Sub: _op178.sub,
+            _ast178.Mult: _op178.mul,
+            _ast178.Div: _op178.truediv,
+            _ast178.FloorDiv: _op178.floordiv,
+            _ast178.Mod: _op178.mod,
+            _ast178.Pow: _op178.pow,
+            _ast178.UAdd: _op178.pos,
+            _ast178.USub: _op178.neg,
+        }
+        def _eval_node178(_nd):
+            if isinstance(_nd, _ast178.Expression):
+                return _eval_node178(_nd.body)
+            if isinstance(_nd, _ast178.Constant) and isinstance(_nd.value, (int, float)) and not isinstance(_nd.value, bool):
+                return _nd.value
+            if isinstance(_nd, _ast178.BinOp) and type(_nd.op) in _ops178:
+                _l = _eval_node178(_nd.left)
+                _r = _eval_node178(_nd.right)
+                if isinstance(_nd.op, _ast178.Pow) and abs(_r) > 1000:
+                    raise ValueError("exponent too large")
+                return _ops178[type(_nd.op)](_l, _r)
+            if isinstance(_nd, _ast178.UnaryOp) and type(_nd.op) in _ops178:
+                return _ops178[type(_nd.op)](_eval_node178(_nd.operand))
+            raise ValueError("unsupported expression")
+        try:
+            _tree178 = _ast178.parse(_expr_raw, mode="eval")
+            _val178 = _eval_node178(_tree178)
+        except Exception as _eve178:
+            return f"Master, I couldn't evaluate '{_m_ev178.group(1).strip()}' ({_eve178})."
+        _ev_out = f"{_val178:.6f}".rstrip("0").rstrip(".") if isinstance(_val178, float) else str(_val178)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ev_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Calc] {_ev_out} (copied to clipboard)", flush=True)
+        return f"Result: {_ev_out} (copied to your clipboard), Master."
+
     # Offline Temp/Length Converter & Unix Timestamp Utility ("convert 100 c to f", "unix now", "from epoch 1700000000")
     _m_mt177 = re.match(
         r"^(?:convert\s+(-?\d+(?:\.\d+)?)\s*([cfkm]|mi|km)\s+(?:to|in)\s+([cfkm]|mi|km)|unix\s+now|from\s+epoch\s+(-?\d+))$",
