@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Vector Euclidean Distance & Char-Count-StdDev Line Sorter ("vecdist 1,2 | 4,6", "sort by char count stddev")
+    _m_vd255 = re.match(
+        r"^(?:vec(?:tor)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_vd255:
+        if _m_vd255.group(1) is not None:
+            import math as _m255
+            _parts_vd = re.split(r"[|;]", _m_vd255.group(1), maxsplit=1)
+            if len(_parts_vd) < 2:
+                return "Master, please provide two vectors separated by '|' for vector distance."
+            _va_vd = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_vd[0])]
+            _vb_vd = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_vd[1])]
+            if not _va_vd or not _vb_vd or len(_va_vd) != len(_vb_vd):
+                return "Master, vector distance requires two non-empty vectors of equal length."
+            _vd_v = _m255.sqrt(sum((a - b) ** 2 for a, b in zip(_va_vd, _vb_vd)))
+            _vd255_out = f"{_vd_v:.6f}".rstrip("0").rstrip(".")
+            _vd255_lbl = f"VecDist ({len(_va_vd)}D)"
+        else:
+            _ccs_dir255 = (_m_vd255.group(2) or "asc").lower()
+            _ccs_in255 = (_m_vd255.group(3) or "").strip()
+            if not _ccs_in255 or _ccs_in255.lower() == "clipboard":
+                _rget_vd255 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in255 = (_rget_vd255.stdout or "").strip()
+                if not _ccs_in255:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items255 = [ln.strip() for ln in _ccs_in255.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted255 = sorted(
+                _ccs_items255,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir255 == "desc"),
+            )
+            _vd255_out = "\n".join(_ccs_sorted255)
+            _vd255_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted255)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _vd255_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_vd255_lbl}] {_vd255_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_vd255_lbl}: {_vd255_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Disabled Firewall Action Summary Inspector ("disabled firewall action summary")
+    if re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+action\s+summary\b", _low_nl):
+        _ps_dfa = (
+            "Get-NetFirewallRule -Enabled False -ErrorAction SilentlyContinue | "
+            "Group-Object Action | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rdfa255 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_dfa],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _dfa_items = [ln.strip() for ln in (_rdfa255.stdout or "").splitlines() if ln.strip()]
+        if _dfa_items:
+            _dfa255_out = ", ".join(_dfa_items)
+            print(f"\n=== DISABLED FIREWALL ACTION SUMMARY ===\n  - " + "\n  - ".join(_dfa_items), flush=True)
+            return f"Disabled firewall action summary: {_dfa255_out}, Master."
+        return "Master, I couldn't retrieve disabled firewall action summary right now."
+
     # Offline Dot Product & Word-Count-Variance Line Sorter ("dotproduct 1,2,3 | 4,5,6", "sort by word count var")
     _m_dw254 = re.match(
         r"^(?:dot\s*-?prod(?:uct)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

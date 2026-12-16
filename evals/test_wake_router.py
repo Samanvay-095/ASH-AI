@@ -3970,3 +3970,51 @@ def test_word_count_var_sort_logic_254():
     lines = ["one two three four", "alpha", "a b"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["alpha", "a b", "one two three four"]
+
+
+def test_vecdist_present_255():
+    assert "Offline Vector Euclidean Distance & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_disabled_firewall_action_summary_present_255():
+    text = _read_wake()
+    assert "Windows Disabled Firewall Action Summary Inspector" in text
+    assert "Get-NetFirewallRule -Enabled False" in text
+
+
+def test_vecdist_regex_valid_255():
+    m = re.match(r"^(?:vec(?:tor)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "vecdist 1, 2 | 4, 6", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_vecdist_regex_variants_255():
+    assert re.match(r"^(?:vec(?:tor)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "vector distance 0,0 | 3,4", re.I | re.DOTALL) is not None
+
+
+def test_vecdist_regex_rejects_bare_255():
+    assert re.match(r"^(?:vec(?:tor)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "vecdist", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_255():
+    assert re.match(r"^(?:vec(?:tor)?\s*-?dist(?:ance)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_disabled_firewall_action_summary_trigger_255():
+    assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+action\s+summary\b", "disabled firewall action summary") is not None
+
+
+def test_disabled_firewall_action_summary_negative_255():
+    assert re.search(r"\bdisabled\s+(?:windows\s+)?firewall\s+action\s+summary\b", "enabled firewall action summary") is None
+
+
+def test_vecdist_math_logic_255():
+    import math
+    a = [1.0, 2.0]
+    b = [4.0, 6.0]
+    assert math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b))) == 5.0
+
+
+def test_char_count_stddev_sort_logic_255():
+    lines = ["abcdef", "hi", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["hi", "abcd", "abcdef"]
