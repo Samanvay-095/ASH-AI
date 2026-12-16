@@ -1709,3 +1709,19 @@ def test_case_converter_and_env_vars_regexes():
     me1 = re.match(r"^(?:env\s+var|get\s+env|check\s+env)\s+([A-Za-z_][A-Za-z0-9_.-]{0,63})$", "env var USERNAME", re.I)
     assert me1 is not None and me1.group(1) == "USERNAME"
     assert re.search(r"\b(?:list\s+env\s+vars|windows\s+env\s+vars|env\s+vars|environment\s+variables)\b", "list env vars") is not None
+
+
+def test_line_ops_and_network_adapters_present():
+    text = _read_wake()
+    assert "Clipboard Line Deduplicator & Sorter" in text
+    assert "Windows Active Network Adapters & IP/MAC Inspector" in text
+    assert "Get-NetAdapter" in text
+
+
+def test_line_ops_and_network_adapters_regexes():
+    ml1 = re.match(r"^(dedupe|unique|sort|reverse)\s+lines(?:\s+(asc|desc|unique))?$", "dedupe lines", re.I)
+    assert ml1 is not None and ml1.group(1).lower() == "dedupe"
+    ml2 = re.match(r"^(dedupe|unique|sort|reverse)\s+lines(?:\s+(asc|desc|unique))?$", "sort lines desc", re.I)
+    assert ml2 is not None and ml2.group(1).lower() == "sort" and ml2.group(2).lower() == "desc"
+    assert re.search(r"\b(?:network\s+adapters|mac\s+address|nic\s+info|ipconfig\s+info|active\s+adapters)\b", "network adapters") is not None
+    assert re.search(r"\b(?:network\s+adapters|mac\s+address|nic\s+info|ipconfig\s+info|active\s+adapters)\b", "mac address") is not None

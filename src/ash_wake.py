@@ -1684,6 +1684,60 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print("\n" + "\n".join(_lines), flush=True)
         return "Status briefing ready, Master: " + (", ".join(_spoken) if _spoken else "all systems checked") + "."
 
+    # Clipboard Line Deduplicator & Sorter ("dedupe lines", "unique lines", "sort lines", "reverse lines")
+    _m_lops = re.match(r"^(dedupe|unique|sort|reverse)\s+lines(?:\s+(asc|desc|unique))?$", command.strip(), re.I)
+    if _m_lops:
+        _lop = _m_lops.group(1).lower()
+        _lmod = (_m_lops.group(2) or "").lower()
+        _rget_l = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        _l_raw = (_rget_l.stdout or "").rstrip("\r\n")
+        if not _l_raw.strip():
+            return "Your clipboard is empty right now, Master."
+        _orig_lines = _l_raw.splitlines()
+        if _lop in ("dedupe", "unique"):
+            _res_lines = list(dict.fromkeys(_orig_lines))
+            _removed = len(_orig_lines) - len(_res_lines)
+            _l_desc = f"Deduplicated {len(_orig_lines)} -> {len(_res_lines)} line(s) ({_removed} duplicate(s) removed)"
+        elif _lop == "reverse":
+            _res_lines = list(reversed(_orig_lines))
+            _l_desc = f"Reversed {len(_res_lines)} line(s)"
+        else:
+            _work = list(dict.fromkeys(_orig_lines)) if _lmod == "unique" else list(_orig_lines)
+            _res_lines = sorted(_work, key=lambda s: s.lower(), reverse=(_lmod == "desc"))
+            _l_desc = f"Sorted {len(_res_lines)} line(s) ({_lmod or 'asc'})"
+        _l_out = "\n".join(_res_lines)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _l_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[Lines] {_l_desc} (copied to clipboard)", flush=True)
+        return f"{_l_desc} and copied to your clipboard, Master."
+
+    # Windows Active Network Adapters & IP/MAC Inspector ("network adapters", "mac address", "nic info", "ipconfig info")
+    if re.search(r"\b(?:network\s+adapters|mac\s+address|nic\s+info|ipconfig\s+info|active\s+adapters)\b", _low_nl):
+        _ps_nic = (
+            "Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | "
+            "ForEach-Object { "
+            "$ifIdx = $_.ifIndex; "
+            "$ips = @(Get-NetIPAddress -InterfaceIndex $ifIdx -AddressFamily IPv4 -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.IPAddress)/$($_.PrefixLength)\" }); "
+            "$ipStr = if ($ips.Count -gt 0) { $ips -join ', ' } else { 'no IPv4' }; "
+            "\"$($_.Name) ($($_.InterfaceDescription)) | IP: $ipStr | MAC: $($_.MacAddress) | Speed: $($_.LinkSpeed)\" "
+            "} | Select-Object -First 8"
+        )
+        _rnic = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_nic],
+            capture_output=True, text=True, timeout=6, creationflags=0x08000000,
+        )
+        _nlist108 = [ln.strip() for ln in (_rnic.stdout or "").splitlines() if ln.strip()]
+        if _nlist108:
+            print(f"\n=== ACTIVE NETWORK ADAPTERS ({len(_nlist108)}) ===\n  - " + "\n  - ".join(_nlist108), flush=True)
+            return f"Found {len(_nlist108)} active network adapter(s): {'; '.join(_nlist108[:2])}, Master."
+        return "No active Windows network adapters found right now, Master."
+
     # Clipboard Identifier Case Converter ("to snake <text>", "to camel <text>", "to pascal <text>", "to kebab <text>", "to screaming <text>")
     _m_case = re.match(
         r"^(?:convert\s+)?to\s+(snake|camel|pascal|kebab|screaming)(?:\s+case(?=\s|$))?(?:\s+(.+))?$",
