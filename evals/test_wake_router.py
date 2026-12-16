@@ -2657,3 +2657,21 @@ def test_roman_codec_and_volume_info_regexes():
     assert mr2 is not None and mr2.group(1).lower() == "from" and mr2.group(2) == "MMXXVI"
     assert re.search(r"\b(?:mounted\s+drives|volume\s+info|drive\s+letters|volumes\s+info)\b", "volume info") is not None
     assert re.search(r"\b(?:mounted\s+drives|volume\s+info|drive\s+letters|volumes\s+info)\b", "drive letters") is not None
+
+
+def test_json_path_and_installed_apps_present():
+    text = _read_wake()
+    assert "Offline JSON Path & Key Inspector" in text
+    assert "Windows Installed Programs Inspector" in text
+    assert "DisplayName" in text
+
+
+def test_json_path_and_installed_apps_regexes():
+    mj1 = re.match(r"^json\s+(keys|get)(?:\s+(.+))?$", "json keys", re.I)
+    assert mj1 is not None and mj1.group(1).lower() == "keys" and mj1.group(2) is None
+    mj2 = re.match(r"^json\s+(keys|get)(?:\s+(.+))?$", "json get user.name :: {\"user\":{\"name\":\"Ash\"}}", re.I)
+    assert mj2 is not None and mj2.group(1).lower() == "get" and "user.name" in mj2.group(2)
+    ma1 = re.match(r"^(?:installed\s+(?:apps|programs|software)|list\s+apps)(?:\s+([A-Za-z0-9_.\-+ ]+))?$", "installed apps", re.I)
+    assert ma1 is not None and ma1.group(1) is None
+    ma2 = re.match(r"^(?:installed\s+(?:apps|programs|software)|list\s+apps)(?:\s+([A-Za-z0-9_.\-+ ]+))?$", "installed apps python", re.I)
+    assert ma2 is not None and ma2.group(1) == "python"

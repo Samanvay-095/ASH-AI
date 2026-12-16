@@ -1779,6 +1779,67 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print(f"\n[{_cs_lbl}] {_cs_out} (copied to clipboard)", flush=True)
         return f"{_cs_lbl}: {_cs_out} (copied to your clipboard), Master."
 
+    # Offline JSON Path & Key Inspector ("json keys", "json get <path>")
+    _m_jp169 = re.match(
+        r"^json\s+(keys|get)(?:\s+(.+))?$",
+        command.strip(),
+        re.I,
+    )
+    if _m_jp169:
+        import json as _json169
+        _jp_act = _m_jp169.group(1).lower()
+        _jp_arg = (_m_jp169.group(2) or "").strip()
+        _jp_path = ""
+        _jp_raw = ""
+        if _jp_act == "get":
+            if "::" in _jp_arg:
+                _jp_path, _jp_raw = [p.strip() for p in _jp_arg.split("::", 1)]
+            else:
+                _jp_path = _jp_arg
+        else:
+            _jp_raw = _jp_arg
+        if not _jp_raw or _jp_raw.lower() == "clipboard":
+            _rget_jp = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _jp_raw = (_rget_jp.stdout or "").strip()
+            if not _jp_raw:
+                return "Your clipboard is empty right now, Master."
+        try:
+            _jp_obj = _json169.loads(_jp_raw)
+        except Exception as _jpe169:
+            return f"Master, invalid JSON input ({_jpe169})."
+        if _jp_act == "keys":
+            if isinstance(_jp_obj, dict):
+                _jp_out = ", ".join(str(k) for k in _jp_obj.keys()) or "(empty object)"
+                _jp_lbl = f"JSON keys ({len(_jp_obj)})"
+            elif isinstance(_jp_obj, list):
+                _jp_out = f"list[{len(_jp_obj)}]"
+                _jp_lbl = "JSON root"
+            else:
+                _jp_out = type(_jp_obj).__name__
+                _jp_lbl = "JSON type"
+        else:
+            if not _jp_path:
+                return "Master, please specify a dot-separated JSON path after 'json get'."
+            _cur_jp = _jp_obj
+            for _seg in _jp_path.split("."):
+                if isinstance(_cur_jp, dict) and _seg in _cur_jp:
+                    _cur_jp = _cur_jp[_seg]
+                elif isinstance(_cur_jp, list) and _seg.isdigit() and int(_seg) < len(_cur_jp):
+                    _cur_jp = _cur_jp[int(_seg)]
+                else:
+                    return f"Master, JSON path '{_jp_path}' was not found."
+            _jp_out = _json169.dumps(_cur_jp, ensure_ascii=False) if not isinstance(_cur_jp, str) else _cur_jp
+            _jp_lbl = f"JSON '{_jp_path}'"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _jp_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_jp_lbl}] {_jp_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_jp_lbl}: {_jp_out[:90]} (copied to your clipboard), Master."
+
     # Offline Roman Numeral Encoder & Decoder ("to roman 2026", "from roman MMXXVI")
     _m_rm168 = re.match(
         r"^(to|from)\s+roman(?:\s+(.+))?$",
