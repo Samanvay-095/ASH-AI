@@ -3418,3 +3418,18 @@ def test_ci_prefix_lines_and_netprofile_summary_219_regexes():
     mp1 = re.match(r"^(?:ci\s+(.+)|prefix\s+lines\s+(\S+)(?:\s+(.+))?)$", "prefix lines #", re.I | re.DOTALL)
     assert mp1 is not None and mp1.group(2) == "#"
     assert re.search(r"\b(?:net(?:work)?\s*profiles?\s+summary|connection\s+profiles?\s+summary)\b", "netprofile summary") is not None
+
+
+def test_tci_suffix_lines_and_firewall_rule_count_220_present():
+    text = _read_wake()
+    assert "Offline T-Interval Mean & Line Suffixer" in text
+    assert "Windows Firewall Rule Count Inspector" in text
+    assert "Get-NetFirewallRule" in text
+
+
+def test_tci_suffix_lines_and_firewall_rule_count_220_regexes():
+    mt1 = re.match(r"^(?:tci\s+(.+)|suffix\s+lines\s+(\S+)(?:\s+(.+))?)$", "tci 10, 12, 14", re.I | re.DOTALL)
+    assert mt1 is not None and "10" in mt1.group(1) and "14" in mt1.group(1)
+    ms1 = re.match(r"^(?:tci\s+(.+)|suffix\s+lines\s+(\S+)(?:\s+(.+))?)$", "suffix lines ;", re.I | re.DOTALL)
+    assert ms1 is not None and ms1.group(2) == ";"
+    assert re.search(r"\b(?:windows\s+)?firewall\s+rules?\s+count\b", "firewall rule count") is not None

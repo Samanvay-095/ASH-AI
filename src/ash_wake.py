@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline T-Interval Mean & Line Suffixer ("tci 10,12,14", "suffix lines ;")
+    _m_ts220 = re.match(
+        r"^(?:tci\s+(.+)|suffix\s+lines\s+(\S+)(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ts220:
+        if _m_ts220.group(1) is not None:
+            import math as _m220
+            _raw_tc = re.findall(r"-?\d+(?:\.\d+)?", _m_ts220.group(1))
+            if len(_raw_tc) < 2:
+                return "Master, please provide at least two numbers for t-interval."
+            _vals_tc = [float(x) for x in _raw_tc]
+            _n_tc = len(_vals_tc)
+            _mean_tc = sum(_vals_tc) / _n_tc
+            _ssd_tc = _m220.sqrt(sum((x - _mean_tc) ** 2 for x in _vals_tc) / (_n_tc - 1))
+            _t_crit_table = {
+                1: 12.706204736, 2: 4.30265273, 3: 3.182446305, 4: 2.776445105, 5: 2.570581836,
+                6: 2.446911851, 7: 2.364624252, 8: 2.306004135, 9: 2.262157163, 10: 2.228138852,
+                11: 2.20098516, 12: 2.17881283, 13: 2.160368656, 14: 2.144786688, 15: 2.131449546,
+                16: 2.119905299, 17: 2.109815578, 18: 2.10092204, 19: 2.093024054, 20: 2.085963447,
+                21: 2.079613845, 22: 2.073873068, 23: 2.06865761, 24: 2.063898562, 25: 2.059538553,
+                26: 2.055529439, 27: 2.051830516, 28: 2.048407142, 29: 2.045229642, 30: 2.042272456,
+            }
+            _df_tc = _n_tc - 1
+            _t_crit = _t_crit_table.get(_df_tc, 1.959963984540054)
+            _moe_tc = _t_crit * (_ssd_tc / _m220.sqrt(_n_tc))
+            _lo_tc = f"{(_mean_tc - _moe_tc):.6f}".rstrip("0").rstrip(".")
+            _hi_tc = f"{(_mean_tc + _moe_tc):.6f}".rstrip("0").rstrip(".")
+            _ts220_out = f"[{_lo_tc}, {_hi_tc}]"
+            _ts220_lbl = f"95% T-CI ({_n_tc})"
+        else:
+            _sx_str = _m_ts220.group(2)
+            _sx_in = (_m_ts220.group(3) or "").strip()
+            if not _sx_in or _sx_in.lower() == "clipboard":
+                _rget_ts = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _sx_in = (_rget_ts.stdout or "").strip()
+                if not _sx_in:
+                    return "Your clipboard is empty right now, Master."
+            _sx_items = [ln.strip() for ln in _sx_in.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _sx_suffixed = [f"{ln}{_sx_str}" for ln in _sx_items]
+            _ts220_out = "\n".join(_sx_suffixed)
+            _ts220_lbl = f"Suffixed lines ({len(_sx_suffixed)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ts220_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ts220_lbl}] {_ts220_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ts220_lbl}: {_ts220_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Rule Count Inspector ("firewall rule count", "firewall rules count")
+    if re.search(r"\b(?:windows\s+)?firewall\s+rules?\s+count\b", _low_nl):
+        _ps_fc = "(Get-NetFirewallRule -ErrorAction SilentlyContinue | Measure-Object).Count"
+        _rfc220 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fc],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _fc220_out = (_rfc220.stdout or "").strip()
+        if _fc220_out:
+            print(f"\n=== FIREWALL RULES ===\n  - {_fc220_out} firewall rules", flush=True)
+            return f"Firewall rules: {_fc220_out}, Master."
+        return "Master, I couldn't count firewall rules right now."
+
     # Offline 95% CI & Line Prefixer ("ci 10,12,14", "prefix lines > ")
     _m_cp219 = re.match(
         r"^(?:ci\s+(.+)|prefix\s+lines\s+(\S+)(?:\s+(.+))?)$",
