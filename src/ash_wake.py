@@ -2417,6 +2417,50 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Dot Product & Word-Count-Variance Line Sorter ("dotproduct 1,2,3 | 4,5,6", "sort by word count var")
+    _m_dw254 = re.match(
+        r"^(?:dot\s*-?prod(?:uct)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_dw254:
+        if _m_dw254.group(1) is not None:
+            _parts_dot = re.split(r"[|;]", _m_dw254.group(1), maxsplit=1)
+            if len(_parts_dot) < 2:
+                return "Master, please provide two vectors separated by '|' for dot product."
+            _va_dot = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_dot[0])]
+            _vb_dot = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_dot[1])]
+            if not _va_dot or not _vb_dot or len(_va_dot) != len(_vb_dot):
+                return "Master, dot product requires two non-empty vectors of equal length."
+            _dot_v = sum(a * b for a, b in zip(_va_dot, _vb_dot))
+            _dw254_out = f"{_dot_v:.6f}".rstrip("0").rstrip(".")
+            _dw254_lbl = f"DotProd ({len(_va_dot)}D)"
+        else:
+            _wcv_dir254 = (_m_dw254.group(2) or "asc").lower()
+            _wcv_in254 = (_m_dw254.group(3) or "").strip()
+            if not _wcv_in254 or _wcv_in254.lower() == "clipboard":
+                _rget_dw254 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcv_in254 = (_rget_dw254.stdout or "").strip()
+                if not _wcv_in254:
+                    return "Your clipboard is empty right now, Master."
+            _wcv_items254 = [ln.strip() for ln in _wcv_in254.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcv_sorted254 = sorted(
+                _wcv_items254,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcv_dir254 == "desc"),
+            )
+            _dw254_out = "\n".join(_wcv_sorted254)
+            _dw254_lbl = f"Word-count-var sorted ({len(_wcv_sorted254)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _dw254_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_dw254_lbl}] {_dw254_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_dw254_lbl}: {_dw254_out[:90]} (copied to your clipboard), Master."
+
     # Offline Cosine Similarity & Char-Count-StdDev Line Sorter ("cosinesim 1,2,3 | 2,4,6", "sort by char count stddev")
     _m_cs253 = re.match(
         r"^(?:cosine\s*-?sim(?:ilarity)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

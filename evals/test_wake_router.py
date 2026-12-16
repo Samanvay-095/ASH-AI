@@ -3928,3 +3928,45 @@ def test_cosinesim_char_count_stddev_and_inbound_firewall_profile_summary_253_re
     sc1 = re.match(r"^(?:cosine\s*-?sim(?:ilarity)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev", re.I | re.DOTALL)
     assert sc1 is not None
     assert re.search(r"\binbound\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "inbound firewall profile summary") is not None
+
+
+def test_dotproduct_present_254():
+    assert "Offline Dot Product & Word-Count-Variance Line Sorter" in _read_wake()
+
+
+def test_outbound_firewall_profile_summary_present_254():
+    text = _read_wake()
+    assert "Windows Outbound Firewall Profile Summary Inspector" in text
+    assert "Get-NetFirewallRule -Direction Outbound" in text
+
+
+def test_dotproduct_regex_valid_254():
+    m = re.match(r"^(?:dot\s*-?prod(?:uct)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "dotproduct 1, 2, 3 | 4, 5, 6", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_dotproduct_regex_rejects_invalid_254():
+    assert re.match(r"^(?:dot\s*-?prod(?:uct)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "dotproduct", re.I | re.DOTALL) is None
+
+
+def test_word_count_var_sort_regex_asc_desc_254():
+    ma = re.match(r"^(?:dot\s*-?prod(?:uct)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count var asc", re.I | re.DOTALL)
+    md = re.match(r"^(?:dot\s*-?prod(?:uct)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+var(?:iance)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count variance desc", re.I | re.DOTALL)
+    assert ma is not None and ma.group(2) == "asc"
+    assert md is not None and md.group(2) == "desc"
+
+
+def test_outbound_firewall_profile_summary_trigger_254():
+    assert re.search(r"\boutbound\s+(?:windows\s+)?firewall\s+profile\s+summary\b", "outbound firewall profile summary") is not None
+
+
+def test_dotproduct_math_logic_254():
+    a = [1.0, 2.0, 3.0]
+    b = [4.0, 5.0, 6.0]
+    assert sum(x * y for x, y in zip(a, b)) == 32.0
+
+
+def test_word_count_var_sort_logic_254():
+    lines = ["one two three four", "alpha", "a b"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["alpha", "a b", "one two three four"]
