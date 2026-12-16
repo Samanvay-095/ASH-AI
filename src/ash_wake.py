@@ -1779,6 +1779,46 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         print(f"\n[{_cs_lbl}] {_cs_out} (copied to clipboard)", flush=True)
         return f"{_cs_lbl}: {_cs_out} (copied to your clipboard), Master."
 
+    # Offline Regex Match & Extract Utility ("regex test <pattern> :: <text>", "regex match <pattern>")
+    _m_rx173 = re.match(
+        r"^regex\s+(?:test|match|find)(?:\s+(.+))?$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rx173:
+        import re as _re173
+        _rx_arg = (_m_rx173.group(1) or "").strip()
+        if "::" in _rx_arg:
+            _rx_pat, _rx_txt = [p.strip() for p in _rx_arg.split("::", 1)]
+        else:
+            _rx_pat = _rx_arg
+            _rget_rx = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+            )
+            _rx_txt = (_rget_rx.stdout or "").strip()
+        if not _rx_pat:
+            return "Master, please provide a regular expression pattern."
+        if not _rx_txt:
+            return "Your clipboard is empty right now, Master."
+        try:
+            _compiled_rx = _re173.compile(_rx_pat)
+            _hits_rx = _compiled_rx.findall(_rx_txt)
+        except _re173.error as _rxe173:
+            return f"Master, invalid regex pattern ({_rxe173})."
+        _flat_hits = [
+            " | ".join(str(x) for x in h if x != "") if isinstance(h, tuple) else str(h)
+            for h in _hits_rx
+        ]
+        _rx_out = "\n".join(_flat_hits) if _flat_hits else "(no matches)"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rx_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        _rx_lbl = f"Regex matches ({len(_flat_hits)})"
+        print(f"\n[{_rx_lbl}] {_rx_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rx_lbl}: {_rx_out[:90]} (copied to your clipboard), Master."
+
     # Offline Line Deduplicator & Sorter ("dedupe lines", "sort lines", "sort lines desc")
     _m_ln172 = re.match(
         r"^(dedupe|sort)\s+lines(?:\s+(asc|desc))?(?:\s+(.+))?$",

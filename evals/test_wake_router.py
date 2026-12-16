@@ -2722,3 +2722,19 @@ def test_lines_utility_and_tcp_ports_regexes():
     mp1 = re.match(r"^(?:check|inspect|test)\s+port\s+(\d{1,5})$", "check port 11434", re.I)
     assert mp1 is not None and mp1.group(1) == "11434"
     assert re.search(r"\b(?:listening\s+ports|open\s+ports|tcp\s+listeners)\b", "listening ports") is not None
+
+
+def test_regex_utility_and_top_ram_present():
+    text = _read_wake()
+    assert "Offline Regex Match & Extract Utility" in text
+    assert "Windows Top Memory Processes Inspector" in text
+    assert "WorkingSet64" in text
+
+
+def test_regex_utility_and_top_ram_regexes():
+    mr1 = re.match(r"^regex\s+(?:test|match|find)(?:\s+(.+))?$", "regex test \\d+ :: ash 2026", re.I | re.DOTALL)
+    assert mr1 is not None and "\\d+" in mr1.group(1) and "ash 2026" in mr1.group(1)
+    mr2 = re.match(r"^regex\s+(?:test|match|find)(?:\s+(.+))?$", "regex match [a-z]+", re.I | re.DOTALL)
+    assert mr2 is not None and mr2.group(1) == "[a-z]+"
+    assert re.search(r"\b(?:top\s+(?:ram|memory|processes)|ram\s+processes|memory\s+processes)\b", "top ram") is not None
+    assert re.search(r"\b(?:top\s+(?:ram|memory|processes)|ram\s+processes|memory\s+processes)\b", "top memory") is not None
