@@ -96,13 +96,85 @@ INSPECTOR_DISPATCH: List[Tuple[str, str, str]] = [
         "Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | "
         "ForEach-Object { \"Charge=$($_.EstimatedChargeRemaining)% Status=$($_.BatteryStatus)\" }",
     ),
+    (
+        r"\bsystem\s+health\s+snapshot\b",
+        "System health snapshot",
+        "$os=Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
+        "$cpu=(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Measure-Object LoadPercentage -Average).Average; "
+        "if($os){ \"CPU=$([math]::Round($cpu,1))% FreeRAM=$([math]::Round($os.FreePhysicalMemory/1MB,2))GB/$([math]::Round($os.TotalVisibleMemorySize/1MB,2))GB\" }",
+    ),
+    (
+        r"\bdisk\s+space\s+summary\b",
+        "Disk space summary",
+        "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | "
+        "ForEach-Object { \"$($_.DeviceID) $([math]::Round($_.FreeSpace/1GB,1))GB free / $([math]::Round($_.Size/1GB,1))GB\" }",
+    ),
+    (
+        r"\bnetwork\s+adapters?\s+summary\b",
+        "Network adapters summary",
+        "Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | "
+        "Select-Object -First 6 | ForEach-Object { \"$($_.Name)=$($_.LinkSpeed)\" }",
+    ),
+    (
+        r"\bgpu\s+status\s+summary\b",
+        "GPU status summary",
+        "Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
+        "Select-Object -First 4 | ForEach-Object { \"$($_.Name) ($($_.Status))\" }",
+    ),
 ]
 
 
 def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str]:
-    """Handle table-driven offline metrics and Windows inspectors."""
+    """Handle table-driven offline metrics, clipboard utilities, and Windows inspectors."""
     cmd = command.strip()
     low = cmd.lower()
+
+    if re.search(r"\b(?:dispatch\s+help|list\s+dispatch\s+commands)\b", low):
+        metrics = ", ".join(sorted(METRIC_DISPATCH.keys()))
+        inspectors = ", ".join(title for _, title, _ in INSPECTOR_DISPATCH)
+        return (
+            f"Dispatch metrics: {metrics}. "
+            f"Inspectors: {inspectors}. "
+            f"Utilities: who is on port <port>, clipboard stats, Master."
+        )
+
+    if re.search(r"\bclipboard\s+stats?\b", low):
+        res = run_fn(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+        )
+        raw = (res.stdout or "").strip()
+        if not raw:
+            return "Your clipboard is empty right now, Master."
+        lines = raw.replace("\r\n", "\n").splitlines()
+        words = re.findall(r"\S+", raw)
+        unique_words = len({w.lower() for w in words})
+        return (
+            f"Clipboard stats: {len(lines)} lines, {len(words)} words "
+            f"({unique_words} unique), {len(raw)} chars, Master."
+        )
+
+    m_port = re.search(r"\b(?:who\s+is\s+on|check)\s+port\s+(\d{1,5})\b", low)
+    if m_port:
+        port = int(m_port.group(1))
+        if not (1 <= port <= 65535):
+            return "Master, port number must be between 1 and 65535."
+        ps_port = (
+            f"Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | "
+            "Select-Object -First 6 | ForEach-Object { "
+            "$p=Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "\"$($_.State):$($p.ProcessName)(PID $($_.OwningProcess))\" }"
+        )
+        res = run_fn(
+            ["powershell", "-NoProfile", "-Command", ps_port],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        items = [ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip()]
+        if items:
+            joined = ", ".join(items)
+            print(f"\n=== PORT {port} ===\n  - " + "\n  - ".join(items), flush=True)
+            return f"Port {port}: {joined}, Master."
+        return f"Nothing appears to be listening on port {port}, Master."
 
     m = re.match(
         r"^(wave\s*-?hedges|motyka|ruzicka|clark|pearson)(?:\s+-?(?:dist(?:ance)?|sim(?:ilarity)?|corr(?:elation)?))?\s+(.+)$",

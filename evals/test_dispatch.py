@@ -55,6 +55,10 @@ def test_dispatch_metrics_invalid_input(cmd):
         ("top cpu processes", "python=42.1s\nsystem=18.0s", "python=42.1s"),
         ("startup apps summary", "OneDrive\nDiscord", "OneDrive, Discord"),
         ("battery health summary", "Charge=87% Status=2", "Charge=87%"),
+        ("system health snapshot", "CPU=14.2% FreeRAM=8.5GB/16.0GB", "CPU=14.2%"),
+        ("disk space summary", "C: 120.4GB free / 476.9GB", "120.4GB free"),
+        ("network adapters summary", "Wi-Fi=866 Mbps", "Wi-Fi=866 Mbps"),
+        ("gpu status summary", "NVIDIA GeForce RTX 4060 (OK)", "RTX 4060"),
     ],
 )
 def test_dispatch_inspectors_end_to_end(cmd, sample_stdout, expected_fragment):
@@ -62,6 +66,46 @@ def test_dispatch_inspectors_end_to_end(cmd, sample_stdout, expected_fragment):
     out = handle_dispatch_command(cmd, run_fn=runner)
     assert out is not None and expected_fragment in out
     assert len(calls) == 1
+
+
+def test_dispatch_port_lookup_active():
+    runner, calls = _fake_run("Listen:python(PID 4242)")
+    out = handle_dispatch_command("who is on port 8080", run_fn=runner)
+    assert out is not None and "Port 8080: Listen:python(PID 4242)" in out
+    assert len(calls) == 1
+
+
+def test_dispatch_port_lookup_empty():
+    runner, _ = _fake_run("")
+    out = handle_dispatch_command("check port 9999", run_fn=runner)
+    assert out is not None and "Nothing appears to be listening on port 9999" in out
+
+
+def test_dispatch_port_lookup_invalid():
+    runner, calls = _fake_run()
+    out = handle_dispatch_command("check port 70000", run_fn=runner)
+    assert out is not None and "between 1 and 65535" in out
+    assert len(calls) == 0
+
+
+def test_dispatch_clipboard_stats():
+    runner, calls = _fake_run("hello world\nhello ash")
+    out = handle_dispatch_command("clipboard stats", run_fn=runner)
+    assert out is not None and "2 lines, 4 words (3 unique)" in out
+    assert len(calls) == 1
+
+
+def test_dispatch_clipboard_stats_empty():
+    runner, _ = _fake_run("   ")
+    out = handle_dispatch_command("clipboard stats", run_fn=runner)
+    assert out is not None and "clipboard is empty" in out
+
+
+def test_dispatch_help():
+    runner, calls = _fake_run()
+    out = handle_dispatch_command("dispatch help", run_fn=runner)
+    assert out is not None and "pearson" in out and "System health snapshot" in out
+    assert len(calls) == 0
 
 
 def test_dispatch_inspector_empty_fallback():
@@ -80,4 +124,4 @@ def test_dispatch_hook_present_in_wake():
     wake_src = (Path(__file__).resolve().parents[1] / "src" / "ash_wake.py").read_text(encoding="utf-8")
     assert "Unified Dispatch Table Hook (ash_dispatch.py: metrics + Windows inspectors)" in wake_src
     assert len(METRIC_DISPATCH) >= 5
-    assert len(INSPECTOR_DISPATCH) >= 5
+    assert len(INSPECTOR_DISPATCH) >= 9
