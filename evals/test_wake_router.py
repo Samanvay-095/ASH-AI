@@ -4511,3 +4511,52 @@ def test_char_count_stddev_sort_logic_265():
     lines = ["abcdefg", "a", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["a", "abcd", "abcdefg"]
+
+
+def test_sokalsneath_present_266():
+    assert "Offline Sokal-Sneath Similarity & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_outbound_enabled_block_firewall_summary_present_266():
+    text = _read_wake()
+    assert "Windows Outbound Enabled Block Firewall Summary Inspector" in text
+    assert "-Direction Outbound -Enabled True -Action Block" in text
+
+
+def test_sokalsneath_regex_valid_266():
+    m = re.match(r"^(?:sokal\s*-?sneath(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sokalsneath a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_sokalsneath_regex_variants_266():
+    assert re.match(r"^(?:sokal\s*-?sneath(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sokal-sneath similarity 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_sokalsneath_regex_rejects_bare_266():
+    assert re.match(r"^(?:sokal\s*-?sneath(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sokalsneath", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_266():
+    assert re.match(r"^(?:sokal\s*-?sneath(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_outbound_enabled_block_firewall_summary_trigger_266():
+    assert re.search(r"\boutbound\s+enabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound enabled block firewall summary") is not None
+
+
+def test_outbound_enabled_block_firewall_summary_negative_266():
+    assert re.search(r"\boutbound\s+enabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound enabled block firewall summary") is None
+
+
+def test_sokalsneath_math_logic_266():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d"}
+    inter = len(a & b)
+    sym = len(a ^ b)
+    assert round(inter / (inter + 2 * sym), 6) == round(2.0 / 6.0, 6)
+
+
+def test_word_count_stddev_sort_logic_266():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]

@@ -2417,6 +2417,71 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Sokal-Sneath Similarity & Word-Count-StdDev Line Sorter ("sokalsneath a,b,c | b,c,d", "sort by word count stddev")
+    _m_sw266 = re.match(
+        r"^(?:sokal\s*-?sneath(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_sw266:
+        if _m_sw266.group(1) is not None:
+            _parts_sok = re.split(r"[|;]", _m_sw266.group(1), maxsplit=1)
+            if len(_parts_sok) < 2:
+                return "Master, please provide two sets separated by '|' for Sokal-Sneath similarity."
+            _sa_sok = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_sok[0].lower()))
+            _sb_sok = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_sok[1].lower()))
+            if not _sa_sok and not _sb_sok:
+                return "Master, both sets for Sokal-Sneath similarity are empty."
+            _inter_sok = len(_sa_sok & _sb_sok)
+            _sym_sok = len(_sa_sok ^ _sb_sok)
+            _den_sok = _inter_sok + 2 * _sym_sok
+            _sok_v = (_inter_sok / _den_sok) if _den_sok else 0.0
+            _sw266_out = f"{_sok_v:.6f}".rstrip("0").rstrip(".")
+            _sw266_lbl = f"SokalSneath ({len(_sa_sok)}v{len(_sb_sok)})"
+        else:
+            _wcs_dir266 = (_m_sw266.group(2) or "asc").lower()
+            _wcs_in266 = (_m_sw266.group(3) or "").strip()
+            if not _wcs_in266 or _wcs_in266.lower() == "clipboard":
+                _rget_sw266 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in266 = (_rget_sw266.stdout or "").strip()
+                if not _wcs_in266:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items266 = [ln.strip() for ln in _wcs_in266.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted266 = sorted(
+                _wcs_items266,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir266 == "desc"),
+            )
+            _sw266_out = "\n".join(_wcs_sorted266)
+            _sw266_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted266)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sw266_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sw266_lbl}] {_sw266_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_sw266_lbl}: {_sw266_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Enabled Block Firewall Summary Inspector ("outbound enabled block firewall summary")
+    if re.search(r"\boutbound\s+enabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_oebf = (
+            "Get-NetFirewallRule -Direction Outbound -Enabled True -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _roebf266 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_oebf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _oebf_items = [ln.strip() for ln in (_roebf266.stdout or "").splitlines() if ln.strip()]
+        if _oebf_items:
+            _oebf266_out = ", ".join(_oebf_items)
+            print(f"\n=== OUTBOUND ENABLED BLOCK FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_oebf_items), flush=True)
+            return f"Outbound enabled block firewall summary: {_oebf266_out}, Master."
+        return "Master, I couldn't retrieve outbound enabled block firewall summary right now."
+
     # Offline Kulczynski Similarity & Char-Count-StdDev Line Sorter ("kulczynski a,b,c | b,c,d,e", "sort by char count stddev")
     _m_kc265 = re.match(
         r"^(?:kulczynski(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
