@@ -2417,6 +2417,71 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Rogers-Tanimoto Similarity & Char-Count-StdDev Line Sorter ("rogerstanimoto a,b,c | b,c,d", "sort by char count stddev")
+    _m_rc267 = re.match(
+        r"^(?:rogers\s*-?tanimoto(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_rc267:
+        if _m_rc267.group(1) is not None:
+            _parts_rt = re.split(r"[|;]", _m_rc267.group(1), maxsplit=1)
+            if len(_parts_rt) < 2:
+                return "Master, please provide two sets separated by '|' for Rogers-Tanimoto similarity."
+            _sa_rt = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_rt[0].lower()))
+            _sb_rt = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_rt[1].lower()))
+            if not _sa_rt and not _sb_rt:
+                return "Master, both sets for Rogers-Tanimoto similarity are empty."
+            _inter_rt = len(_sa_rt & _sb_rt)
+            _sym_rt = len(_sa_rt ^ _sb_rt)
+            _den_rt = _inter_rt + 2 * _sym_rt
+            _rt_v = (_inter_rt / _den_rt) if _den_rt else 0.0
+            _rc267_out = f"{_rt_v:.6f}".rstrip("0").rstrip(".")
+            _rc267_lbl = f"RogersTanimoto ({len(_sa_rt)}v{len(_sb_rt)})"
+        else:
+            _ccs_dir267 = (_m_rc267.group(2) or "asc").lower()
+            _ccs_in267 = (_m_rc267.group(3) or "").strip()
+            if not _ccs_in267 or _ccs_in267.lower() == "clipboard":
+                _rget_rc267 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in267 = (_rget_rc267.stdout or "").strip()
+                if not _ccs_in267:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items267 = [ln.strip() for ln in _ccs_in267.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted267 = sorted(
+                _ccs_items267,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir267 == "desc"),
+            )
+            _rc267_out = "\n".join(_ccs_sorted267)
+            _rc267_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted267)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _rc267_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_rc267_lbl}] {_rc267_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_rc267_lbl}: {_rc267_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Disabled Allow Firewall Summary Inspector ("inbound disabled allow firewall summary")
+    if re.search(r"\binbound\s+disabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_idaf = (
+            "Get-NetFirewallRule -Direction Inbound -Enabled False -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _ridaf267 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_idaf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _idaf_items = [ln.strip() for ln in (_ridaf267.stdout or "").splitlines() if ln.strip()]
+        if _idaf_items:
+            _idaf267_out = ", ".join(_idaf_items)
+            print(f"\n=== INBOUND DISABLED ALLOW FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_idaf_items), flush=True)
+            return f"Inbound disabled allow firewall summary: {_idaf267_out}, Master."
+        return "Master, I couldn't retrieve inbound disabled allow firewall summary right now."
+
     # Offline Sokal-Sneath Similarity & Word-Count-StdDev Line Sorter ("sokalsneath a,b,c | b,c,d", "sort by word count stddev")
     _m_sw266 = re.match(
         r"^(?:sokal\s*-?sneath(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

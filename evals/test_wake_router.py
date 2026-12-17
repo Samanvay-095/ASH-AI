@@ -4560,3 +4560,52 @@ def test_word_count_stddev_sort_logic_266():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_rogerstanimoto_present_267():
+    assert "Offline Rogers-Tanimoto Similarity & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_inbound_disabled_allow_firewall_summary_present_267():
+    text = _read_wake()
+    assert "Windows Inbound Disabled Allow Firewall Summary Inspector" in text
+    assert "-Direction Inbound -Enabled False -Action Allow" in text
+
+
+def test_rogerstanimoto_regex_valid_267():
+    m = re.match(r"^(?:rogers\s*-?tanimoto(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "rogerstanimoto a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_rogerstanimoto_regex_variants_267():
+    assert re.match(r"^(?:rogers\s*-?tanimoto(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "rogers-tanimoto similarity 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_rogerstanimoto_regex_rejects_bare_267():
+    assert re.match(r"^(?:rogers\s*-?tanimoto(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "rogerstanimoto", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_267():
+    assert re.match(r"^(?:rogers\s*-?tanimoto(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_inbound_disabled_allow_firewall_summary_trigger_267():
+    assert re.search(r"\binbound\s+disabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound disabled allow firewall summary") is not None
+
+
+def test_inbound_disabled_allow_firewall_summary_negative_267():
+    assert re.search(r"\binbound\s+disabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound disabled allow firewall summary") is None
+
+
+def test_rogerstanimoto_math_logic_267():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d"}
+    inter = len(a & b)
+    sym = len(a ^ b)
+    assert round(inter / (inter + 2 * sym), 6) == round(2.0 / 6.0, 6)
+
+
+def test_char_count_stddev_sort_logic_267():
+    lines = ["abcdefg", "x", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["x", "abcd", "abcdefg"]
