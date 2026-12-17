@@ -4656,3 +4656,52 @@ def test_word_count_stddev_sort_logic_268():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_tversky_present_269():
+    assert "Offline Tversky Index & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_inbound_disabled_block_firewall_summary_present_269():
+    text = _read_wake()
+    assert "Windows Inbound Disabled Block Firewall Summary Inspector" in text
+    assert "-Direction Inbound -Enabled False -Action Block" in text
+
+
+def test_tversky_regex_valid_269():
+    m = re.match(r"^(?:tversky(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "tversky a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_tversky_regex_variants_269():
+    assert re.match(r"^(?:tversky(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "tversky index 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_tversky_regex_rejects_bare_269():
+    assert re.match(r"^(?:tversky(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "tversky", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_269():
+    assert re.match(r"^(?:tversky(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_inbound_disabled_block_firewall_summary_trigger_269():
+    assert re.search(r"\binbound\s+disabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound disabled block firewall summary") is not None
+
+
+def test_inbound_disabled_block_firewall_summary_negative_269():
+    assert re.search(r"\binbound\s+disabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound disabled block firewall summary") is None
+
+
+def test_tversky_math_logic_269():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d"}
+    inter = len(a & b)
+    den = inter + 0.5 * len(a - b) + 0.5 * len(b - a)
+    assert round(inter / den, 6) == round(2.0 / 3.0, 6)
+
+
+def test_char_count_stddev_sort_logic_269():
+    lines = ["abcdefg", "k", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["k", "abcd", "abcdefg"]

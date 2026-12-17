@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Tversky Index & Char-Count-StdDev Line Sorter ("tversky a,b,c | b,c,d", "sort by char count stddev")
+    _m_tc269 = re.match(
+        r"^(?:tversky(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_tc269:
+        if _m_tc269.group(1) is not None:
+            _parts_tv = re.split(r"[|;]", _m_tc269.group(1), maxsplit=1)
+            if len(_parts_tv) < 2:
+                return "Master, please provide two sets separated by '|' for Tversky index."
+            _sa_tv = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_tv[0].lower()))
+            _sb_tv = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_tv[1].lower()))
+            if not _sa_tv and not _sb_tv:
+                return "Master, both sets for Tversky index are empty."
+            _inter_tv = len(_sa_tv & _sb_tv)
+            _diff_ab = len(_sa_tv - _sb_tv)
+            _diff_ba = len(_sb_tv - _sa_tv)
+            _den_tv = _inter_tv + 0.5 * _diff_ab + 0.5 * _diff_ba
+            _tv_v = (_inter_tv / _den_tv) if _den_tv else 0.0
+            _tc269_out = f"{_tv_v:.6f}".rstrip("0").rstrip(".")
+            _tc269_lbl = f"Tversky ({len(_sa_tv)}v{len(_sb_tv)})"
+        else:
+            _ccs_dir269 = (_m_tc269.group(2) or "asc").lower()
+            _ccs_in269 = (_m_tc269.group(3) or "").strip()
+            if not _ccs_in269 or _ccs_in269.lower() == "clipboard":
+                _rget_tc269 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in269 = (_rget_tc269.stdout or "").strip()
+                if not _ccs_in269:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items269 = [ln.strip() for ln in _ccs_in269.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted269 = sorted(
+                _ccs_items269,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir269 == "desc"),
+            )
+            _tc269_out = "\n".join(_ccs_sorted269)
+            _tc269_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted269)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _tc269_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_tc269_lbl}] {_tc269_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_tc269_lbl}: {_tc269_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Disabled Block Firewall Summary Inspector ("inbound disabled block firewall summary")
+    if re.search(r"\binbound\s+disabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_idbf = (
+            "Get-NetFirewallRule -Direction Inbound -Enabled False -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _ridbf269 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_idbf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _idbf_items = [ln.strip() for ln in (_ridbf269.stdout or "").splitlines() if ln.strip()]
+        if _idbf_items:
+            _idbf269_out = ", ".join(_idbf_items)
+            print(f"\n=== INBOUND DISABLED BLOCK FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_idbf_items), flush=True)
+            return f"Inbound disabled block firewall summary: {_idbf269_out}, Master."
+        return "Master, I couldn't retrieve inbound disabled block firewall summary right now."
+
     # Offline Braun-Blanquet Similarity & Word-Count-StdDev Line Sorter ("braunblanquet a,b,c | b,c,d", "sort by word count stddev")
     _m_bw268 = re.match(
         r"^(?:braun\s*-?blanquet(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
