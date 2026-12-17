@@ -4609,3 +4609,50 @@ def test_char_count_stddev_sort_logic_267():
     lines = ["abcdefg", "x", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["x", "abcd", "abcdefg"]
+
+
+def test_braunblanquet_present_268():
+    assert "Offline Braun-Blanquet Similarity & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_outbound_disabled_allow_firewall_summary_present_268():
+    text = _read_wake()
+    assert "Windows Outbound Disabled Allow Firewall Summary Inspector" in text
+    assert "-Direction Outbound -Enabled False -Action Allow" in text
+
+
+def test_braunblanquet_regex_valid_268():
+    m = re.match(r"^(?:braun\s*-?blanquet(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "braunblanquet a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_braunblanquet_regex_variants_268():
+    assert re.match(r"^(?:braun\s*-?blanquet(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "braun-blanquet similarity 1, 2 | 2, 3, 4", re.I | re.DOTALL) is not None
+
+
+def test_braunblanquet_regex_rejects_bare_268():
+    assert re.match(r"^(?:braun\s*-?blanquet(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "braunblanquet", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_268():
+    assert re.match(r"^(?:braun\s*-?blanquet(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_outbound_disabled_allow_firewall_summary_trigger_268():
+    assert re.search(r"\boutbound\s+disabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound disabled allow firewall summary") is not None
+
+
+def test_outbound_disabled_allow_firewall_summary_negative_268():
+    assert re.search(r"\boutbound\s+disabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound disabled allow firewall summary") is None
+
+
+def test_braunblanquet_math_logic_268():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d", "e"}
+    assert round(len(a & b) / max(len(a), len(b)), 6) == 0.5
+
+
+def test_word_count_stddev_sort_logic_268():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]

@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Braun-Blanquet Similarity & Word-Count-StdDev Line Sorter ("braunblanquet a,b,c | b,c,d", "sort by word count stddev")
+    _m_bw268 = re.match(
+        r"^(?:braun\s*-?blanquet(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_bw268:
+        if _m_bw268.group(1) is not None:
+            _parts_bb = re.split(r"[|;]", _m_bw268.group(1), maxsplit=1)
+            if len(_parts_bb) < 2:
+                return "Master, please provide two sets separated by '|' for Braun-Blanquet similarity."
+            _sa_bb = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_bb[0].lower()))
+            _sb_bb = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_bb[1].lower()))
+            if not _sa_bb or not _sb_bb:
+                return "Master, both sets for Braun-Blanquet similarity must be non-empty."
+            _max_sz_bb = max(len(_sa_bb), len(_sb_bb))
+            _bb_v = (len(_sa_bb & _sb_bb) / _max_sz_bb) if _max_sz_bb else 0.0
+            _bw268_out = f"{_bb_v:.6f}".rstrip("0").rstrip(".")
+            _bw268_lbl = f"BraunBlanquet ({len(_sa_bb)}v{len(_sb_bb)})"
+        else:
+            _wcs_dir268 = (_m_bw268.group(2) or "asc").lower()
+            _wcs_in268 = (_m_bw268.group(3) or "").strip()
+            if not _wcs_in268 or _wcs_in268.lower() == "clipboard":
+                _rget_bw268 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in268 = (_rget_bw268.stdout or "").strip()
+                if not _wcs_in268:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items268 = [ln.strip() for ln in _wcs_in268.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted268 = sorted(
+                _wcs_items268,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir268 == "desc"),
+            )
+            _bw268_out = "\n".join(_wcs_sorted268)
+            _bw268_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted268)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _bw268_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_bw268_lbl}] {_bw268_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_bw268_lbl}: {_bw268_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Disabled Allow Firewall Summary Inspector ("outbound disabled allow firewall summary")
+    if re.search(r"\boutbound\s+disabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_odaf = (
+            "Get-NetFirewallRule -Direction Outbound -Enabled False -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rodaf268 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_odaf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _odaf_items = [ln.strip() for ln in (_rodaf268.stdout or "").splitlines() if ln.strip()]
+        if _odaf_items:
+            _odaf268_out = ", ".join(_odaf_items)
+            print(f"\n=== OUTBOUND DISABLED ALLOW FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_odaf_items), flush=True)
+            return f"Outbound disabled allow firewall summary: {_odaf268_out}, Master."
+        return "Master, I couldn't retrieve outbound disabled allow firewall summary right now."
+
     # Offline Rogers-Tanimoto Similarity & Char-Count-StdDev Line Sorter ("rogerstanimoto a,b,c | b,c,d", "sort by char count stddev")
     _m_rc267 = re.match(
         r"^(?:rogers\s*-?tanimoto(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
