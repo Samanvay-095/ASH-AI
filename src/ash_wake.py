@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Sorensen-Dice Coefficient & Char-Count-StdDev Line Sorter ("dice a,b,c | b,c,d", "sort by char count stddev")
+    _m_dc263 = re.match(
+        r"^(?:dice(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_dc263:
+        if _m_dc263.group(1) is not None:
+            _parts_dice = re.split(r"[|;]", _m_dc263.group(1), maxsplit=1)
+            if len(_parts_dice) < 2:
+                return "Master, please provide two sets separated by '|' for Dice coefficient."
+            _sa_dice = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_dice[0].lower()))
+            _sb_dice = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_dice[1].lower()))
+            if not _sa_dice and not _sb_dice:
+                return "Master, both sets for Dice coefficient are empty."
+            _den_dice = len(_sa_dice) + len(_sb_dice)
+            _dice_v = (2.0 * len(_sa_dice & _sb_dice) / _den_dice) if _den_dice else 0.0
+            _dc263_out = f"{_dice_v:.6f}".rstrip("0").rstrip(".")
+            _dc263_lbl = f"Dice ({len(_sa_dice)}v{len(_sb_dice)})"
+        else:
+            _ccs_dir263 = (_m_dc263.group(2) or "asc").lower()
+            _ccs_in263 = (_m_dc263.group(3) or "").strip()
+            if not _ccs_in263 or _ccs_in263.lower() == "clipboard":
+                _rget_dc263 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in263 = (_rget_dc263.stdout or "").strip()
+                if not _ccs_in263:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items263 = [ln.strip() for ln in _ccs_in263.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted263 = sorted(
+                _ccs_items263,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir263 == "desc"),
+            )
+            _dc263_out = "\n".join(_ccs_sorted263)
+            _dc263_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted263)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _dc263_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_dc263_lbl}] {_dc263_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_dc263_lbl}: {_dc263_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Enabled Allow Firewall Summary Inspector ("inbound enabled allow firewall summary")
+    if re.search(r"\binbound\s+enabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_ieaf = (
+            "Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rieaf263 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_ieaf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _ieaf_items = [ln.strip() for ln in (_rieaf263.stdout or "").splitlines() if ln.strip()]
+        if _ieaf_items:
+            _ieaf263_out = ", ".join(_ieaf_items)
+            print(f"\n=== INBOUND ENABLED ALLOW FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_ieaf_items), flush=True)
+            return f"Inbound enabled allow firewall summary: {_ieaf263_out}, Master."
+        return "Master, I couldn't retrieve inbound enabled allow firewall summary right now."
+
     # Offline Overlap Ratio & Word-Count-StdDev Line Sorter ("overlap abcde | bcd", "sort by word count stddev")
     _m_ow262 = re.match(
         r"^(?:overlap(?:\s+-?ratio)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

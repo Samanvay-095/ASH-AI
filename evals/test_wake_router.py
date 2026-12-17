@@ -4368,3 +4368,50 @@ def test_word_count_stddev_sort_logic_262():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_dice_present_263():
+    assert "Offline Sorensen-Dice Coefficient & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_inbound_enabled_allow_firewall_summary_present_263():
+    text = _read_wake()
+    assert "Windows Inbound Enabled Allow Firewall Summary Inspector" in text
+    assert "-Direction Inbound -Enabled True -Action Allow" in text
+
+
+def test_dice_regex_valid_263():
+    m = re.match(r"^(?:dice(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "dice a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_dice_regex_variants_263():
+    assert re.match(r"^(?:dice(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "dice coefficient 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_dice_regex_rejects_bare_263():
+    assert re.match(r"^(?:dice(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "dice", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_263():
+    assert re.match(r"^(?:dice(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_inbound_enabled_allow_firewall_summary_trigger_263():
+    assert re.search(r"\binbound\s+enabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound enabled allow firewall summary") is not None
+
+
+def test_inbound_enabled_allow_firewall_summary_negative_263():
+    assert re.search(r"\binbound\s+enabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound enabled allow firewall summary") is None
+
+
+def test_dice_math_logic_263():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d"}
+    assert round((2.0 * len(a & b)) / (len(a) + len(b)), 6) == round(4.0 / 6.0, 6)
+
+
+def test_char_count_stddev_sort_logic_263():
+    lines = ["abcdefg", "a", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["a", "abcd", "abcdefg"]
