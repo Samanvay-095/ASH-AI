@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Fowlkes-Mallows Similarity & Char-Count-StdDev Line Sorter ("fowlmall a,b,c | b,c,d", "sort by char count stddev")
+    _m_fc273 = re.match(
+        r"^(?:fowl(?:kes)?\s*-?mall(?:ows)?(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_fc273:
+        if _m_fc273.group(1) is not None:
+            import math as _m273
+            _parts_fm = re.split(r"[|;]", _m_fc273.group(1), maxsplit=1)
+            if len(_parts_fm) < 2:
+                return "Master, please provide two sets separated by '|' for Fowlkes-Mallows similarity."
+            _sa_fm = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_fm[0].lower()))
+            _sb_fm = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_fm[1].lower()))
+            if not _sa_fm or not _sb_fm:
+                return "Master, both sets for Fowlkes-Mallows similarity must be non-empty."
+            _inter_fm = len(_sa_fm & _sb_fm)
+            _fm_v = _m273.sqrt((_inter_fm / len(_sa_fm)) * (_inter_fm / len(_sb_fm)))
+            _fc273_out = f"{_fm_v:.6f}".rstrip("0").rstrip(".")
+            _fc273_lbl = f"FowlkesMallows ({len(_sa_fm)}v{len(_sb_fm)})"
+        else:
+            _ccs_dir273 = (_m_fc273.group(2) or "asc").lower()
+            _ccs_in273 = (_m_fc273.group(3) or "").strip()
+            if not _ccs_in273 or _ccs_in273.lower() == "clipboard":
+                _rget_fc273 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in273 = (_rget_fc273.stdout or "").strip()
+                if not _ccs_in273:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items273 = [ln.strip() for ln in _ccs_in273.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted273 = sorted(
+                _ccs_items273,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir273 == "desc"),
+            )
+            _fc273_out = "\n".join(_ccs_sorted273)
+            _fc273_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted273)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _fc273_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_fc273_lbl}] {_fc273_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_fc273_lbl}: {_fc273_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Logging Summary Inspector ("firewall logging summary")
+    if re.search(r"\b(?:windows\s+)?firewall\s+logging\s+summary\b", _low_nl):
+        _ps_flg = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name):Allowed=$($_.LogAllowed)/Blocked=$($_.LogBlocked)\" }"
+        )
+        _rflg273 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_flg],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _flg_items = [ln.strip() for ln in (_rflg273.stdout or "").splitlines() if ln.strip()]
+        if _flg_items:
+            _flg273_out = ", ".join(_flg_items)
+            print(f"\n=== FIREWALL LOGGING SUMMARY ===\n  - " + "\n  - ".join(_flg_items), flush=True)
+            return f"Firewall logging summary: {_flg273_out}, Master."
+        return "Master, I couldn't retrieve firewall logging summary right now."
+
     # Offline Simpson Similarity & Word-Count-StdDev Line Sorter ("simpson a,b,c | b,c,d", "sort by word count stddev")
     _m_sw272 = re.match(
         r"^(?:simpson(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?|index))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

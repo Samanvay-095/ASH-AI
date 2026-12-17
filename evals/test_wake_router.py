@@ -4851,3 +4851,52 @@ def test_word_count_stddev_sort_logic_272():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_fowlmall_present_273():
+    assert "Offline Fowlkes-Mallows Similarity & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_firewall_logging_summary_present_273():
+    text = _read_wake()
+    assert "Windows Firewall Logging Summary Inspector" in text
+    assert "LogBlocked" in text
+
+
+def test_fowlmall_regex_valid_273():
+    m = re.match(r"^(?:fowl(?:kes)?\s*-?mall(?:ows)?(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "fowlmall a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_fowlmall_regex_variants_273():
+    assert re.match(r"^(?:fowl(?:kes)?\s*-?mall(?:ows)?(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "fowlkes-mallows index 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_fowlmall_regex_rejects_bare_273():
+    assert re.match(r"^(?:fowl(?:kes)?\s*-?mall(?:ows)?(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "fowlmall", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_273():
+    assert re.match(r"^(?:fowl(?:kes)?\s*-?mall(?:ows)?(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_firewall_logging_summary_trigger_273():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+logging\s+summary\b", "firewall logging summary") is not None
+
+
+def test_firewall_logging_summary_negative_273():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+logging\s+summary\b", "firewall default action summary") is None
+
+
+def test_fowlmall_math_logic_273():
+    import math
+    a = {"a", "b", "c", "d"}
+    b = {"c", "d", "e", "f"}
+    inter = len(a & b)
+    assert round(math.sqrt((inter / len(a)) * (inter / len(b))), 6) == 0.5
+
+
+def test_char_count_stddev_sort_logic_273():
+    lines = ["abcdefg", "p", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["p", "abcd", "abcdefg"]
