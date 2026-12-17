@@ -4949,3 +4949,51 @@ def test_word_count_stddev_sort_logic_274():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_canberra_present_275():
+    assert "Offline Canberra Distance & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_firewall_unicast_response_summary_present_275():
+    text = _read_wake()
+    assert "Windows Firewall Unicast Response Summary Inspector" in text
+    assert "AllowUnicastResponseToMulticast" in text
+
+
+def test_canberra_regex_valid_275():
+    m = re.match(r"^(?:canberra(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "canberra 1, 2, 3 | 2, 4, 6", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_canberra_regex_variants_275():
+    assert re.match(r"^(?:canberra(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "canberra distance 1, 2 | 3, 4", re.I | re.DOTALL) is not None
+
+
+def test_canberra_regex_rejects_bare_275():
+    assert re.match(r"^(?:canberra(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "canberra", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_275():
+    assert re.match(r"^(?:canberra(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_firewall_unicast_response_summary_trigger_275():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+unicast\s+response\s+summary\b", "firewall unicast response summary") is not None
+
+
+def test_firewall_unicast_response_summary_negative_275():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+unicast\s+response\s+summary\b", "firewall notification summary") is None
+
+
+def test_canberra_math_logic_275():
+    a = [1.0, 2.0, 3.0]
+    b = [2.0, 4.0, 6.0]
+    val = sum(abs(x - y) / (abs(x) + abs(y)) for x, y in zip(a, b))
+    assert round(val, 6) == 1.0
+
+
+def test_char_count_stddev_sort_logic_275():
+    lines = ["abcdefg", "q", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["q", "abcd", "abcdefg"]

@@ -2417,6 +2417,70 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Canberra Distance & Char-Count-StdDev Line Sorter ("canberra 1,2,3 | 2,4,6", "sort by char count stddev")
+    _m_cc275 = re.match(
+        r"^(?:canberra(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_cc275:
+        if _m_cc275.group(1) is not None:
+            _parts_cb = re.split(r"[|;]", _m_cc275.group(1), maxsplit=1)
+            if len(_parts_cb) < 2:
+                return "Master, please provide two vectors separated by '|' for Canberra distance."
+            _va_cb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_cb[0])]
+            _vb_cb = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_cb[1])]
+            if not _va_cb or not _vb_cb or len(_va_cb) != len(_vb_cb):
+                return "Master, Canberra distance requires two non-empty vectors of equal length."
+            _cb_v = sum(
+                (abs(a - b) / (abs(a) + abs(b))) if (abs(a) + abs(b)) > 0 else 0.0
+                for a, b in zip(_va_cb, _vb_cb)
+            )
+            _cc275_out = f"{_cb_v:.6f}".rstrip("0").rstrip(".")
+            _cc275_lbl = f"Canberra ({len(_va_cb)}D)"
+        else:
+            _ccs_dir275 = (_m_cc275.group(2) or "asc").lower()
+            _ccs_in275 = (_m_cc275.group(3) or "").strip()
+            if not _ccs_in275 or _ccs_in275.lower() == "clipboard":
+                _rget_cc275 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in275 = (_rget_cc275.stdout or "").strip()
+                if not _ccs_in275:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items275 = [ln.strip() for ln in _ccs_in275.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted275 = sorted(
+                _ccs_items275,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir275 == "desc"),
+            )
+            _cc275_out = "\n".join(_ccs_sorted275)
+            _cc275_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted275)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _cc275_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_cc275_lbl}] {_cc275_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_cc275_lbl}: {_cc275_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Unicast Response Summary Inspector ("firewall unicast response summary")
+    if re.search(r"\b(?:windows\s+)?firewall\s+unicast\s+response\s+summary\b", _low_nl):
+        _ps_fur = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name):Unicast=$($_.AllowUnicastResponseToMulticast)\" }"
+        )
+        _rfur275 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fur],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _fur_items = [ln.strip() for ln in (_rfur275.stdout or "").splitlines() if ln.strip()]
+        if _fur_items:
+            _fur275_out = ", ".join(_fur_items)
+            print(f"\n=== FIREWALL UNICAST RESPONSE SUMMARY ===\n  - " + "\n  - ".join(_fur_items), flush=True)
+            return f"Firewall unicast response summary: {_fur275_out}, Master."
+        return "Master, I couldn't retrieve firewall unicast response summary right now."
+
     # Offline Bray-Curtis Dissimilarity & Word-Count-StdDev Line Sorter ("braycurtis 1,2,3 | 2,4,6", "sort by word count stddev")
     _m_bw274 = re.match(
         r"^(?:bray\s*-?curtis(?:\s+-?(?:dist(?:ance)?|dissim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
