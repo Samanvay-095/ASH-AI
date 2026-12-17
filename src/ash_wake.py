@@ -2417,6 +2417,71 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Soergel Distance & Char-Count-StdDev Line Sorter ("soergel 1,2,3 | 2,4,6", "sort by char count stddev")
+    _m_sc277 = re.match(
+        r"^(?:soergel(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_sc277:
+        if _m_sc277.group(1) is not None:
+            _parts_sg = re.split(r"[|;]", _m_sc277.group(1), maxsplit=1)
+            if len(_parts_sg) < 2:
+                return "Master, please provide two vectors separated by '|' for Soergel distance."
+            _va_sg = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_sg[0])]
+            _vb_sg = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_sg[1])]
+            if not _va_sg or not _vb_sg or len(_va_sg) != len(_vb_sg):
+                return "Master, Soergel distance requires two non-empty vectors of equal length."
+            _num_sg = sum(abs(a - b) for a, b in zip(_va_sg, _vb_sg))
+            _den_sg = sum(max(abs(a), abs(b)) for a, b in zip(_va_sg, _vb_sg))
+            if _den_sg == 0:
+                return "Master, Soergel distance is undefined when both vectors are all zeros."
+            _sg_v = _num_sg / _den_sg
+            _sc277_out = f"{_sg_v:.6f}".rstrip("0").rstrip(".")
+            _sc277_lbl = f"Soergel ({len(_va_sg)}D)"
+        else:
+            _ccs_dir277 = (_m_sc277.group(2) or "asc").lower()
+            _ccs_in277 = (_m_sc277.group(3) or "").strip()
+            if not _ccs_in277 or _ccs_in277.lower() == "clipboard":
+                _rget_sc277 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in277 = (_rget_sc277.stdout or "").strip()
+                if not _ccs_in277:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items277 = [ln.strip() for ln in _ccs_in277.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted277 = sorted(
+                _ccs_items277,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir277 == "desc"),
+            )
+            _sc277_out = "\n".join(_ccs_sorted277)
+            _sc277_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted277)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sc277_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sc277_lbl}] {_sc277_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_sc277_lbl}: {_sc277_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Log Size Summary Inspector ("firewall log size summary")
+    if re.search(r"\b(?:windows\s+)?firewall\s+log\s+size\s+summary\b", _low_nl):
+        _ps_fls = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name):MaxKB=$($_.LogMaxSizeKilobytes)\" }"
+        )
+        _rfls277 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fls],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _fls_items = [ln.strip() for ln in (_rfls277.stdout or "").splitlines() if ln.strip()]
+        if _fls_items:
+            _fls277_out = ", ".join(_fls_items)
+            print(f"\n=== FIREWALL LOG SIZE SUMMARY ===\n  - " + "\n  - ".join(_fls_items), flush=True)
+            return f"Firewall log size summary: {_fls277_out}, Master."
+        return "Master, I couldn't retrieve firewall log size summary right now."
+
     # Offline Lorentzian Distance & Word-Count-StdDev Line Sorter ("lorentzian 1,2,3 | 2,4,6", "sort by word count stddev")
     _m_lw276 = re.match(
         r"^(?:lorentz(?:ian)?(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

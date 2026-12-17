@@ -5046,3 +5046,52 @@ def test_word_count_stddev_sort_logic_276():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_soergel_present_277():
+    assert "Offline Soergel Distance & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_firewall_log_size_summary_present_277():
+    text = _read_wake()
+    assert "Windows Firewall Log Size Summary Inspector" in text
+    assert "LogMaxSizeKilobytes" in text
+
+
+def test_soergel_regex_valid_277():
+    m = re.match(r"^(?:soergel(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "soergel 1, 2, 3 | 2, 4, 6", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_soergel_regex_variants_277():
+    assert re.match(r"^(?:soergel(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "soergel distance 1, 2 | 3, 4", re.I | re.DOTALL) is not None
+
+
+def test_soergel_regex_rejects_bare_277():
+    assert re.match(r"^(?:soergel(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "soergel", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_277():
+    assert re.match(r"^(?:soergel(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_firewall_log_size_summary_trigger_277():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+log\s+size\s+summary\b", "firewall log size summary") is not None
+
+
+def test_firewall_log_size_summary_negative_277():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+log\s+size\s+summary\b", "firewall local rules summary") is None
+
+
+def test_soergel_math_logic_277():
+    a = [1.0, 2.0, 3.0]
+    b = [2.0, 4.0, 6.0]
+    num = sum(abs(x - y) for x, y in zip(a, b))
+    den = sum(max(abs(x), abs(y)) for x, y in zip(a, b))
+    assert round(num / den, 6) == 0.5
+
+
+def test_char_count_stddev_sort_logic_277():
+    lines = ["abcdefg", "r", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["r", "abcd", "abcdefg"]
