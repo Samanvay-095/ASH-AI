@@ -125,3 +125,21 @@ def test_dispatch_hook_present_in_wake():
     assert "Unified Dispatch Table Hook (ash_dispatch.py: metrics + Windows inspectors)" in wake_src
     assert len(METRIC_DISPATCH) >= 5
     assert len(INSPECTOR_DISPATCH) >= 9
+
+
+def test_dispatch_docs_synced():
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "DISPATCH_COMMANDS.md").read_text(encoding="utf-8")
+    for key in METRIC_DISPATCH:
+        assert key in doc
+    for _, title, _ in INSPECTOR_DISPATCH:
+        assert title in doc
+
+
+def test_dispatch_smoke_latency():
+    import time
+    runner, _ = _fake_run("hello ash")
+    t0 = time.perf_counter()
+    res = handle_dispatch_command("clipboard stats", run_fn=runner)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert res is not None and "2 words" in res
+    assert elapsed_ms < 100.0
