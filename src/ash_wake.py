@@ -2417,6 +2417,16 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Unified Dispatch Table Hook (ash_dispatch.py: metrics + Windows inspectors)
+    try:
+        from ash_dispatch import handle_dispatch_command as _ash_dispatch_run
+    except Exception:
+        _ash_dispatch_run = None
+    if _ash_dispatch_run is not None:
+        _disp_res = _ash_dispatch_run(command)
+        if _disp_res is not None:
+            return _disp_res
+
     # Offline Soergel Distance & Char-Count-StdDev Line Sorter ("soergel 1,2,3 | 2,4,6", "sort by char count stddev")
     _m_sc277 = re.match(
         r"^(?:soergel(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
