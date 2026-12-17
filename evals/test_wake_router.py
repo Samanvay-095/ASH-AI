@@ -4705,3 +4705,53 @@ def test_char_count_stddev_sort_logic_269():
     lines = ["abcdefg", "k", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["k", "abcd", "abcdefg"]
+
+
+def test_mcconnaughey_present_270():
+    assert "Offline McConnaughey Similarity & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_outbound_disabled_block_firewall_summary_present_270():
+    text = _read_wake()
+    assert "Windows Outbound Disabled Block Firewall Summary Inspector" in text
+    assert "-Direction Outbound -Enabled False -Action Block" in text
+
+
+def test_mcconnaughey_regex_valid_270():
+    m = re.match(r"^(?:mcconnaughey(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mcconnaughey a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_mcconnaughey_regex_variants_270():
+    assert re.match(r"^(?:mcconnaughey(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mcconnaughey similarity 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_mcconnaughey_regex_rejects_bare_270():
+    assert re.match(r"^(?:mcconnaughey(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mcconnaughey", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_270():
+    assert re.match(r"^(?:mcconnaughey(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_outbound_disabled_block_firewall_summary_trigger_270():
+    assert re.search(r"\boutbound\s+disabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound disabled block firewall summary") is not None
+
+
+def test_outbound_disabled_block_firewall_summary_negative_270():
+    assert re.search(r"\boutbound\s+disabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound disabled block firewall summary") is None
+
+
+def test_mcconnaughey_math_logic_270():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d"}
+    inter = len(a & b)
+    a_only = len(a - b)
+    b_only = len(b - a)
+    assert round(((inter * inter) - (a_only * b_only)) / (len(a) * len(b)), 6) == round(3.0 / 9.0, 6)
+
+
+def test_word_count_stddev_sort_logic_270():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]

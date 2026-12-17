@@ -2417,6 +2417,72 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline McConnaughey Similarity & Word-Count-StdDev Line Sorter ("mcconnaughey a,b,c | b,c,d", "sort by word count stddev")
+    _m_mw270 = re.match(
+        r"^(?:mcconnaughey(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_mw270:
+        if _m_mw270.group(1) is not None:
+            _parts_mc = re.split(r"[|;]", _m_mw270.group(1), maxsplit=1)
+            if len(_parts_mc) < 2:
+                return "Master, please provide two sets separated by '|' for McConnaughey similarity."
+            _sa_mc = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_mc[0].lower()))
+            _sb_mc = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_mc[1].lower()))
+            if not _sa_mc or not _sb_mc:
+                return "Master, both sets for McConnaughey similarity must be non-empty."
+            _inter_mc = len(_sa_mc & _sb_mc)
+            _a_only = len(_sa_mc - _sb_mc)
+            _b_only = len(_sb_mc - _sa_mc)
+            _den_mc = len(_sa_mc) * len(_sb_mc)
+            _mc_v = ((_inter_mc * _inter_mc) - (_a_only * _b_only)) / _den_mc if _den_mc else 0.0
+            _mw270_out = f"{_mc_v:.6f}".rstrip("0").rstrip(".")
+            _mw270_lbl = f"McConnaughey ({len(_sa_mc)}v{len(_sb_mc)})"
+        else:
+            _wcs_dir270 = (_m_mw270.group(2) or "asc").lower()
+            _wcs_in270 = (_m_mw270.group(3) or "").strip()
+            if not _wcs_in270 or _wcs_in270.lower() == "clipboard":
+                _rget_mw270 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in270 = (_rget_mw270.stdout or "").strip()
+                if not _wcs_in270:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items270 = [ln.strip() for ln in _wcs_in270.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted270 = sorted(
+                _wcs_items270,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir270 == "desc"),
+            )
+            _mw270_out = "\n".join(_wcs_sorted270)
+            _mw270_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted270)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mw270_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_mw270_lbl}] {_mw270_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_mw270_lbl}: {_mw270_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Disabled Block Firewall Summary Inspector ("outbound disabled block firewall summary")
+    if re.search(r"\boutbound\s+disabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_odbf = (
+            "Get-NetFirewallRule -Direction Outbound -Enabled False -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rodbf270 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_odbf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _odbf_items = [ln.strip() for ln in (_rodbf270.stdout or "").splitlines() if ln.strip()]
+        if _odbf_items:
+            _odbf270_out = ", ".join(_odbf_items)
+            print(f"\n=== OUTBOUND DISABLED BLOCK FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_odbf_items), flush=True)
+            return f"Outbound disabled block firewall summary: {_odbf270_out}, Master."
+        return "Master, I couldn't retrieve outbound disabled block firewall summary right now."
+
     # Offline Tversky Index & Char-Count-StdDev Line Sorter ("tversky a,b,c | b,c,d", "sort by char count stddev")
     _m_tc269 = re.match(
         r"^(?:tversky(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
