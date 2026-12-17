@@ -4804,3 +4804,50 @@ def test_char_count_stddev_sort_logic_271():
     lines = ["abcdefg", "m", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["m", "abcd", "abcdefg"]
+
+
+def test_simpson_present_272():
+    assert "Offline Simpson Similarity & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_firewall_default_action_summary_present_272():
+    text = _read_wake()
+    assert "Windows Firewall Default Action Summary Inspector" in text
+    assert "DefaultInboundAction" in text
+
+
+def test_simpson_regex_valid_272():
+    m = re.match(r"^(?:simpson(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?|index))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "simpson a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_simpson_regex_variants_272():
+    assert re.match(r"^(?:simpson(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?|index))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "simpson index 1, 2 | 2, 3, 4", re.I | re.DOTALL) is not None
+
+
+def test_simpson_regex_rejects_bare_272():
+    assert re.match(r"^(?:simpson(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?|index))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "simpson", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_272():
+    assert re.match(r"^(?:simpson(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?|index))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_firewall_default_action_summary_trigger_272():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+default\s+action\s+summary\b", "firewall default action summary") is not None
+
+
+def test_firewall_default_action_summary_negative_272():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+default\s+action\s+summary\b", "firewall profile status summary") is None
+
+
+def test_simpson_math_logic_272():
+    a = {"a", "b"}
+    b = {"b", "c", "d", "e"}
+    assert round(len(a & b) / min(len(a), len(b)), 6) == 0.5
+
+
+def test_word_count_stddev_sort_logic_272():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]

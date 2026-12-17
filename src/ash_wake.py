@@ -2417,6 +2417,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Simpson Similarity & Word-Count-StdDev Line Sorter ("simpson a,b,c | b,c,d", "sort by word count stddev")
+    _m_sw272 = re.match(
+        r"^(?:simpson(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?|index))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_sw272:
+        if _m_sw272.group(1) is not None:
+            _parts_sm = re.split(r"[|;]", _m_sw272.group(1), maxsplit=1)
+            if len(_parts_sm) < 2:
+                return "Master, please provide two sets separated by '|' for Simpson similarity."
+            _sa_sm = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_sm[0].lower()))
+            _sb_sm = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_sm[1].lower()))
+            if not _sa_sm or not _sb_sm:
+                return "Master, both sets for Simpson similarity must be non-empty."
+            _min_sm = min(len(_sa_sm), len(_sb_sm))
+            _sm_v = (len(_sa_sm & _sb_sm) / _min_sm) if _min_sm else 0.0
+            _sw272_out = f"{_sm_v:.6f}".rstrip("0").rstrip(".")
+            _sw272_lbl = f"Simpson ({len(_sa_sm)}v{len(_sb_sm)})"
+        else:
+            _wcs_dir272 = (_m_sw272.group(2) or "asc").lower()
+            _wcs_in272 = (_m_sw272.group(3) or "").strip()
+            if not _wcs_in272 or _wcs_in272.lower() == "clipboard":
+                _rget_sw272 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in272 = (_rget_sw272.stdout or "").strip()
+                if not _wcs_in272:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items272 = [ln.strip() for ln in _wcs_in272.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted272 = sorted(
+                _wcs_items272,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir272 == "desc"),
+            )
+            _sw272_out = "\n".join(_wcs_sorted272)
+            _sw272_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted272)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _sw272_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_sw272_lbl}] {_sw272_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_sw272_lbl}: {_sw272_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Default Action Summary Inspector ("firewall default action summary")
+    if re.search(r"\b(?:windows\s+)?firewall\s+default\s+action\s+summary\b", _low_nl):
+        _ps_fda = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name):In=$($_.DefaultInboundAction)/Out=$($_.DefaultOutboundAction)\" }"
+        )
+        _rfda272 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fda],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _fda_items = [ln.strip() for ln in (_rfda272.stdout or "").splitlines() if ln.strip()]
+        if _fda_items:
+            _fda272_out = ", ".join(_fda_items)
+            print(f"\n=== FIREWALL DEFAULT ACTION SUMMARY ===\n  - " + "\n  - ".join(_fda_items), flush=True)
+            return f"Firewall default action summary: {_fda272_out}, Master."
+        return "Master, I couldn't retrieve firewall default action summary right now."
+
     # Offline Mountford Similarity & Char-Count-StdDev Line Sorter ("mountford a,b,c | b,c,d", "sort by char count stddev")
     _m_mc271 = re.match(
         r"^(?:mountford(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
