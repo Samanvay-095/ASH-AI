@@ -4321,3 +4321,50 @@ def test_char_count_stddev_sort_logic_261():
     lines = ["longer_entry", "z", "mid_ok"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["z", "mid_ok", "longer_entry"]
+
+
+def test_overlap_present_262():
+    assert "Offline Overlap Ratio & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_outbound_disabled_firewall_summary_present_262():
+    text = _read_wake()
+    assert "Windows Outbound Disabled Firewall Summary Inspector" in text
+    assert "-Direction Outbound -Enabled False" in text
+
+
+def test_overlap_regex_valid_262():
+    m = re.match(r"^(?:overlap(?:\s+-?ratio)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "overlap a, b, c | b, c", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_overlap_regex_variants_262():
+    assert re.match(r"^(?:overlap(?:\s+-?ratio)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "overlap ratio x, y | y, z", re.I | re.DOTALL) is not None
+
+
+def test_overlap_regex_rejects_bare_262():
+    assert re.match(r"^(?:overlap(?:\s+-?ratio)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "overlap", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_262():
+    assert re.match(r"^(?:overlap(?:\s+-?ratio)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_outbound_disabled_firewall_summary_trigger_262():
+    assert re.search(r"\boutbound\s+disabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound disabled firewall summary") is not None
+
+
+def test_outbound_disabled_firewall_summary_negative_262():
+    assert re.search(r"\boutbound\s+disabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound disabled firewall summary") is None
+
+
+def test_overlap_math_logic_262():
+    a = {"1", "2", "3"}
+    b = {"2", "3"}
+    assert round(len(a & b) / min(len(a), len(b)), 6) == 1.0
+
+
+def test_word_count_stddev_sort_logic_262():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]

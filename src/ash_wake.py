@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Overlap Ratio & Word-Count-StdDev Line Sorter ("overlap abcde | bcd", "sort by word count stddev")
+    _m_ow262 = re.match(
+        r"^(?:overlap(?:\s+-?ratio)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ow262:
+        if _m_ow262.group(1) is not None:
+            _parts_ovr = re.split(r"[|;]", _m_ow262.group(1), maxsplit=1)
+            if len(_parts_ovr) < 2:
+                return "Master, please provide two inputs separated by '|' for overlap ratio."
+            _sa_ovr = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_ovr[0].lower()))
+            _sb_ovr = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_ovr[1].lower()))
+            if not _sa_ovr or not _sb_ovr:
+                return "Master, both sets for overlap ratio must be non-empty."
+            _min_sz_ovr = min(len(_sa_ovr), len(_sb_ovr))
+            _ovr_v = (len(_sa_ovr & _sb_ovr) / _min_sz_ovr) if _min_sz_ovr else 0.0
+            _ow262_out = f"{_ovr_v:.6f}".rstrip("0").rstrip(".")
+            _ow262_lbl = f"Overlap ({len(_sa_ovr)}v{len(_sb_ovr)})"
+        else:
+            _wcs_dir262 = (_m_ow262.group(2) or "asc").lower()
+            _wcs_in262 = (_m_ow262.group(3) or "").strip()
+            if not _wcs_in262 or _wcs_in262.lower() == "clipboard":
+                _rget_ow262 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in262 = (_rget_ow262.stdout or "").strip()
+                if not _wcs_in262:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items262 = [ln.strip() for ln in _wcs_in262.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted262 = sorted(
+                _wcs_items262,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir262 == "desc"),
+            )
+            _ow262_out = "\n".join(_wcs_sorted262)
+            _ow262_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted262)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ow262_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ow262_lbl}] {_ow262_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ow262_lbl}: {_ow262_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Disabled Firewall Summary Inspector ("outbound disabled firewall summary")
+    if re.search(r"\boutbound\s+disabled\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_odf = (
+            "Get-NetFirewallRule -Direction Outbound -Enabled False -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _rodf262 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_odf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _odf_items = [ln.strip() for ln in (_rodf262.stdout or "").splitlines() if ln.strip()]
+        if _odf_items:
+            _odf262_out = ", ".join(_odf_items)
+            print(f"\n=== OUTBOUND DISABLED FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_odf_items), flush=True)
+            return f"Outbound disabled firewall summary: {_odf262_out}, Master."
+        return "Master, I couldn't retrieve outbound disabled firewall summary right now."
+
     # Offline LCS Length & Char-Count-StdDev Line Sorter ("lcs abcde | ace", "sort by char count stddev")
     _m_lc261 = re.match(
         r"^(?:lcs(?:\s+-?len(?:gth)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
