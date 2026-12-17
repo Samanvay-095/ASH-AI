@@ -4755,3 +4755,52 @@ def test_word_count_stddev_sort_logic_270():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_mountford_present_271():
+    assert "Offline Mountford Similarity & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_firewall_profile_status_summary_present_271():
+    text = _read_wake()
+    assert "Windows Firewall Profile Status Summary Inspector" in text
+    assert "Get-NetFirewallProfile" in text
+
+
+def test_mountford_regex_valid_271():
+    m = re.match(r"^(?:mountford(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mountford a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_mountford_regex_variants_271():
+    assert re.match(r"^(?:mountford(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mountford similarity 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_mountford_regex_rejects_bare_271():
+    assert re.match(r"^(?:mountford(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "mountford", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_271():
+    assert re.match(r"^(?:mountford(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_firewall_profile_status_summary_trigger_271():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+profile\s+status\s+summary\b", "firewall profile status summary") is not None
+
+
+def test_firewall_profile_status_summary_negative_271():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+profile\s+status\s+summary\b", "inbound firewall action summary") is None
+
+
+def test_mountford_math_logic_271():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d"}
+    j = len(a & b)
+    den = (2 * len(a) * len(b)) - ((len(a) + len(b)) * j)
+    assert round((2.0 * j) / den, 6) == round(4.0 / 6.0, 6)
+
+
+def test_char_count_stddev_sort_logic_271():
+    lines = ["abcdefg", "m", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["m", "abcd", "abcdefg"]

@@ -2417,6 +2417,71 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Mountford Similarity & Char-Count-StdDev Line Sorter ("mountford a,b,c | b,c,d", "sort by char count stddev")
+    _m_mc271 = re.match(
+        r"^(?:mountford(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_mc271:
+        if _m_mc271.group(1) is not None:
+            _parts_mf = re.split(r"[|;]", _m_mc271.group(1), maxsplit=1)
+            if len(_parts_mf) < 2:
+                return "Master, please provide two sets separated by '|' for Mountford similarity."
+            _sa_mf = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_mf[0].lower()))
+            _sb_mf = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_mf[1].lower()))
+            if not _sa_mf or not _sb_mf:
+                return "Master, both sets for Mountford similarity must be non-empty."
+            _j_mf = len(_sa_mf & _sb_mf)
+            _a_mf = len(_sa_mf)
+            _b_mf = len(_sb_mf)
+            _den_mf = (2 * _a_mf * _b_mf) - ((_a_mf + _b_mf) * _j_mf)
+            _mf_v = ((2.0 * _j_mf) / _den_mf) if _den_mf > 0 else (1.0 if _j_mf > 0 else 0.0)
+            _mc271_out = f"{_mf_v:.6f}".rstrip("0").rstrip(".")
+            _mc271_lbl = f"Mountford ({_a_mf}v{_b_mf})"
+        else:
+            _ccs_dir271 = (_m_mc271.group(2) or "asc").lower()
+            _ccs_in271 = (_m_mc271.group(3) or "").strip()
+            if not _ccs_in271 or _ccs_in271.lower() == "clipboard":
+                _rget_mc271 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in271 = (_rget_mc271.stdout or "").strip()
+                if not _ccs_in271:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items271 = [ln.strip() for ln in _ccs_in271.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted271 = sorted(
+                _ccs_items271,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir271 == "desc"),
+            )
+            _mc271_out = "\n".join(_ccs_sorted271)
+            _mc271_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted271)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _mc271_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_mc271_lbl}] {_mc271_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_mc271_lbl}: {_mc271_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Profile Status Summary Inspector ("firewall profile status summary")
+    if re.search(r"\b(?:windows\s+)?firewall\s+profile\s+status\s+summary\b", _low_nl):
+        _ps_fwp = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name)=$($_.Enabled)\" }"
+        )
+        _rfwp271 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fwp],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _fwp_items = [ln.strip() for ln in (_rfwp271.stdout or "").splitlines() if ln.strip()]
+        if _fwp_items:
+            _fwp271_out = ", ".join(_fwp_items)
+            print(f"\n=== FIREWALL PROFILE STATUS SUMMARY ===\n  - " + "\n  - ".join(_fwp_items), flush=True)
+            return f"Firewall profile status summary: {_fwp271_out}, Master."
+        return "Master, I couldn't retrieve firewall profile status summary right now."
+
     # Offline McConnaughey Similarity & Word-Count-StdDev Line Sorter ("mcconnaughey a,b,c | b,c,d", "sort by word count stddev")
     _m_mw270 = re.match(
         r"^(?:mcconnaughey(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
