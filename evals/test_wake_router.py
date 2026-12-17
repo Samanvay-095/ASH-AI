@@ -4463,3 +4463,51 @@ def test_word_count_stddev_sort_logic_264():
     lines = ["one two three four", "solo", "two words"]
     ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
     assert ordered == ["solo", "two words", "one two three four"]
+
+
+def test_kulczynski_present_265():
+    assert "Offline Kulczynski Similarity & Char-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_inbound_enabled_block_firewall_summary_present_265():
+    text = _read_wake()
+    assert "Windows Inbound Enabled Block Firewall Summary Inspector" in text
+    assert "-Direction Inbound -Enabled True -Action Block" in text
+
+
+def test_kulczynski_regex_valid_265():
+    m = re.match(r"^(?:kulczynski(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "kulczynski a, b, c | b, c, d, e", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_kulczynski_regex_variants_265():
+    assert re.match(r"^(?:kulczynski(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "kulczynski similarity 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_kulczynski_regex_rejects_bare_265():
+    assert re.match(r"^(?:kulczynski(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "kulczynski", re.I | re.DOTALL) is None
+
+
+def test_char_count_stddev_sort_regex_265():
+    assert re.match(r"^(?:kulczynski(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by char count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_inbound_enabled_block_firewall_summary_trigger_265():
+    assert re.search(r"\binbound\s+enabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound enabled block firewall summary") is not None
+
+
+def test_inbound_enabled_block_firewall_summary_negative_265():
+    assert re.search(r"\binbound\s+enabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound enabled block firewall summary") is None
+
+
+def test_kulczynski_math_logic_265():
+    a = {"a", "b", "c"}
+    b = {"b", "c", "d", "e"}
+    inter = len(a & b)
+    assert round(0.5 * ((inter / len(a)) + (inter / len(b))), 6) == round((2.0 / 3.0 + 0.5) / 2.0, 6)
+
+
+def test_char_count_stddev_sort_logic_265():
+    lines = ["abcdefg", "a", "abcd"]
+    ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
+    assert ordered == ["a", "abcd", "abcdefg"]

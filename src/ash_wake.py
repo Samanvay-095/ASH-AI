@@ -2417,6 +2417,69 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Kulczynski Similarity & Char-Count-StdDev Line Sorter ("kulczynski a,b,c | b,c,d,e", "sort by char count stddev")
+    _m_kc265 = re.match(
+        r"^(?:kulczynski(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_kc265:
+        if _m_kc265.group(1) is not None:
+            _parts_kul = re.split(r"[|;]", _m_kc265.group(1), maxsplit=1)
+            if len(_parts_kul) < 2:
+                return "Master, please provide two sets separated by '|' for Kulczynski similarity."
+            _sa_kul = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_kul[0].lower()))
+            _sb_kul = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_kul[1].lower()))
+            if not _sa_kul or not _sb_kul:
+                return "Master, both sets for Kulczynski similarity must be non-empty."
+            _inter_kul = len(_sa_kul & _sb_kul)
+            _kul_v = 0.5 * ((_inter_kul / len(_sa_kul)) + (_inter_kul / len(_sb_kul)))
+            _kc265_out = f"{_kul_v:.6f}".rstrip("0").rstrip(".")
+            _kc265_lbl = f"Kulczynski ({len(_sa_kul)}v{len(_sb_kul)})"
+        else:
+            _ccs_dir265 = (_m_kc265.group(2) or "asc").lower()
+            _ccs_in265 = (_m_kc265.group(3) or "").strip()
+            if not _ccs_in265 or _ccs_in265.lower() == "clipboard":
+                _rget_kc265 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _ccs_in265 = (_rget_kc265.stdout or "").strip()
+                if not _ccs_in265:
+                    return "Your clipboard is empty right now, Master."
+            _ccs_items265 = [ln.strip() for ln in _ccs_in265.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _ccs_sorted265 = sorted(
+                _ccs_items265,
+                key=lambda s: (len(s), s.lower()),
+                reverse=(_ccs_dir265 == "desc"),
+            )
+            _kc265_out = "\n".join(_ccs_sorted265)
+            _kc265_lbl = f"Char-count-stddev sorted ({len(_ccs_sorted265)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _kc265_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_kc265_lbl}] {_kc265_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_kc265_lbl}: {_kc265_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Inbound Enabled Block Firewall Summary Inspector ("inbound enabled block firewall summary")
+    if re.search(r"\binbound\s+enabled\s+block\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_iebf = (
+            "Get-NetFirewallRule -Direction Inbound -Enabled True -Action Block -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _riebf265 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_iebf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _iebf_items = [ln.strip() for ln in (_riebf265.stdout or "").splitlines() if ln.strip()]
+        if _iebf_items:
+            _iebf265_out = ", ".join(_iebf_items)
+            print(f"\n=== INBOUND ENABLED BLOCK FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_iebf_items), flush=True)
+            return f"Inbound enabled block firewall summary: {_iebf265_out}, Master."
+        return "Master, I couldn't retrieve inbound enabled block firewall summary right now."
+
     # Offline Ochiai Similarity Coefficient & Word-Count-StdDev Line Sorter ("ochiai a,b,c | b,c,d", "sort by word count stddev")
     _m_ow264 = re.match(
         r"^(?:ochiai(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
