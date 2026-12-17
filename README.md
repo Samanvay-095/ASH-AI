@@ -76,3 +76,20 @@ Verified with **335 passing pytest tests** (`0` SyntaxWarnings) across `evals/te
 * **Storage & Processes:** Disk space (`disk space`), top RAM processes (`top ram`), installed software (`installed apps <query>`), Windows services (`service status <name>`), scheduled tasks (`scheduled tasks`), system event errors (`system errors`), environment variables & PATH (`env var PATH`, `path entries`)
 * **Networking & Peripherals:** Active network adapters & IP/MAC (`network adapters`), listening TCP ports (`listening ports`, `check port 11434`), Wi-Fi signal & profile (`wifi info`), Bluetooth devices (`bluetooth devices`), audio endpoints (`audio devices`)
 <!-- ASH-UTILITIES-END -->
+
+## Modular Dispatch Architecture (`src/ash_dispatch.py`)
+
+ASH-AI uses a lightweight lookup-table dispatcher (`src/ash_dispatch.py`, ~5 ms cold import) hooked directly into `src/ash_wake.py` for instant offline math, clipboard utilities, and Windows system/hardware inspections.
+
+- **Offline Vector Metrics**: `wavehedges`, `motyka`, `ruzicka`, `clark`, `pearson` (plus legacy set/string metrics in `ash_wake.py`)
+- **Windows Inspectors**: `system health snapshot`, `disk space summary`, `gpu status summary`, `network adapters summary`, `top memory processes`, `top cpu processes`, `listening ports summary`, `startup apps summary`, `battery health summary`
+- **Interactive Utilities**: `who is on port <port>`, `clipboard stats`, `dispatch help`
+- **Full Command Reference**: See [`docs/DISPATCH_COMMANDS.md`](docs/DISPATCH_COMMANDS.md)
+
+### Verification & Test Suite
+
+The repository is backed by **785 automated tests** covering policy, context, tasks, wake routing, and parametrized end-to-end dispatch checks:
+
+```powershell
+& $venvPy -m pytest evals/test_policy.py evals/test_context.py evals/test_tasks.py evals/test_wake_router.py evals/test_dispatch.py -q
+```
