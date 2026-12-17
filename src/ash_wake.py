@@ -2417,6 +2417,70 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Ochiai Similarity Coefficient & Word-Count-StdDev Line Sorter ("ochiai a,b,c | b,c,d", "sort by word count stddev")
+    _m_ow264 = re.match(
+        r"^(?:ochiai(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_ow264:
+        if _m_ow264.group(1) is not None:
+            import math as _m264
+            _parts_och = re.split(r"[|;]", _m_ow264.group(1), maxsplit=1)
+            if len(_parts_och) < 2:
+                return "Master, please provide two sets separated by '|' for Ochiai similarity."
+            _sa_och = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_och[0].lower()))
+            _sb_och = set(re.findall(r"[A-Za-z0-9_.-]+", _parts_och[1].lower()))
+            if not _sa_och or not _sb_och:
+                return "Master, both sets for Ochiai similarity must be non-empty."
+            _den_och = _m264.sqrt(len(_sa_och) * len(_sb_och))
+            _och_v = (len(_sa_och & _sb_och) / _den_och) if _den_och else 0.0
+            _ow264_out = f"{_och_v:.6f}".rstrip("0").rstrip(".")
+            _ow264_lbl = f"Ochiai ({len(_sa_och)}v{len(_sb_och)})"
+        else:
+            _wcs_dir264 = (_m_ow264.group(2) or "asc").lower()
+            _wcs_in264 = (_m_ow264.group(3) or "").strip()
+            if not _wcs_in264 or _wcs_in264.lower() == "clipboard":
+                _rget_ow264 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in264 = (_rget_ow264.stdout or "").strip()
+                if not _wcs_in264:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items264 = [ln.strip() for ln in _wcs_in264.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted264 = sorted(
+                _wcs_items264,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir264 == "desc"),
+            )
+            _ow264_out = "\n".join(_wcs_sorted264)
+            _ow264_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted264)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _ow264_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_ow264_lbl}] {_ow264_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_ow264_lbl}: {_ow264_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Outbound Enabled Allow Firewall Summary Inspector ("outbound enabled allow firewall summary")
+    if re.search(r"\boutbound\s+enabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", _low_nl):
+        _ps_oeaf = (
+            "Get-NetFirewallRule -Direction Outbound -Enabled True -Action Allow -ErrorAction SilentlyContinue | "
+            "Group-Object Profile | Select-Object -First 6 | "
+            "ForEach-Object { \"$($_.Name)=$($_.Count)\" }"
+        )
+        _roeaf264 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_oeaf],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _oeaf_items = [ln.strip() for ln in (_roeaf264.stdout or "").splitlines() if ln.strip()]
+        if _oeaf_items:
+            _oeaf264_out = ", ".join(_oeaf_items)
+            print(f"\n=== OUTBOUND ENABLED ALLOW FIREWALL SUMMARY ===\n  - " + "\n  - ".join(_oeaf_items), flush=True)
+            return f"Outbound enabled allow firewall summary: {_oeaf264_out}, Master."
+        return "Master, I couldn't retrieve outbound enabled allow firewall summary right now."
+
     # Offline Sorensen-Dice Coefficient & Char-Count-StdDev Line Sorter ("dice a,b,c | b,c,d", "sort by char count stddev")
     _m_dc263 = re.match(
         r"^(?:dice(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

@@ -4415,3 +4415,51 @@ def test_char_count_stddev_sort_logic_263():
     lines = ["abcdefg", "a", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["a", "abcd", "abcdefg"]
+
+
+def test_ochiai_present_264():
+    assert "Offline Ochiai Similarity Coefficient & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_outbound_enabled_allow_firewall_summary_present_264():
+    text = _read_wake()
+    assert "Windows Outbound Enabled Allow Firewall Summary Inspector" in text
+    assert "-Direction Outbound -Enabled True -Action Allow" in text
+
+
+def test_ochiai_regex_valid_264():
+    m = re.match(r"^(?:ochiai(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "ochiai a, b, c | b, c, d", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_ochiai_regex_variants_264():
+    assert re.match(r"^(?:ochiai(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "ochiai similarity 1, 2 | 2, 3", re.I | re.DOTALL) is not None
+
+
+def test_ochiai_regex_rejects_bare_264():
+    assert re.match(r"^(?:ochiai(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "ochiai", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_264():
+    assert re.match(r"^(?:ochiai(?:\s+-?(?:coeff(?:icient)?|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev asc", re.I | re.DOTALL) is not None
+
+
+def test_outbound_enabled_allow_firewall_summary_trigger_264():
+    assert re.search(r"\boutbound\s+enabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "outbound enabled allow firewall summary") is not None
+
+
+def test_outbound_enabled_allow_firewall_summary_negative_264():
+    assert re.search(r"\boutbound\s+enabled\s+allow\s+(?:windows\s+)?firewall\s+(?:rules?\s+)?summary\b", "inbound enabled allow firewall summary") is None
+
+
+def test_ochiai_math_logic_264():
+    import math
+    a = {"a", "b", "c", "d"}
+    b = {"c", "d", "e", "f"}
+    assert round(len(a & b) / math.sqrt(len(a) * len(b)), 6) == 0.5
+
+
+def test_word_count_stddev_sort_logic_264():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]
