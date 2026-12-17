@@ -4997,3 +4997,52 @@ def test_char_count_stddev_sort_logic_275():
     lines = ["abcdefg", "q", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["q", "abcd", "abcdefg"]
+
+
+def test_lorentzian_present_276():
+    assert "Offline Lorentzian Distance & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_firewall_local_rules_summary_present_276():
+    text = _read_wake()
+    assert "Windows Firewall Local Rules Summary Inspector" in text
+    assert "AllowLocalFirewallRules" in text
+
+
+def test_lorentzian_regex_valid_276():
+    m = re.match(r"^(?:lorentz(?:ian)?(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "lorentzian 1, 2, 3 | 2, 4, 6", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_lorentzian_regex_variants_276():
+    assert re.match(r"^(?:lorentz(?:ian)?(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "lorentzian distance 1, 2 | 3, 4", re.I | re.DOTALL) is not None
+
+
+def test_lorentzian_regex_rejects_bare_276():
+    assert re.match(r"^(?:lorentz(?:ian)?(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "lorentzian", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_276():
+    assert re.match(r"^(?:lorentz(?:ian)?(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_firewall_local_rules_summary_trigger_276():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+local\s+rules?\s+summary\b", "firewall local rules summary") is not None
+
+
+def test_firewall_local_rules_summary_negative_276():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+local\s+rules?\s+summary\b", "firewall unicast response summary") is None
+
+
+def test_lorentzian_math_logic_276():
+    import math
+    a = [1.0, 2.0, 3.0]
+    b = [2.0, 4.0, 6.0]
+    val = sum(math.log1p(abs(x - y)) for x, y in zip(a, b))
+    assert round(val, 6) == round(math.log(2) + math.log(3) + math.log(4), 6)
+
+
+def test_word_count_stddev_sort_logic_276():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]

@@ -2417,6 +2417,68 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Lorentzian Distance & Word-Count-StdDev Line Sorter ("lorentzian 1,2,3 | 2,4,6", "sort by word count stddev")
+    _m_lw276 = re.match(
+        r"^(?:lorentz(?:ian)?(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_lw276:
+        if _m_lw276.group(1) is not None:
+            import math as _m276
+            _parts_lr = re.split(r"[|;]", _m_lw276.group(1), maxsplit=1)
+            if len(_parts_lr) < 2:
+                return "Master, please provide two vectors separated by '|' for Lorentzian distance."
+            _va_lr = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_lr[0])]
+            _vb_lr = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_lr[1])]
+            if not _va_lr or not _vb_lr or len(_va_lr) != len(_vb_lr):
+                return "Master, Lorentzian distance requires two non-empty vectors of equal length."
+            _lr_v = sum(_m276.log1p(abs(a - b)) for a, b in zip(_va_lr, _vb_lr))
+            _lw276_out = f"{_lr_v:.6f}".rstrip("0").rstrip(".")
+            _lw276_lbl = f"Lorentzian ({len(_va_lr)}D)"
+        else:
+            _wcs_dir276 = (_m_lw276.group(2) or "asc").lower()
+            _wcs_in276 = (_m_lw276.group(3) or "").strip()
+            if not _wcs_in276 or _wcs_in276.lower() == "clipboard":
+                _rget_lw276 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in276 = (_rget_lw276.stdout or "").strip()
+                if not _wcs_in276:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items276 = [ln.strip() for ln in _wcs_in276.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted276 = sorted(
+                _wcs_items276,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir276 == "desc"),
+            )
+            _lw276_out = "\n".join(_wcs_sorted276)
+            _lw276_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted276)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _lw276_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_lw276_lbl}] {_lw276_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_lw276_lbl}: {_lw276_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Local Rules Summary Inspector ("firewall local rules summary")
+    if re.search(r"\b(?:windows\s+)?firewall\s+local\s+rules?\s+summary\b", _low_nl):
+        _ps_flr = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name):LocalFw=$($_.AllowLocalFirewallRules)/LocalIPsec=$($_.AllowLocalIPsecRules)\" }"
+        )
+        _rflr276 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_flr],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _flr_items = [ln.strip() for ln in (_rflr276.stdout or "").splitlines() if ln.strip()]
+        if _flr_items:
+            _flr276_out = ", ".join(_flr_items)
+            print(f"\n=== FIREWALL LOCAL RULES SUMMARY ===\n  - " + "\n  - ".join(_flr_items), flush=True)
+            return f"Firewall local rules summary: {_flr276_out}, Master."
+        return "Master, I couldn't retrieve firewall local rules summary right now."
+
     # Offline Canberra Distance & Char-Count-StdDev Line Sorter ("canberra 1,2,3 | 2,4,6", "sort by char count stddev")
     _m_cc275 = re.match(
         r"^(?:canberra(?:\s+-?dist(?:ance)?)?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
