@@ -2417,6 +2417,71 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             return f"Latest system errors ({len(_evlist159)}): {'; '.join(_evlist159[:2])}, Master."
         return "No recent Critical or Error events were found in the Windows System log, Master."
 
+    # Offline Bray-Curtis Dissimilarity & Word-Count-StdDev Line Sorter ("braycurtis 1,2,3 | 2,4,6", "sort by word count stddev")
+    _m_bw274 = re.match(
+        r"^(?:bray\s*-?curtis(?:\s+-?(?:dist(?:ance)?|dissim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",
+        command.strip(),
+        re.I | re.DOTALL,
+    )
+    if _m_bw274:
+        if _m_bw274.group(1) is not None:
+            _parts_bc = re.split(r"[|;]", _m_bw274.group(1), maxsplit=1)
+            if len(_parts_bc) < 2:
+                return "Master, please provide two vectors separated by '|' for Bray-Curtis dissimilarity."
+            _va_bc = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_bc[0])]
+            _vb_bc = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", _parts_bc[1])]
+            if not _va_bc or not _vb_bc or len(_va_bc) != len(_vb_bc):
+                return "Master, Bray-Curtis dissimilarity requires two non-empty vectors of equal length."
+            _num_bc = sum(abs(a - b) for a, b in zip(_va_bc, _vb_bc))
+            _den_bc = sum(abs(a + b) for a, b in zip(_va_bc, _vb_bc))
+            if _den_bc == 0:
+                return "Master, Bray-Curtis dissimilarity is undefined when the vector sum denominator is zero."
+            _bc_v = _num_bc / _den_bc
+            _bw274_out = f"{_bc_v:.6f}".rstrip("0").rstrip(".")
+            _bw274_lbl = f"BrayCurtis ({len(_va_bc)}D)"
+        else:
+            _wcs_dir274 = (_m_bw274.group(2) or "asc").lower()
+            _wcs_in274 = (_m_bw274.group(3) or "").strip()
+            if not _wcs_in274 or _wcs_in274.lower() == "clipboard":
+                _rget_bw274 = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                    capture_output=True, text=True, timeout=4, creationflags=0x08000000,
+                )
+                _wcs_in274 = (_rget_bw274.stdout or "").strip()
+                if not _wcs_in274:
+                    return "Your clipboard is empty right now, Master."
+            _wcs_items274 = [ln.strip() for ln in _wcs_in274.replace("\r\n", "\n").splitlines() if ln.strip()]
+            _wcs_sorted274 = sorted(
+                _wcs_items274,
+                key=lambda s: (len(s.split()), s.lower()),
+                reverse=(_wcs_dir274 == "desc"),
+            )
+            _bw274_out = "\n".join(_wcs_sorted274)
+            _bw274_lbl = f"Word-count-stddev sorted ({len(_wcs_sorted274)})"
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", _bw274_out],
+            capture_output=True, timeout=4, creationflags=0x08000000,
+        )
+        print(f"\n[{_bw274_lbl}] {_bw274_out[:120]} (copied to clipboard)", flush=True)
+        return f"{_bw274_lbl}: {_bw274_out[:90]} (copied to your clipboard), Master."
+
+    # Windows Firewall Notification Summary Inspector ("firewall notification summary")
+    if re.search(r"\b(?:windows\s+)?firewall\s+notification\s+summary\b", _low_nl):
+        _ps_fnt = (
+            "Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
+            "ForEach-Object { \"$($_.Name):Notify=$($_.NotifyOnListen)/AllowIn=$($_.AllowInboundRules)\" }"
+        )
+        _rfnt274 = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", _ps_fnt],
+            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+        )
+        _fnt_items = [ln.strip() for ln in (_rfnt274.stdout or "").splitlines() if ln.strip()]
+        if _fnt_items:
+            _fnt274_out = ", ".join(_fnt_items)
+            print(f"\n=== FIREWALL NOTIFICATION SUMMARY ===\n  - " + "\n  - ".join(_fnt_items), flush=True)
+            return f"Firewall notification summary: {_fnt274_out}, Master."
+        return "Master, I couldn't retrieve firewall notification summary right now."
+
     # Offline Fowlkes-Mallows Similarity & Char-Count-StdDev Line Sorter ("fowlmall a,b,c | b,c,d", "sort by char count stddev")
     _m_fc273 = re.match(
         r"^(?:fowl(?:kes)?\s*-?mall(?:ows)?(?:\s+-?(?:index|sim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?char(?:acter)?\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$",

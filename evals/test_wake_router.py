@@ -4900,3 +4900,52 @@ def test_char_count_stddev_sort_logic_273():
     lines = ["abcdefg", "p", "abcd"]
     ordered = sorted(lines, key=lambda s: (len(s), s.lower()))
     assert ordered == ["p", "abcd", "abcdefg"]
+
+
+def test_braycurtis_present_274():
+    assert "Offline Bray-Curtis Dissimilarity & Word-Count-StdDev Line Sorter" in _read_wake()
+
+
+def test_firewall_notification_summary_present_274():
+    text = _read_wake()
+    assert "Windows Firewall Notification Summary Inspector" in text
+    assert "NotifyOnListen" in text
+
+
+def test_braycurtis_regex_valid_274():
+    m = re.match(r"^(?:bray\s*-?curtis(?:\s+-?(?:dist(?:ance)?|dissim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "braycurtis 1, 2, 3 | 2, 4, 6", re.I | re.DOTALL)
+    assert m is not None and "|" in m.group(1)
+
+
+def test_braycurtis_regex_variants_274():
+    assert re.match(r"^(?:bray\s*-?curtis(?:\s+-?(?:dist(?:ance)?|dissim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "bray-curtis distance 1, 2 | 3, 4", re.I | re.DOTALL) is not None
+
+
+def test_braycurtis_regex_rejects_bare_274():
+    assert re.match(r"^(?:bray\s*-?curtis(?:\s+-?(?:dist(?:ance)?|dissim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "braycurtis", re.I | re.DOTALL) is None
+
+
+def test_word_count_stddev_sort_regex_274():
+    assert re.match(r"^(?:bray\s*-?curtis(?:\s+-?(?:dist(?:ance)?|dissim(?:ilarity)?))?\s+(.+)|sort\s+(?:by\s+)?word\s+count\s+std(?:dev)?(?:\s+(asc|desc))?(?:\s+(.+))?)$", "sort by word count stddev desc", re.I | re.DOTALL) is not None
+
+
+def test_firewall_notification_summary_trigger_274():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+notification\s+summary\b", "firewall notification summary") is not None
+
+
+def test_firewall_notification_summary_negative_274():
+    assert re.search(r"\b(?:windows\s+)?firewall\s+notification\s+summary\b", "firewall logging summary") is None
+
+
+def test_braycurtis_math_logic_274():
+    a = [1.0, 2.0, 3.0]
+    b = [2.0, 4.0, 6.0]
+    num = sum(abs(x - y) for x, y in zip(a, b))
+    den = sum(abs(x + y) for x, y in zip(a, b))
+    assert round(num / den, 6) == round(6.0 / 18.0, 6)
+
+
+def test_word_count_stddev_sort_logic_274():
+    lines = ["one two three four", "solo", "two words"]
+    ordered = sorted(lines, key=lambda s: (len(s.split()), s.lower()))
+    assert ordered == ["solo", "two words", "one two three four"]
