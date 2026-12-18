@@ -1,19 +1,30 @@
-"""Multi-AI Council: local Ollama (private) + Gemini free tier (public) + manual GPT/Claude clipboard."""
+"""Multi-AI Council: parallel local Ollama (private) + Gemini free tier (with fallback) + OpenRouter free + manual GPT/Claude clipboard."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
 import subprocess
+import threading
 import urllib.request
 from typing import Any, Callable
 
 import ash_policy as pol
 
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
+OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+
 DEFAULT_LOCAL_MODEL = "qwen3.5:9b"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen")
+DEFAULT_OPENROUTER_MODEL = "openrouter/free"
+
+OLLAMA_TIMEOUT = 35
+CLOUD_TIMEOUT = 20
+
+_POLICY_LOCK = threading.Lock()
 
 _PRIVATE_PATTERNS = (
     re.compile(r"[a-zA-Z]:\\", re.I),
@@ -35,11 +46,27 @@ def get_gemini_key() -> str | None:
     return env_key or None
 
 
-def _default_post_json(url: str, payload: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
+def get_openrouter_key() -> str | None:
+    key = pol.get_secret("openrouter_api_key")
+    if key:
+        return key.strip()
+    env_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    return env_key or None
+
+
+def _default_post_json(
+    url: str,
+    payload: dict[str, Any],
+    timeout: int = CLOUD_TIMEOUT,
+    headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    req_headers = {"Content-Type": "application/json", "User-Agent": "ASH-AI/1.0"}
+    if headers:
+        req_headers.update(headers)
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": "ASH-AI/1.0"},
+        headers=req_headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -49,7 +76,7 @@ def _default_post_json(url: str, payload: dict[str, Any], timeout: int = 30) -> 
 def ask_ollama(
     prompt: str,
     model: str = DEFAULT_LOCAL_MODEL,
-    post_fn: Callable[[str, dict[str, Any], int], dict[str, Any]] = _default_post_json,
+    post_fn: Callable[..., dict[str, Any]] = _default_post_json,
 ) -> tuple[bool, str]:
     payload = {
         "model": model,
@@ -59,7 +86,7 @@ def ask_ollama(
         "options": {"temperature": 0.2},
     }
     try:
-        resp = post_fn(OLLAMA_CHAT_URL, payload, 60)
+        resp = post_fn(OLLAMA_CHAT_URL, payload, OLLAMA_TIMEOUT)
         msg = (resp.get("message") or {}).get("content", "")
         text = str(msg).strip()
         return (bool(text), text or "Empty response from Ollama.")
@@ -69,9 +96,9 @@ def ask_ollama(
 
 def ask_gemini(
     prompt: str,
-    model: str = DEFAULT_GEMINI_MODEL,
+    model: str | None = None,
     ctx: pol.PolicyContext | None = None,
-    post_fn: Callable[[str, dict[str, Any], int], dict[str, Any]] = _default_post_json,
+    post_fn: Callable[..., dict[str, Any]] = _default_post_json,
 ) -> tuple[bool, str]:
     if is_private_prompt(prompt):
         return False, "Blocked: private data stays on local Ollama and is never sent to Gemini."
@@ -84,20 +111,77 @@ def ask_gemini(
         )
 
     policy_ctx = ctx or pol.PolicyContext(turn_id="council-gemini")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-    dec = pol.authorize("ash-local.fetch_url", {"url": f"gemini:{model}"}, policy_ctx)
+    models_to_try = (model,) if model else GEMINI_FALLBACK_MODELS
+    last_err = "Empty response from Gemini."
+
+    for m in models_to_try:
+        with _POLICY_LOCK:
+            dec = pol.authorize("ash-local.fetch_url", {"url": f"gemini:{m}"}, policy_ctx)
+        if dec.action == "DENY":
+            return False, dec.reason
+
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={key}"
+        payload = {"contents": [{"parts": [{"text": prompt}]}]}
+        try:
+            resp = post_fn(url, payload, CLOUD_TIMEOUT)
+            cands = resp.get("candidates") or []
+            parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+            text = "\n".join(str(p.get("text") or "") for p in parts).strip()
+            if text:
+                return True, text
+            last_err = f"Empty response from Gemini ({m})."
+        except Exception as exc:
+            last_err = f"Gemini ({m}) failed: {exc}"
+            err_low = str(exc).lower()
+            if any(tok in err_low for tok in ("503", "429", "timed out", "timeout", "unavailable")):
+                continue
+            return False, last_err
+
+    return False, last_err
+
+
+def ask_openrouter(
+    prompt: str,
+    model: str = DEFAULT_OPENROUTER_MODEL,
+    ctx: pol.PolicyContext | None = None,
+    post_fn: Callable[..., dict[str, Any]] = _default_post_json,
+) -> tuple[bool, str]:
+    if is_private_prompt(prompt):
+        return False, "Blocked: private data stays on local Ollama and is never sent to OpenRouter."
+
+    key = get_openrouter_key()
+    if not key:
+        return False, (
+            "OpenRouter API key not set. Save your free key via: "
+            "ash_policy.set_secret('openrouter_api_key', '<YOUR_KEY>') or OPENROUTER_API_KEY env var."
+        )
+
+    policy_ctx = ctx or pol.PolicyContext(turn_id="council-openrouter")
+    with _POLICY_LOCK:
+        dec = pol.authorize("ash-local.fetch_url", {"url": f"openrouter:{model}"}, policy_ctx)
     if dec.action == "DENY":
         return False, dec.reason
 
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "HTTP-Referer": "https://github.com/Samanvay-095/ASH-AI",
+        "X-Title": "ASH-AI",
+    }
     try:
-        resp = post_fn(url, payload, 60)
-        cands = resp.get("candidates") or []
-        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-        text = "\n".join(str(p.get("text") or "") for p in parts).strip()
-        return (bool(text), text or "Empty response from Gemini.")
+        if post_fn is _default_post_json:
+            resp = post_fn(OPENROUTER_CHAT_URL, payload, CLOUD_TIMEOUT, headers=headers)
+        else:
+            resp = post_fn(OPENROUTER_CHAT_URL, payload, CLOUD_TIMEOUT)
+        choices = resp.get("choices") or []
+        msg = (choices[0].get("message") or {}).get("content", "") if choices else ""
+        text = str(msg).strip()
+        return (bool(text), text or "Empty response from OpenRouter.")
     except Exception as exc:
-        return False, f"Gemini request failed: {exc}"
+        return False, f"OpenRouter request failed: {exc}"
 
 
 def copy_prompt_for_manual_ai(
@@ -139,7 +223,7 @@ def run_council(
     mode: str = "council",
     external_replies: dict[str, str] | None = None,
     ctx: pol.PolicyContext | None = None,
-    post_fn: Callable[[str, dict[str, Any], int], dict[str, Any]] = _default_post_json,
+    post_fn: Callable[..., dict[str, Any]] = _default_post_json,
 ) -> dict[str, Any]:
     q = str(prompt or "").strip()
     if not q:
@@ -152,20 +236,30 @@ def run_council(
     answers: dict[str, str] = {}
     notes: list[str] = []
 
-    ok_loc, txt_loc = ask_ollama(q, post_fn=post_fn)
-    if ok_loc:
-        answers["Ollama"] = txt_loc
-    else:
-        notes.append(txt_loc)
-
-    if privacy_locked:
-        notes.append("Privacy lock active: kept strictly on local Ollama.")
-    elif use_external:
-        ok_gem, txt_gem = ask_gemini(q, ctx=policy_ctx, post_fn=post_fn)
-        if ok_gem:
-            answers["Gemini"] = txt_gem
+    if not use_external:
+        ok_loc, txt_loc = ask_ollama(q, post_fn=post_fn)
+        if ok_loc:
+            answers["Ollama"] = txt_loc
         else:
-            notes.append(txt_gem)
+            notes.append(txt_loc)
+        if privacy_locked:
+            notes.append("Privacy lock active: kept strictly on local Ollama.")
+    else:
+        tasks: list[tuple[str, Callable[[], tuple[bool, str]]]] = [
+            ("Ollama", lambda: ask_ollama(q, post_fn=post_fn)),
+            ("Gemini", lambda: ask_gemini(q, ctx=policy_ctx, post_fn=post_fn)),
+        ]
+        if get_openrouter_key():
+            tasks.append(("OpenRouter", lambda: ask_openrouter(q, ctx=policy_ctx, post_fn=post_fn)))
+
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            futures = [(name, pool.submit(fn)) for name, fn in tasks]
+            for name, fut in futures:
+                ok_m, txt_m = fut.result()
+                if ok_m:
+                    answers[name] = txt_m
+                else:
+                    notes.append(txt_m)
 
     if external_replies and not privacy_locked:
         for name, reply in external_replies.items():

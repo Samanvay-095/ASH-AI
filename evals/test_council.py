@@ -9,6 +9,7 @@ import ash_policy as pol
 
 def test_privacy_lock_blocks_external_models(monkeypatch, tmp_path):
     monkeypatch.setattr(ash_council, "get_gemini_key", lambda: "fake-gem-key")
+    monkeypatch.setattr(ash_council, "get_openrouter_key", lambda: "fake-or-key")
     called_urls = []
 
     def fake_post(url, payload, timeout):
@@ -30,6 +31,7 @@ def test_privacy_lock_blocks_external_models(monkeypatch, tmp_path):
 
 def test_public_council_queries_ollama_and_gemini(monkeypatch, tmp_path):
     monkeypatch.setattr(ash_council, "get_gemini_key", lambda: "fake-gem-key")
+    monkeypatch.setattr(ash_council, "get_openrouter_key", lambda: None)
 
     def fake_post(url, payload, timeout):
         if "127.0.0.1:11434" in url:
@@ -49,6 +51,46 @@ def test_public_council_queries_ollama_and_gemini(monkeypatch, tmp_path):
     assert ctx.tainted
     assert set(res["answers"].keys()) == {"Ollama", "Gemini", "Claude"}
     assert "Council compared 3 models" in res["merged"]
+
+
+def test_gemini_fallback_on_503(monkeypatch, tmp_path):
+    monkeypatch.setattr(ash_council, "get_gemini_key", lambda: "fake-gem-key")
+    tried = []
+
+    def fake_post(url, payload, timeout):
+        tried.append(url)
+        if "gemini-3.8-flash" in url:
+            raise RuntimeError("HTTP Error 503: Service Unavailable")
+        return {"candidates": [{"content": {"parts": [{"text": "Fallback OK"}]}}]}
+
+    ctx = pol.PolicyContext(turn_id="c-fb", audit_db=tmp_path / "audit.db")
+    ok, text = ash_council.ask_gemini("Say hi", ctx=ctx, post_fn=fake_post)
+    assert ok and text == "Fallback OK"
+    assert len(tried) == 2
+    assert "gemini-3.5-flash-lite" in tried[1]
+
+
+def test_openrouter_free_in_council_and_privacy_block(monkeypatch, tmp_path):
+    monkeypatch.setattr(ash_council, "get_gemini_key", lambda: "fake-gem-key")
+    monkeypatch.setattr(ash_council, "get_openrouter_key", lambda: "fake-or-key")
+
+    ok_priv, msg_priv = ash_council.ask_openrouter("Read C:\\Users\\krish\\secret.txt")
+    assert not ok_priv and "Blocked" in msg_priv
+
+    def fake_post(url, payload, timeout):
+        if "127.0.0.1:11434" in url:
+            return {"message": {"content": "Local answer"}}
+        if "generativelanguage" in url:
+            return {"candidates": [{"content": {"parts": [{"text": "Gemini answer"}]}}]}
+        if "openrouter.ai" in url:
+            return {"choices": [{"message": {"content": "OpenRouter free answer"}}]}
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    ctx = pol.PolicyContext(turn_id="c-or", audit_db=tmp_path / "audit.db")
+    res = ash_council.run_council("Explain Python GIL", mode="council", ctx=ctx, post_fn=fake_post)
+    assert res["ok"]
+    assert ctx.tainted
+    assert set(res["answers"].keys()) == {"Ollama", "Gemini", "OpenRouter"}
 
 
 def test_copy_prompt_for_manual_ai_blocks_private_and_copies_public():
