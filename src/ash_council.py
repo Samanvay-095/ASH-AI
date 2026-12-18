@@ -20,6 +20,7 @@ OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen")
+GEMINI_FAST_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
 OLLAMA_TIMEOUT = 25
@@ -297,7 +298,7 @@ def run_council(
     elif req_mode == "fast":
         # Fast path: Gemini Flash first (~2-3s), fallback to local Ollama
         if get_gemini_key():
-            ok_gem, txt_gem = ask_gemini(q, ctx=policy_ctx, post_fn=post_fn)
+            ok_gem, txt_gem = ask_gemini(q, model=GEMINI_FAST_MODEL, ctx=policy_ctx, post_fn=post_fn)
             if ok_gem:
                 answers["Gemini"] = txt_gem
             else:
