@@ -286,3 +286,29 @@ def format_council_report(res: dict[str, Any]) -> str:
     for n in res.get("notes") or []:
         lines.append(f"Note: {n}")
     return "\n".join(lines)
+
+
+def format_full_council_markdown(res: dict[str, Any], title: str | None = None) -> str:
+    heading = title or f"AI Council: {res.get('prompt', '').strip()[:80]}"
+    models = ", ".join((res.get("answers") or {}).keys()) or "None"
+    lines = [
+        f"# {heading}",
+        "",
+        f"- **Models:** {models}",
+        f"- **Privacy Locked:** {bool(res.get('privacy_locked'))}",
+        "",
+        "## Prompt",
+        "",
+        str(res.get("prompt") or "").strip(),
+        "",
+    ]
+    for name, text in (res.get("answers") or {}).items():
+        lines.extend([f"## {name}", "", str(text).strip(), ""])
+    notes = res.get("notes") or []
+    if notes:
+        lines.append("## Notes")
+        lines.append("")
+        for n in notes:
+            lines.append(f"- {n}")
+        lines.append("")
+    return "\n".join(lines).strip() + "\n"

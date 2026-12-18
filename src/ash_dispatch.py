@@ -126,6 +126,9 @@ INSPECTOR_DISPATCH: List[Tuple[str, str, str]] = [
 
 def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str]:
     """Handle table-driven offline metrics, clipboard utilities, and Windows inspectors."""
+    _dev_reply = _try_dev_command(command)
+    if _dev_reply is not None:
+        return _dev_reply
     _skill_reply = _try_skill_command(command)
     if _skill_reply is not None:
         return _skill_reply
@@ -283,5 +286,13 @@ def _try_skill_command(command: str):
     try:
         import ash_skills
         return ash_skills.handle_skill_command(command)
+    except Exception:
+        return None
+
+
+def _try_dev_command(command: str):
+    try:
+        import ash_devtools
+        return ash_devtools.handle_dev_command(command)
     except Exception:
         return None

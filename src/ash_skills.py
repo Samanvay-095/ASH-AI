@@ -135,7 +135,16 @@ def handle_skill_command(
         if not res.get("ok"):
             return f"Skill error: {res.get('error') or 'failed'}, Master."
         print("\n" + ash_council.format_council_report(res))
+        saved_note = ""
+        if skills_dir == SKILLS_DIR:
+            try:
+                import ash_devtools
+                md = ash_council.format_full_council_markdown(res, title=f"Skill {res['skill']}: {topic[:60]}")
+                saved_path = ash_devtools.save_markdown_report("skill", res["skill"], md)
+                saved_note = f" (full report saved -> {saved_path.name})"
+            except Exception:
+                pass
         models = ", ".join(res.get("answers", {}).keys())
-        return f"Ran skill '{res['skill']}' using {models}, Master."
+        return f"Ran skill '{res['skill']}' using {models}{saved_note}, Master."
 
     return None
