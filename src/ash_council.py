@@ -1,4 +1,4 @@
-"""Multi-AI Council: parallel local Ollama (private) + Gemini free tier (with fallback) + OpenRouter free + manual GPT/Claude clipboard."""
+"""Adaptive Multi-AI Council: fast single-model default + parallel 3-model council with Judge synthesis."""
 
 from __future__ import annotations
 
@@ -16,13 +16,14 @@ import ash_policy as pol
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 
-DEFAULT_LOCAL_MODEL = "qwen3.5:9b"
+# Matches the prewarmed model in VRAM (qwen3.5:4b) to prevent VRAM swapping
+DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen")
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
-OLLAMA_TIMEOUT = 35
-CLOUD_TIMEOUT = 20
+OLLAMA_TIMEOUT = 25
+CLOUD_TIMEOUT = 15
 
 _POLICY_LOCK = threading.Lock()
 
@@ -32,10 +33,19 @@ _PRIVATE_PATTERNS = (
     re.compile(r"\b(?:my\s+(?:files?|emails?|notes?|passwords?|inbox|bank|vault)|\.env|api[_\s-]?key|secret\s+key)\b", re.I),
 )
 
+_DEEP_PATTERNS = (
+    re.compile(r"\b(?:think\s+carefully|think\s+deeply|deep\s+(?:think|analysis|dive|research)|important|critical|evaluate|pros\s+and\s+cons|compare\s+.+\s+vs\.?\s+)\b", re.I),
+)
+
 
 def is_private_prompt(prompt: str) -> bool:
     text = str(prompt or "")
     return any(pat.search(text) for pat in _PRIVATE_PATTERNS)
+
+
+def should_think_deeply(prompt: str) -> bool:
+    text = str(prompt or "")
+    return any(pat.search(text) for pat in _DEEP_PATTERNS)
 
 
 def get_gemini_key() -> str | None:
@@ -218,12 +228,47 @@ def merge_council_answers(answers: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
+def synthesize_council_answers(
+    prompt: str,
+    answers: dict[str, str],
+    privacy_locked: bool = False,
+    ctx: pol.PolicyContext | None = None,
+    post_fn: Callable[..., dict[str, Any]] = _default_post_json,
+) -> tuple[bool, str]:
+    """Evaluate all council replies and produce ONE best, unified answer."""
+    valid = {k: v.strip() for k, v in answers.items() if v and v.strip()}
+    if not valid:
+        return False, "No model responses available."
+    if len(valid) == 1:
+        return True, next(iter(valid.values()))
+
+    candidates_block = "\n\n".join(f"### {name}\n{text[:1800]}" for name, text in valid.items())
+    judge_prompt = (
+        "You are ASH, an expert AI synthesizer. Evaluate the candidate answers below for the user's question. "
+        "Combine the strongest facts, resolve any contradictions, drop filler or repetition, and write ONE clear, "
+        "direct, best-possible answer. Do NOT list 'Model A said / Model B said'?just give the final unified answer.\n\n"
+        f"User question:\n{prompt}\n\n"
+        f"Candidate answers:\n{candidates_block}"
+    )
+
+    if not privacy_locked and get_gemini_key():
+        ok, text = ask_gemini(judge_prompt, ctx=ctx, post_fn=post_fn)
+        if ok:
+            return True, text
+
+    ok_loc, text_loc = ask_ollama(judge_prompt, post_fn=post_fn)
+    if ok_loc:
+        return True, text_loc
+    return False, merge_council_answers(valid)
+
+
 def run_council(
     prompt: str,
     mode: str = "council",
     external_replies: dict[str, str] | None = None,
     ctx: pol.PolicyContext | None = None,
     post_fn: Callable[..., dict[str, Any]] = _default_post_json,
+    synthesize: bool = True,
 ) -> dict[str, Any]:
     q = str(prompt or "").strip()
     if not q:
@@ -231,8 +276,13 @@ def run_council(
 
     policy_ctx = ctx or pol.PolicyContext(turn_id="council")
     privacy_locked = is_private_prompt(q)
-    use_external = (str(mode).lower() != "local") and not privacy_locked
+    req_mode = str(mode or "council").lower()
 
+    # Adaptive routing when mode="auto": fast single model unless deep thinking is requested
+    if req_mode == "auto":
+        req_mode = "council" if should_think_deeply(q) else "fast"
+
+    use_external = (req_mode != "local") and not privacy_locked
     answers: dict[str, str] = {}
     notes: list[str] = []
 
@@ -244,7 +294,22 @@ def run_council(
             notes.append(txt_loc)
         if privacy_locked:
             notes.append("Privacy lock active: kept strictly on local Ollama.")
+    elif req_mode == "fast":
+        # Fast path: Gemini Flash first (~2-3s), fallback to local Ollama
+        if get_gemini_key():
+            ok_gem, txt_gem = ask_gemini(q, ctx=policy_ctx, post_fn=post_fn)
+            if ok_gem:
+                answers["Gemini"] = txt_gem
+            else:
+                notes.append(txt_gem)
+        if not answers:
+            ok_loc, txt_loc = ask_ollama(q, post_fn=post_fn)
+            if ok_loc:
+                answers["Ollama"] = txt_loc
+            else:
+                notes.append(txt_loc)
     else:
+        # Deep council path: parallel Ollama + Gemini + OpenRouter
         tasks: list[tuple[str, Callable[[], tuple[bool, str]]]] = [
             ("Ollama", lambda: ask_ollama(q, post_fn=post_fn)),
             ("Gemini", lambda: ask_gemini(q, ctx=policy_ctx, post_fn=post_fn)),
@@ -267,14 +332,34 @@ def run_council(
                 answers[str(name)] = str(reply).strip()
                 policy_ctx.tainted = True
 
+    merged = merge_council_answers(answers)
+    best_answer = merged
+    synthesized = False
+    if synthesize and len(answers) > 1:
+        ok_syn, syn_text = synthesize_council_answers(
+            q,
+            answers,
+            privacy_locked=privacy_locked,
+            ctx=policy_ctx,
+            post_fn=post_fn,
+        )
+        if ok_syn and syn_text:
+            best_answer = syn_text
+            synthesized = True
+    elif len(answers) == 1:
+        best_answer = next(iter(answers.values()))
+
     return {
         "ok": bool(answers),
         "prompt": q,
+        "mode": req_mode,
         "privacy_locked": privacy_locked,
         "tainted": policy_ctx.tainted,
         "answers": answers,
         "notes": notes,
-        "merged": merge_council_answers(answers),
+        "merged": merged,
+        "best_answer": best_answer,
+        "synthesized": synthesized,
     }
 
 
@@ -282,7 +367,10 @@ def format_council_report(res: dict[str, Any]) -> str:
     if not res.get("ok"):
         err = res.get("error") or "; ".join(res.get("notes") or ["unknown error"])
         return f"Council unavailable: {err}, Master."
-    lines = [f"=== AI COUNCIL ({', '.join(res['answers'].keys())}) ===", res["merged"]]
+    models = ", ".join(res["answers"].keys())
+    tag = "SYNTHESIZED" if res.get("synthesized") else res.get("mode", "council").upper()
+    body = res.get("best_answer") or res.get("merged") or ""
+    lines = [f"=== ASH ({tag} | {models}) ===", body]
     for n in res.get("notes") or []:
         lines.append(f"Note: {n}")
     return "\n".join(lines)
@@ -295,6 +383,7 @@ def format_full_council_markdown(res: dict[str, Any], title: str | None = None) 
         f"# {heading}",
         "",
         f"- **Models:** {models}",
+        f"- **Synthesized:** {bool(res.get('synthesized'))}",
         f"- **Privacy Locked:** {bool(res.get('privacy_locked'))}",
         "",
         "## Prompt",
@@ -302,6 +391,8 @@ def format_full_council_markdown(res: dict[str, Any], title: str | None = None) 
         str(res.get("prompt") or "").strip(),
         "",
     ]
+    if res.get("best_answer"):
+        lines.extend(["## ASH Best Answer", "", str(res["best_answer"]).strip(), ""])
     for name, text in (res.get("answers") or {}).items():
         lines.extend([f"## {name}", "", str(text).strip(), ""])
     notes = res.get("notes") or []

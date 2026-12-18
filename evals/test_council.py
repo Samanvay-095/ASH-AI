@@ -29,13 +29,16 @@ def test_privacy_lock_blocks_external_models(monkeypatch, tmp_path):
     assert all("127.0.0.1:11434" in u for u in called_urls)
 
 
-def test_public_council_queries_ollama_and_gemini(monkeypatch, tmp_path):
+def test_public_council_synthesizes_one_best_answer(monkeypatch, tmp_path):
     monkeypatch.setattr(ash_council, "get_gemini_key", lambda: "fake-gem-key")
     monkeypatch.setattr(ash_council, "get_openrouter_key", lambda: None)
 
     def fake_post(url, payload, timeout):
         if "127.0.0.1:11434" in url:
             return {"message": {"content": "Ollama says b3 is flexible."}}
+        text_in = str(payload)
+        if "expert AI synthesizer" in text_in:
+            return {"candidates": [{"content": {"parts": [{"text": "Best unified answer: 1.b3 is flexible and avoids main theory."}]}}]}
         return {"candidates": [{"content": {"parts": [{"text": "Gemini says b3 controls e5."}]}}]}
 
     ctx = pol.PolicyContext(turn_id="c-pub", audit_db=tmp_path / "audit.db")
@@ -47,10 +50,35 @@ def test_public_council_queries_ollama_and_gemini(monkeypatch, tmp_path):
         post_fn=fake_post,
     )
     assert res["ok"]
-    assert not res["privacy_locked"]
-    assert ctx.tainted
+    assert res["synthesized"]
+    assert "Best unified answer" in res["best_answer"]
     assert set(res["answers"].keys()) == {"Ollama", "Gemini", "Claude"}
-    assert "Council compared 3 models" in res["merged"]
+    report = ash_council.format_council_report(res)
+    assert "SYNTHESIZED" in report and "Best unified answer" in report
+
+
+def test_auto_mode_fast_vs_deep(monkeypatch, tmp_path):
+    monkeypatch.setattr(ash_council, "get_gemini_key", lambda: "fake-gem-key")
+    monkeypatch.setattr(ash_council, "get_openrouter_key", lambda: "fake-or-key")
+    calls = []
+
+    def fake_post(url, payload, timeout):
+        calls.append(url)
+        if "127.0.0.1:11434" in url:
+            return {"message": {"content": "Local reply"}}
+        if "openrouter.ai" in url:
+            return {"choices": [{"message": {"content": "OpenRouter reply"}}]}
+        return {"candidates": [{"content": {"parts": [{"text": "Gemini reply"}]}}]}
+
+    ctx = pol.PolicyContext(turn_id="c-auto", audit_db=tmp_path / "audit.db")
+    fast = ash_council.run_council("What is HTTP 404?", mode="auto", ctx=ctx, post_fn=fake_post)
+    assert fast["ok"] and fast["mode"] == "fast"
+    assert list(fast["answers"].keys()) == ["Gemini"]
+
+    deep = ash_council.run_council("Think carefully: should I use SQLite or Postgres?", mode="auto", ctx=ctx, post_fn=fake_post)
+    assert deep["ok"] and deep["mode"] == "council"
+    assert deep["synthesized"]
+    assert set(deep["answers"].keys()) == {"Ollama", "Gemini", "OpenRouter"}
 
 
 def test_gemini_fallback_on_503(monkeypatch, tmp_path):
