@@ -105,6 +105,9 @@ _SHELL_HARD_DENY_PATTERNS = (
     re.compile(r"\b(?:del|erase)\s+[^\n]*/[fsq]\b", re.I),
     re.compile(r"\b(?:rd|rmdir)\s+[^\n]*/s\b", re.I),
     re.compile(r"\b(?:format|diskpart|bcdedit|shutdown|reg\s+delete)\b", re.I),
+    re.compile(r"\b(?:set-mppreference|disablerealtimemonitoring|add-mppreference)\b", re.I),
+    re.compile(r"\b(?:cmdkey|vaultcmd)\b", re.I),
+    re.compile(r"\bnetsh\s+wlan\s+show\s+profile[^\n]*key\s*=\s*clear\b", re.I),
 )
 
 
@@ -170,6 +173,11 @@ def _protected_targets() -> tuple[tuple[Path, bool], ...]:
         (RUNTIME_DIR / "audit.db-wal", False),
         (RUNTIME_DIR / "audit.db-shm", False),
         (RUNTIME_DIR / "mcp_servers.json", False),
+        (REPO_SRC / "ash_self_mod.py", False),
+        (RUNTIME_DIR / "ash_self_mod.py", False),
+        (REPO_ROOT / ".env", False),
+        (RUNTIME_DIR / ".env", False),
+        (REPO_ROOT / "tests", True),
     )
 
 

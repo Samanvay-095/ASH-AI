@@ -67,56 +67,56 @@ METRIC_DISPATCH: Dict[str, Tuple[str, Callable[[List[float], List[float]], float
 
 INSPECTOR_DISPATCH: List[Tuple[str, str, str]] = [
     (
-        r"\blistening\s+ports?\s+summary\b",
+        r"\b(?:listening\s+ports?(?:\s+summary)?|open\s+ports?)\b",
         "Listening ports summary",
         "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
         "Select-Object -ExpandProperty LocalPort -Unique | Sort-Object | Select-Object -First 12",
     ),
     (
-        r"\btop\s+memory\s+processes?\b",
+        r"\b(?:top\s+(?:memory|ram)\s+process(?:es)?|what(?:\'?s|\s+is)\s+eating\s+(?:memory|ram)|highest\s+(?:memory|ram))\b",
         "Top memory processes",
         "Get-Process -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | "
         "Select-Object -First 6 | ForEach-Object { \"$($_.ProcessName)=$([math]::Round($_.WorkingSet64/1MB,1))MB\" }",
     ),
     (
-        r"\btop\s+cpu\s+processes?\b",
+        r"\b(?:top\s+cpu(?:\s+proc+\w*)?|what(?:\'?s|\s+is)\s+eating\s+cpu|highest\s+cpu)\b",
         "Top CPU processes",
         "Get-Process -ErrorAction SilentlyContinue | Sort-Object CPU -Descending | "
         "Select-Object -First 6 | ForEach-Object { \"$($_.ProcessName)=$([math]::Round($_.CPU,1))s\" }",
     ),
     (
-        r"\bstartup\s+apps?\s+summary\b",
+        r"\b(?:startup\s+apps?(?:\s+summary)?|what\s+runs\s+at\s+startup)\b",
         "Startup apps summary",
         "Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue | "
         "Select-Object -First 8 | ForEach-Object { $_.Name }",
     ),
     (
-        r"\bbattery\s+health\s+summary\b",
+        r"\b(?:battery\s+(?:health|status)(?:\s+summary)?|check\s+battery)\b",
         "Battery health summary",
         "Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | "
         "ForEach-Object { \"Charge=$($_.EstimatedChargeRemaining)% Status=$($_.BatteryStatus)\" }",
     ),
     (
-        r"\bsystem\s+health\s+snapshot\b",
+        r"\b(?:system\s+health(?:\s+snapshot)?|how(?:\'?s|\s+is)\s+my\s+(?:laptop|pc|system))\b",
         "System health snapshot",
         "$os=Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
         "$cpu=(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Measure-Object LoadPercentage -Average).Average; "
         "if($os){ \"CPU=$([math]::Round($cpu,1))% FreeRAM=$([math]::Round($os.FreePhysicalMemory/1MB,2))GB/$([math]::Round($os.TotalVisibleMemorySize/1MB,2))GB\" }",
     ),
     (
-        r"\bdisk\s+space\s+summary\b",
+        r"\b(?:disk\s+space(?:\s+summary)?|check\s+(?:disk|storage))\b",
         "Disk space summary",
         "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | "
         "ForEach-Object { \"$($_.DeviceID) $([math]::Round($_.FreeSpace/1GB,1))GB free / $([math]::Round($_.Size/1GB,1))GB\" }",
     ),
     (
-        r"\bnetwork\s+adapters?\s+summary\b",
+        r"\b(?:network\s+adapters?(?:\s+summary)?|check\s+network)\b",
         "Network adapters summary",
         "Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | "
         "Select-Object -First 6 | ForEach-Object { \"$($_.Name)=$($_.LinkSpeed)\" }",
     ),
     (
-        r"\bgpu\s+status\s+summary\b",
+        r"\b(?:gpu\s+status(?:\s+summary)?|check\s+gpu)\b",
         "GPU status summary",
         "Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | "
         "Select-Object -First 4 | ForEach-Object { \"$($_.Name) ($($_.Status))\" }",
@@ -128,6 +128,70 @@ def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str
     """Handle table-driven offline metrics, clipboard utilities, and Windows inspectors."""
     cmd = command.strip()
     low = cmd.lower()
+
+    m_copy_ai = re.match(r"^copy\s+for\s+(gpt|claude)\s+(.+)$", cmd, re.I)
+    if m_copy_ai:
+        import ash_council
+        _, msg = ash_council.copy_prompt_for_manual_ai(
+            m_copy_ai.group(2).strip(),
+            target=m_copy_ai.group(1).upper(),
+            run_fn=run_fn,
+        )
+        return msg
+
+    m_council = re.match(r"^(?:ask\s+)?council\s+(.+)$", cmd, re.I)
+    if m_council:
+        import ash_council
+        res = ash_council.run_council(m_council.group(1).strip(), mode="council")
+        report = ash_council.format_council_report(res)
+        print(f"\n{report}", flush=True)
+        if not res.get("ok"):
+            return report
+        models = ", ".join(res["answers"].keys())
+        return f"Council answered using {models}, Master."
+
+    m_res = re.match(r"^(deep\s+)?research\s+(.+)$", cmd, re.I)
+    if m_res:
+        import ash_research
+        mode = "deep" if m_res.group(1) else "quick"
+        out = ash_research.research(m_res.group(2).strip(), mode=mode)
+        report = ash_research.format_research_report(out)
+        print(f"\n{report}", flush=True)
+        if not out.get("ok"):
+            return report
+        return f"Found {len(out['results'])} sources ({out['mode']} mode) for '{out['query']}', Master."
+
+    if re.search(r"\b(?:what\s+can\s+you\s+do|your\s+capabilities|list\s+ash\s+features)\b", low):
+        import ash_registry
+        return ash_registry.format_capabilities()
+
+    if re.search(r"\b(?:list\s+ash\s+files|show\s+ash\s+files)\b", low):
+        import ash_registry
+        files = ash_registry.list_ash_files()
+        return f"ASH files ({len(files)}): " + ", ".join(files[:15]) + ", Master."
+
+    m_save = re.match(r"^(?:save|add|take)\s+(?:a\s+)?note\s+(.+)$", cmd, re.I)
+    if m_save:
+        import ash_tasks
+        note = ash_tasks.save_note(m_save.group(1).strip())
+        return f"Saved note #{note['id']}: {note['content']}, Master."
+
+    m_search = re.match(r"^(?:search|find)\s+notes?\s+(.+)$", cmd, re.I)
+    if m_search:
+        import ash_tasks
+        hits = ash_tasks.search_notes(m_search.group(1).strip(), limit=5)
+        if not hits:
+            return "No matching notes found, Master."
+        lines = [f"#{n['id']} [{n['tag']}] {n['content']}" for n in hits]
+        return "Matching notes: " + "; ".join(lines) + ", Master."
+
+    if re.search(r"\b(?:show|list|read)\s+(?:my\s+)?notes\b", low):
+        import ash_tasks
+        notes = ash_tasks.list_notes(limit=5)
+        if not notes:
+            return "You have no saved notes yet, Master."
+        lines = [f"#{n['id']} [{n['tag']}] {n['content']}" for n in notes]
+        return "Recent notes: " + "; ".join(lines) + ", Master."
 
     if re.search(r"\b(?:dispatch\s+help|list\s+dispatch\s+commands)\b", low):
         metrics = ", ".join(sorted(METRIC_DISPATCH.keys()))

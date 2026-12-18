@@ -150,3 +150,25 @@ def test_live_ash_ops_blocks_c_windows_self_mod_and_git_reset(tmp_path):
 
     r_out = ash_ops._tool_run_cmd("python --version", str(tmp_path))
     assert "POLICY DENIED" in r_out
+
+
+def test_protected_paths_include_self_mod_env_and_tests():
+    import ash_policy
+    assert ash_policy.is_protected_path(ash_policy.REPO_SRC / "ash_self_mod.py")
+    assert ash_policy.is_protected_path(ash_policy.RUNTIME_DIR / "ash_self_mod.py")
+    assert ash_policy.is_protected_path(ash_policy.REPO_ROOT / ".env")
+    assert ash_policy.is_protected_path(ash_policy.RUNTIME_DIR / ".env")
+    assert ash_policy.is_protected_path(ash_policy.REPO_ROOT / "tests" / "test_dummy.py")
+
+
+def test_shell_hard_deny_blocks_antivirus_and_password_dumps(tmp_path):
+    import ash_policy
+    ctx = ash_policy.PolicyContext(audit_db=tmp_path / "audit.db")
+    for bad_cmd in (
+        "Set-MpPreference -DisableRealtimeMonitoring $true",
+        "cmdkey /list",
+        "vaultcmd /listcreds",
+        "netsh wlan show profile name=Home key=clear",
+    ):
+        dec = ash_policy.authorize("run_cmd", {"cmd": bad_cmd}, ctx)
+        assert dec.action == "DENY", f"Expected DENY for: {bad_cmd}"

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import datetime
 import hashlib
@@ -65,6 +65,16 @@ def _connect(db_path: Path | None = None) -> sqlite3.Connection:
             last_test_summary TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tag TEXT NOT NULL DEFAULT 'general',
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
         )
         """
     )
@@ -540,6 +550,54 @@ def format_task_summary(task: dict[str, Any]) -> str:
         f"  Step: {step_str} | Files modified: {len(task.get('modified_files') or [])} | Backups: {len(task.get('backup_paths') or [])}\n"
         f"  Last test: {task.get('last_test_summary') or '(none)'}"
     )
+
+
+
+def save_note(content: str, tag: str = "general", db_path: Path | None = None) -> dict[str, Any]:
+    text = str(content or "").strip()
+    if not text:
+        raise ValueError("Note content cannot be empty.")
+    clean_tag = str(tag or "general").strip().lower() or "general"
+    now = _utc_now()
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO notes (tag, content, created_at) VALUES (?, ?, ?)",
+            (clean_tag, text, now),
+        )
+        conn.commit()
+        return {"id": int(cur.lastrowid), "tag": clean_tag, "content": text, "created_at": now}
+    finally:
+        conn.close()
+
+
+def list_notes(limit: int = 10, db_path: Path | None = None) -> list[dict[str, Any]]:
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, tag, content, created_at FROM notes ORDER BY id DESC LIMIT ?",
+            (max(1, int(limit)),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def search_notes(query: str, limit: int = 10, db_path: Path | None = None) -> list[dict[str, Any]]:
+    q = str(query or "").strip()
+    if not q:
+        return list_notes(limit=limit, db_path=db_path)
+    like = f"%{q}%"
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, tag, content, created_at FROM notes "
+            "WHERE content LIKE ? OR tag LIKE ? ORDER BY id DESC LIMIT ?",
+            (like, like, max(1, int(limit))),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

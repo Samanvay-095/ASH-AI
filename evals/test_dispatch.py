@@ -143,3 +143,23 @@ def test_dispatch_smoke_latency():
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     assert res is not None and "2 words" in res
     assert elapsed_ms < 100.0
+
+
+def test_natural_phrasing_and_self_knowledge():
+    import types
+    import ash_dispatch
+
+    def fake_run(cmd, **kwargs):
+        return types.SimpleNamespace(stdout="chrome=120.5s\n", returncode=0)
+
+    res_cpu = ash_dispatch.handle_dispatch_command("tell me the top cpu procceses going on", run_fn=fake_run)
+    assert res_cpu and "Top CPU processes" in res_cpu
+
+    res_ram = ash_dispatch.handle_dispatch_command("what's eating ram right now", run_fn=fake_run)
+    assert res_ram and "Top memory processes" in res_ram
+
+    res_caps = ash_dispatch.handle_dispatch_command("what can you do", run_fn=fake_run)
+    assert res_caps and "ASH capabilities:" in res_caps
+
+    res_files = ash_dispatch.handle_dispatch_command("list ash files", run_fn=fake_run)
+    assert res_files and "src/ash_policy.py" in res_files

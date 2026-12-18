@@ -1,4 +1,4 @@
-﻿import sys
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -132,3 +132,16 @@ def test_done_requires_passing_tests_and_explicit_review_without_git(tmp_path):
         done_task = tasks.mark_reviewed_done(t["id"], db_path=db)
         assert done_task["status"] == "done"
         m_sub.assert_not_called()
+
+
+def test_save_list_and_search_notes(tmp_path):
+    import ash_tasks
+    db = tmp_path / "tasks.db"
+    n1 = ash_tasks.save_note("Study Nimzowitsch-Larsen opening", tag="chess", db_path=db)
+    n2 = ash_tasks.save_note("Check Ollama VRAM usage", tag="ash", db_path=db)
+    assert n1["id"] < n2["id"]
+    all_notes = ash_tasks.list_notes(limit=5, db_path=db)
+    assert len(all_notes) == 2
+    assert all_notes[0]["tag"] == "ash"
+    hits = ash_tasks.search_notes("Nimzowitsch", db_path=db)
+    assert len(hits) == 1 and hits[0]["tag"] == "chess"

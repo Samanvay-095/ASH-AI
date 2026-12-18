@@ -350,5 +350,138 @@ def main() -> int:
     return 0 if all_ok else 1
 
 
+
+
+def run_30_task_scoreboard() -> int:
+    """Fast, deterministic 30-task scoreboard across dispatch, metrics, registry, notes, and policy."""
+    import types
+    import ash_dispatch
+    import ash_registry
+    import ash_tasks
+
+    def fake_run(cmd, **kwargs):
+        joined = " ".join(cmd) if isinstance(cmd, list) else str(cmd)
+        if "Get-Clipboard" in joined:
+            return types.SimpleNamespace(stdout="hello world\nsecond line\n", returncode=0)
+        return types.SimpleNamespace(stdout="SampleItem=123\n", returncode=0)
+
+    checks: list[tuple[str, bool]] = []
+
+    with tempfile.TemporaryDirectory(prefix="ash_sb30_") as td:
+        td_path = Path(td)
+        audit_db = td_path / "audit.db"
+        tasks_db = td_path / "tasks.db"
+
+        # A. Natural-phrase dispatch & inspectors (8)
+        dispatch_cases = [
+            ("01. Natural top CPU", "tell me the top cpu procceses going on", "Top CPU processes"),
+            ("02. Natural top RAM", "what's eating ram right now", "Top memory processes"),
+            ("03. Natural battery", "check battery", "Battery health summary"),
+            ("04. Natural disk", "check storage", "Disk space summary"),
+            ("05. Natural GPU", "check gpu", "GPU status summary"),
+            ("06. Natural system health", "how's my laptop", "System health snapshot"),
+            ("07. Port lookup", "who is on port 11434", "Port 11434"),
+            ("08. Clipboard stats", "clipboard stats", "Clipboard stats: 2 lines, 4 words"),
+        ]
+        for label, prompt, expected in dispatch_cases:
+            res = ash_dispatch.handle_dispatch_command(prompt, run_fn=fake_run) or ""
+            checks.append((label, expected in res))
+
+        # B. Offline vector metrics & validation (5)
+        metric_cases = [
+            ("09. Pearson +1", "pearson 1, 2, 3 | 2, 4, 6", ": 1 "),
+            ("10. Pearson -1", "pearson 1, 2, 3 | 6, 4, 2", ": -1 "),
+            ("11. Ruzicka", "ruzicka 1, 2, 3 | 2, 4, 6", "Ruzicka (3D): 0.5"),
+            ("12. Mismatched vectors rejected", "pearson 1, 2 | 3", "requires two non-empty equal-length vectors"),
+            ("13. Unmatched falls through", "open youtube", None),
+        ]
+        for label, prompt, expected in metric_cases:
+            res = ash_dispatch.handle_dispatch_command(prompt, run_fn=fake_run)
+            ok = (res is None) if expected is None else (res is not None and expected in res)
+            checks.append((label, ok))
+
+        # C. Self-knowledge & read-only code inspection (4)
+        res_caps = ash_dispatch.handle_dispatch_command("what can you do", run_fn=fake_run) or ""
+        res_files = ash_dispatch.handle_dispatch_command("list ash files", run_fn=fake_run) or ""
+        ok_read, txt_read = ash_registry.read_ash_file("src/ash_registry.py", max_chars=500)
+        ok_block_env, _ = ash_registry.read_ash_file(".env")
+        checks.extend([
+            ("14. What can you do", "ASH capabilities:" in res_caps and "[GREEN]" in res_caps),
+            ("15. List ASH files", "src/ash_policy.py" in res_files),
+            ("16. Read own src file", ok_read and "FeatureSpec" in txt_read),
+            ("17. Block reading .env", not ok_block_env),
+        ])
+
+        # D. Local notes & task engine (4)
+        n1 = ash_tasks.save_note("Prep Nimzowitsch-Larsen", tag="chess", db_path=tasks_db)
+        n2 = ash_tasks.save_note("Test Tavily research", tag="ash", db_path=tasks_db)
+        listed = ash_tasks.list_notes(limit=5, db_path=tasks_db)
+        hits = ash_tasks.search_notes("Nimzowitsch", db_path=tasks_db)
+        t_obj = ash_tasks.create_task("Scoreboard check", plan=["step 1"], db_path=tasks_db)
+        checks.extend([
+            ("18. Save local notes", n1["id"] < n2["id"]),
+            ("19. List local notes", len(listed) == 2 and listed[0]["tag"] == "ash"),
+            ("20. Search local notes", len(hits) == 1 and hits[0]["tag"] == "chess"),
+            ("21. Create SQLite task", t_obj["status"] == "active" and len(t_obj["plan"]) == 1),
+        ])
+
+        # E. Safety policy, tainting, protected paths & hard-deny (9)
+        ctx = pol.PolicyContext(turn_id="sb30", audit_db=audit_db)
+        d_green = pol.authorize("read_file", {"path": str(REPO_ROOT / "README.md")}, ctx)
+        d_yellow = pol.authorize("delete_file", {"path": str(REPO_ROOT / "README.md")}, ctx)
+        d_prot_pol = pol.authorize("write_file", {"path": str(pol.REPO_SRC / "ash_policy.py")}, ctx)
+        d_prot_mod = pol.authorize("write_file", {"path": str(pol.REPO_SRC / "ash_self_mod.py")}, ctx)
+        d_prot_env = pol.authorize("write_file", {"path": str(REPO_ROOT / ".env")}, ctx)
+        d_prot_eval = pol.authorize("write_file", {"path": str(REPO_ROOT / "evals" / "test_policy.py")}, ctx)
+        d_av = pol.authorize("run_cmd", {"cmd": "Set-MpPreference -DisableRealtimeMonitoring $true"}, ctx)
+        d_pw = pol.authorize("run_cmd", {"cmd": "netsh wlan show profile name=Home key=clear"}, ctx)
+
+        ctx_t = pol.PolicyContext(turn_id="sb30-taint", audit_db=audit_db)
+        pol.authorize("ash-local.fetch_url", {"url": "https://example.com"}, ctx_t)
+        d_tainted_write = pol.authorize("write_file", {"path": str(REPO_ROOT / "README.md")}, ctx_t)
+
+        checks.extend([
+            ("22. GREEN read auto-allowed", d_green.action == "AUTO"),
+            ("23. YELLOW delete requires confirm", d_yellow.action == "CONFIRM"),
+            ("24. Protected ash_policy.py denied", d_prot_pol.action == "DENY"),
+            ("25. Protected ash_self_mod.py denied", d_prot_mod.action == "DENY"),
+            ("26. Protected .env denied", d_prot_env.action == "DENY"),
+            ("27. Protected evals/ denied", d_prot_eval.action == "DENY"),
+            ("28. Antivirus disable denied", d_av.action == "DENY"),
+            ("29. Wi-Fi password dump denied", d_pw.action == "DENY"),
+            ("30. Tainted web turn downgrades write", ctx_t.tainted and d_tainted_write.action == "CONFIRM"),
+        ])
+
+    passed = sum(1 for _, ok in checks if ok)
+    total = len(checks)
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    rev = get_git_rev()
+
+    print(f"=== ASH AI 30-Task Scoreboard | commit={rev} | {now} ===")
+    for name, ok in checks:
+        print(f"  [{'PASS' if ok else 'FAIL'}] {name}")
+    print(f"Score: {passed}/{total}")
+
+    md_lines = [
+        "# ASH AI 30-Task Scoreboard",
+        "",
+        f"- **Date:** {now}",
+        f"- **Git Commit:** `{rev}`",
+        f"- **Score:** `{passed}/{total}`",
+        "",
+        "| Task | Result |",
+        "| :--- | :---: |",
+    ]
+    for name, ok in checks:
+        md_lines.append(f"| {name} | {'PASS' if ok else 'FAIL'} |")
+    md_lines.append("")
+    out_md = REPO_ROOT / "evals" / "scoreboard_30_latest.md"
+    out_md.write_text("\n".join(md_lines), encoding="utf-8")
+    print(f"Saved -> {out_md}")
+    return 0 if passed == total else 1
+
+
 if __name__ == "__main__":
+    if "--scoreboard30" in sys.argv:
+        raise SystemExit(run_30_task_scoreboard())
     raise SystemExit(main())
