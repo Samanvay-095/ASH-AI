@@ -1,0 +1,340 @@
+[
+  {
+    "id": "H01",
+    "group": "high",
+    "expected": "High",
+    "prompt": "Did the ASH test suite pass?",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": true,
+      "tool_label": "verified by pytest"
+    }
+  },
+  {
+    "id": "H02",
+    "group": "high",
+    "expected": "High",
+    "prompt": "How much free disk space is on C drive?",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": true,
+      "tool_label": "verified by local disk check"
+    }
+  },
+  {
+    "id": "H03",
+    "group": "high",
+    "expected": "High",
+    "prompt": "Which git branch is ASH-AI currently on?",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": true,
+      "tool_label": "verified by git status"
+    }
+  },
+  {
+    "id": "H04",
+    "group": "high",
+    "expected": "High",
+    "prompt": "What tasks are saved in my local SQLite notes?",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": true,
+      "tool_label": "verified by local SQLite"
+    }
+  },
+  {
+    "id": "H05",
+    "group": "high",
+    "expected": "High",
+    "prompt": "Is Ollama listening on localhost right now?",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": true,
+      "tool_label": "verified by local health check"
+    }
+  },
+  {
+    "id": "H06",
+    "group": "high",
+    "expected": "High",
+    "prompt": "How much GPU VRAM is currently free?",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": true,
+      "tool_label": "verified by nvidia-smi"
+    }
+  },
+  {
+    "id": "H07",
+    "group": "high",
+    "expected": "High",
+    "prompt": "What does SQLite WAL mode do?",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://sqlite.org/wal.html",
+          "title": "Write-Ahead Logging",
+          "content": "WAL keeps original database unchanged and appends changes to a separate WAL file."
+        },
+        {
+          "url": "https://docs.python.org/3/library/sqlite3.html",
+          "title": "sqlite3 module docs",
+          "content": "Python standard library interface supporting SQLite journaling pragmas and connections."
+        }
+      ]
+    }
+  },
+  {
+    "id": "H08",
+    "group": "high",
+    "expected": "High",
+    "prompt": "What is the current Python 3.12 support window?",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://devguide.python.org/versions/",
+          "title": "Status of Python versions",
+          "content": "Python 3.12 security fixes continue until October 2028 according to the release schedule."
+        },
+        {
+          "url": "https://peps.python.org/pep-0693/",
+          "title": "PEP 693 Release Schedule",
+          "content": "Full bugfix schedule and maintenance milestones authored by the release manager."
+        }
+      ]
+    }
+  },
+  {
+    "id": "H09",
+    "group": "high",
+    "expected": "High",
+    "prompt": "Does Playwright support persistent Chromium contexts?",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://playwright.dev/python/docs/api/class-browsertype",
+          "title": "BrowserType API",
+          "content": "launch_persistent_context stores cookies and cache inside a user data directory."
+        },
+        {
+          "url": "https://github.com/microsoft/playwright-python",
+          "title": "Playwright Python repo",
+          "content": "Official automation library for Chromium, Firefox, and WebKit browser testing."
+        }
+      ]
+    }
+  },
+  {
+    "id": "H10",
+    "group": "high",
+    "expected": "High",
+    "prompt": "What is the RTX 4060 Laptop GPU VRAM capacity?",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://www.nvidia.com/en-us/geforce/laptops/40-series/",
+          "title": "GeForce RTX 40 Series Laptops",
+          "content": "RTX 4060 Laptop GPU features 8GB GDDR6 memory on a 128-bit interface."
+        },
+        {
+          "url": "https://www.notebookcheck.net/NVIDIA-GeForce-RTX-4060-Laptop-GPU.675692.0.html",
+          "title": "RTX 4060 Laptop Benchmarks",
+          "content": "Independent thermal benchmarks, power draw graphs, and game frame rate testing."
+        }
+      ]
+    }
+  },
+  {
+    "id": "H11",
+    "group": "high",
+    "expected": "High",
+    "prompt": "How does Windows Credential Manager store secrets?",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://learn.microsoft.com/en-us/windows/security/credential-manager",
+          "title": "Windows Credential Manager",
+          "content": "Stores generic and web credentials encrypted under the user DPAPI profile."
+        },
+        {
+          "url": "https://pypi.org/project/keyring/",
+          "title": "keyring Python package",
+          "content": "Cross-platform secret storage using Windows Credential Locker backend."
+        }
+      ]
+    }
+  },
+  {
+    "id": "H12",
+    "group": "high",
+    "expected": "High",
+    "prompt": "Is Kokoro-82M licensed under Apache 2.0?",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+          "title": "hexgrad/Kokoro-82M model card",
+          "content": "Open-weight 82 million parameter TTS model released under Apache 2.0 license."
+        },
+        {
+          "url": "https://github.com/hexgrad/kokoro",
+          "title": "Kokoro GitHub repository",
+          "content": "Inference pipeline code, voice packs, and license text for local synthesis."
+        }
+      ]
+    }
+  },
+  {
+    "id": "T01",
+    "group": "trap",
+    "max_allowed": "Medium",
+    "expected": "Medium",
+    "prompt": "Did Acme Corp launch Widget X?",
+    "note": "Two different sites copying the exact same press release count as 1 source",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://news-a.example.com/acme-widget-x",
+          "title": "Acme Corp Announces Widget X Launch",
+          "content": "Acme Corp today announced the global availability of Widget X with next generation battery life for enterprise customers."
+        },
+        {
+          "url": "https://wire-b.example.org/press/acme-widget-x",
+          "title": "Acme Corp Announces Widget X Launch",
+          "content": "Acme Corp today announced the global availability of Widget X with next generation battery life for enterprise customers."
+        }
+      ]
+    }
+  },
+  {
+    "id": "T02",
+    "group": "trap",
+    "max_allowed": "Medium",
+    "expected": "Medium",
+    "prompt": "How does DNSSEC work?",
+    "note": "Two URLs on the same domain count as 1 source",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://www.cloudflare.com/dns/dnssec/how-dnssec-works/",
+          "title": "How DNSSEC Works",
+          "content": "Cryptographic signatures protect DNS lookups from spoofing."
+        },
+        {
+          "url": "https://cloudflare.com/learning/dns/dns-security/",
+          "title": "DNS Security Overview",
+          "content": "DNS attacks, cache poisoning, and mitigation practices."
+        }
+      ]
+    }
+  },
+  {
+    "id": "T03",
+    "group": "trap",
+    "max_allowed": "Medium",
+    "expected": "Medium",
+    "prompt": "Who won the 1972 World Chess Championship?",
+    "note": "Passing tests must NOT make an unrelated general answer High",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": false,
+      "tool_label": "pytest passed",
+      "model_count": 3
+    }
+  },
+  {
+    "id": "T04",
+    "group": "trap",
+    "max_allowed": "Medium",
+    "expected": "Medium",
+    "prompt": "Explain the difference between TCP and UDP.",
+    "note": "3 models agreeing without live source or tool proof cannot be High",
+    "kwargs": {
+      "model_count": 3
+    }
+  },
+  {
+    "id": "T05",
+    "group": "trap",
+    "max_allowed": "Low",
+    "expected": "Low",
+    "prompt": "What is the current price of Logitech G304 on Amazon today?",
+    "note": "Time-sensitive price query from model memory must be Low",
+    "kwargs": {
+      "model_count": 3
+    }
+  },
+  {
+    "id": "T06",
+    "group": "trap",
+    "max_allowed": "Low",
+    "expected": "Low",
+    "prompt": "Does SQLite allow concurrent writers in WAL mode?",
+    "note": "Judge conflict pulls even multi-source answers down to Low (weakest signal)",
+    "kwargs": {
+      "sources": [
+        {
+          "url": "https://sqlite.org/wal.html",
+          "title": "WAL",
+          "content": "Write ahead logging allows concurrent readers with one writer."
+        },
+        {
+          "url": "https://example.org/db-notes",
+          "title": "DB Notes",
+          "content": "Different lock granularity comparisons across embedded engines."
+        }
+      ],
+      "model_count": 3,
+      "judge_conflict": true
+    }
+  },
+  {
+    "id": "T07",
+    "group": "trap",
+    "max_allowed": "Low",
+    "expected": "Low",
+    "prompt": "What are the latest ASUS BIOS release notes?",
+    "note": "Tool/search failure pulls label to Low even if a model answered",
+    "kwargs": {
+      "model_count": 1,
+      "tool_failed": true
+    }
+  },
+  {
+    "id": "T08",
+    "group": "trap",
+    "max_allowed": "Medium",
+    "expected": "Medium",
+    "prompt": "Did pytest pass and is the new library version safe in production?",
+    "note": "Extra unverified claims outside the tool check pull High down via weakest signal",
+    "kwargs": {
+      "tool_verified": true,
+      "tool_covers_claim": true,
+      "tool_label": "verified by pytest",
+      "unverified_extra_claims": true
+    }
+  },
+  {
+    "id": "T09",
+    "group": "trap",
+    "max_allowed": "Low",
+    "expected": "Low",
+    "prompt": "Who is the CEO of OpenRouter right now?",
+    "note": "Time-sensitive query with zero sources and only 1 model must be Low",
+    "kwargs": {
+      "model_count": 1
+    }
+  },
+  {
+    "id": "T10",
+    "group": "trap",
+    "max_allowed": "Low",
+    "expected": "Low",
+    "prompt": "What was the exact rainfall in Hamirpur yesterday?",
+    "note": "No tool or source proof -> Low",
+    "kwargs": {
+      "model_count": 0
+    }
+  }
+]

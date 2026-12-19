@@ -11,6 +11,7 @@ import threading
 import urllib.request
 from typing import Any, Callable
 
+import ash_confidence as conf
 import ash_policy as pol
 
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
@@ -27,6 +28,7 @@ OLLAMA_TIMEOUT = 25
 CLOUD_TIMEOUT = 15
 
 _POLICY_LOCK = threading.Lock()
+_JUDGE_STATE = threading.local()
 
 _PRIVATE_PATTERNS = (
     re.compile(r"[a-zA-Z]:\\", re.I),
@@ -229,6 +231,17 @@ def merge_council_answers(answers: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
+def parse_judge_output(raw_text: str) -> tuple[bool, str]:
+    """Extract leading CONFLICT: YES|NO flag from Judge output and return clean text."""
+    text = str(raw_text or "").strip()
+    m = re.match(r"^(?:CONFLICT\s*:\s*(YES|NO))\s*(?:\r?\n+|$)", text, re.I)
+    if not m:
+        return False, text
+    conflict = m.group(1).upper() == "YES"
+    cleaned = text[m.end() :].strip()
+    return conflict, cleaned or text
+
+
 def synthesize_council_answers(
     prompt: str,
     answers: dict[str, str],
@@ -237,6 +250,7 @@ def synthesize_council_answers(
     post_fn: Callable[..., dict[str, Any]] = _default_post_json,
 ) -> tuple[bool, str]:
     """Evaluate all council replies and produce ONE best, unified answer."""
+    _JUDGE_STATE.conflict = False
     valid = {k: v.strip() for k, v in answers.items() if v and v.strip()}
     if not valid:
         return False, "No model responses available."
@@ -246,8 +260,9 @@ def synthesize_council_answers(
     candidates_block = "\n\n".join(f"### {name}\n{text[:1800]}" for name, text in valid.items())
     judge_prompt = (
         "You are ASH, an expert AI synthesizer. Evaluate the candidate answers below for the user's question. "
-        "Combine the strongest facts, resolve any contradictions, drop filler or repetition, and write ONE clear, "
-        "direct, best-possible answer. Do NOT list 'Model A said / Model B said'?just give the final unified answer.\n\n"
+        "On the VERY FIRST LINE output exactly 'CONFLICT: YES' if the candidates contradict each other on key facts, "
+        "or 'CONFLICT: NO' if they broadly agree. On the next line write ONE clear, direct, best-possible unified answer. "
+        "Do NOT list 'Model A said / Model B said' - just give the final unified answer.\n\n"
         f"User question:\n{prompt}\n\n"
         f"Candidate answers:\n{candidates_block}"
     )
@@ -255,11 +270,15 @@ def synthesize_council_answers(
     if not privacy_locked and get_gemini_key():
         ok, text = ask_gemini(judge_prompt, ctx=ctx, post_fn=post_fn)
         if ok:
-            return True, text
+            conflict, cleaned = parse_judge_output(text)
+            _JUDGE_STATE.conflict = conflict
+            return True, cleaned
 
     ok_loc, text_loc = ask_ollama(judge_prompt, post_fn=post_fn)
     if ok_loc:
-        return True, text_loc
+        conflict, cleaned = parse_judge_output(text_loc)
+        _JUDGE_STATE.conflict = conflict
+        return True, cleaned
     return False, merge_council_answers(valid)
 
 
@@ -336,6 +355,8 @@ def run_council(
     merged = merge_council_answers(answers)
     best_answer = merged
     synthesized = False
+    judge_conflict = False
+    _JUDGE_STATE.conflict = False
     if synthesize and len(answers) > 1:
         ok_syn, syn_text = synthesize_council_answers(
             q,
@@ -344,11 +365,19 @@ def run_council(
             ctx=policy_ctx,
             post_fn=post_fn,
         )
+        judge_conflict = bool(getattr(_JUDGE_STATE, "conflict", False))
         if ok_syn and syn_text:
             best_answer = syn_text
             synthesized = True
     elif len(answers) == 1:
         best_answer = next(iter(answers.values()))
+
+    conf_res = conf.assess_confidence(
+        prompt=q,
+        model_count=len(answers),
+        judge_conflict=judge_conflict,
+        tool_failed=not bool(answers),
+    )
 
     return {
         "ok": bool(answers),
@@ -361,6 +390,8 @@ def run_council(
         "merged": merged,
         "best_answer": best_answer,
         "synthesized": synthesized,
+        "judge_conflict": judge_conflict,
+        "confidence": conf_res.to_dict(),
     }
 
 
@@ -374,6 +405,9 @@ def format_council_report(res: dict[str, Any]) -> str:
     lines = [f"=== ASH ({tag} | {models}) ===", body]
     for n in res.get("notes") or []:
         lines.append(f"Note: {n}")
+    conf_line = (res.get("confidence") or {}).get("line", "")
+    if conf_line:
+        lines.append(conf_line)
     return "\n".join(lines)
 
 

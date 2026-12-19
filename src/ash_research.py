@@ -8,6 +8,7 @@ import urllib.request
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+import ash_confidence as conf
 import ash_policy as pol
 
 TAVILY_URL = "https://api.tavily.com/search"
@@ -140,6 +141,12 @@ def research(
     elif is_deep and reddit_count == 0:
         uncertainty = "No Reddit threads surfaced in web search for this topic."
 
+    conf_res = conf.assess_confidence(
+        prompt=q,
+        factual=True,
+        sources=deduped,
+        tool_failed=False,
+    )
     return {
         "ok": True,
         "query": q,
@@ -150,6 +157,7 @@ def research(
         "reddit_count": reddit_count,
         "uncertainty": uncertainty,
         "results": deduped,
+        "confidence": conf_res.to_dict(),
     }
 
 
@@ -166,4 +174,7 @@ def format_research_report(res: dict[str, Any], max_links: int = 8) -> str:
         lines.append(f"Note: {res['uncertainty']}")
     for idx, item in enumerate(res["results"][:max_links], 1):
         lines.append(f"  {idx}. [{item['source']}] {item['title']} -> {item['url']}")
+    conf_line = (res.get("confidence") or {}).get("line", "")
+    if conf_line:
+        lines.append(conf_line)
     return "\n".join(lines)

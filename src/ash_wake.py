@@ -423,6 +423,7 @@ def _speak_interruptible(wav_bytes: bytes, sample_rate: int = 24000) -> bool:
 
 
 def _clean_for_speech(text: str) -> str:
+    text = re.sub(r"(?im)^\s*\[?Confidence:\s*(?:High|Medium|Low)\b[^\n]*\]?\s*$", "", str(text or ""))
     text = re.sub(r"[`*_#]+", "", text)
     return re.sub(r"\s+", " ", text).strip()
 
