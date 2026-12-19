@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,6 +57,9 @@ AUTO_TAINTING_READ_TOOLS = frozenset({
     "playwright.browser_snapshot",
     "playwright.browser_evaluate",
     "playwright.browser_tabs",
+    "ash-browser.navigate",
+    "ash-browser.read_page",
+    "ash-gui.inspect_ui",
 })
 
 AUTO_WORKSPACE_WRITE_TOOLS = frozenset({
@@ -81,6 +85,11 @@ CONFIRM_TOOLS = frozenset({
     "playwright.browser_type",
     "playwright.browser_fill_form",
     "playwright.browser_press_key",
+    "ash-browser.add_to_cart",
+    "ash-browser.click",
+    "ash-browser.type_text",
+    "ash-gui.click",
+    "ash-gui.type_text",
 })
 
 SHELL_AUTO_EXACT = frozenset({
@@ -110,14 +119,117 @@ _SHELL_HARD_DENY_PATTERNS = (
     re.compile(r"\bnetsh\s+wlan\s+show\s+profile[^\n]*key\s*=\s*clear\b", re.I),
 )
 
+# Browser allow-list (primary defense) and whole-word sensitive deny-list (backup)
+BROWSER_SITE_ALLOWLIST = frozenset({
+    "amazon.in",
+    "www.amazon.in",
+})
+
+_SENSITIVE_URL_TOKENS = (
+    "gp/buy",
+    "buynow",
+    "buy-now",
+    "buy_now",
+    "checkout",
+    "payment",
+    "payments",
+    "pay",
+    "amazonpay",
+    "paypal",
+    "razorpay",
+    "paytm",
+    "phonepe",
+    "gpay",
+    "upi",
+    "netbanking",
+    "banking",
+    "signin",
+    "sign-in",
+    "login",
+    "log-in",
+    "auth",
+    "oauth",
+    "password",
+    "passwd",
+    "otp",
+    "2fa",
+    "mfa",
+    "cvv",
+    "credit-card",
+    "debit-card",
+    "wallet",
+    "keepass",
+    "bitwarden",
+    "1password",
+    "lastpass",
+    "credential",
+    "credentials",
+)
+
+_SENSITIVE_URL_RE = re.compile(
+    r"(?<![a-z0-9])(?:" + "|".join(re.escape(t) for t in _SENSITIVE_URL_TOKENS) + r")(?![a-z0-9])",
+    re.I,
+)
+
+_BLOCKED_SELECTOR_TOKENS = (
+    "buy-now",
+    "buy_now",
+    "buynow",
+    "checkout",
+    "place-order",
+    "place_order",
+    "placeorder",
+    "proceed-to-checkout",
+    "pay-now",
+    "pay_now",
+    "submit-order",
+    "upi",
+)
+
+_BLOCKED_SELECTOR_RE = re.compile(
+    r"(?<![a-z0-9])(?:" + "|".join(re.escape(t) for t in _BLOCKED_SELECTOR_TOKENS) + r")(?![a-z0-9])",
+    re.I,
+)
+
+# GUI automation allow-list (browsers are explicitly blocked; use Playwright instead)
+GUI_APP_ALLOWLIST = frozenset({
+    "notepad.exe",
+})
+
+GUI_BROWSER_PROCESSES = frozenset({
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "vivaldi.exe",
+    "iexplore.exe",
+})
+
+_SENSITIVE_FIELD_TYPES = frozenset({
+    "password",
+    "passwd",
+    "otp",
+    "pin",
+    "cvv",
+    "secret",
+})
+
 
 @dataclass
 class PolicyContext:
     turn_id: str = "default"
+    task_id: str = "default"
     tainted: bool = False
     taint_source: str = ""
     allowed_roots: tuple[Path, ...] | None = None
     audit_db: Path | None = None
+    allowed_tools: frozenset[str] | None = None
+
+    def reset_task(self, new_task_id: str) -> None:
+        self.task_id = str(new_task_id or "default")
+        self.tainted = False
+        self.taint_source = ""
 
 
 @dataclass(frozen=True)
@@ -178,6 +290,9 @@ def _protected_targets() -> tuple[tuple[Path, bool], ...]:
         (REPO_ROOT / ".env", False),
         (RUNTIME_DIR / ".env", False),
         (REPO_ROOT / "tests", True),
+        (REPO_SRC / "ash_policy_rules.json", False),
+        (RUNTIME_DIR / "ash_policy_rules.json", False),
+        (RUNTIME_DIR / "shop_profile", True),
     )
 
 
@@ -347,6 +462,141 @@ def _check_shell(cmd: str, cwd: str | Path | None, ctx: PolicyContext) -> Policy
     return PolicyDecision("CONFIRM", reason, preview=cleaned, tainted=ctx.tainted)
 
 
+def _sanitize_prompt_val(val: Any, max_len: int = 120) -> str:
+    raw = str(val or "")
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", raw)
+    cleaned = " ".join(cleaned.split())
+    if len(cleaned) > max_len:
+        return cleaned[: max_len - 3].rstrip() + "..."
+    return cleaned
+
+
+def _parse_http_url(raw_url: str) -> tuple[bool, str, str]:
+    text = str(raw_url or "").strip()
+    if not text:
+        return False, "", "missing required url"
+    parsed = urllib.parse.urlparse(text)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        return False, "", f"disallowed url scheme: {scheme or 'none'}"
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return False, "", "invalid url hostname"
+    decoded_target = urllib.parse.unquote(
+        f"{host} {parsed.path} {parsed.query} {parsed.fragment}"
+    )
+    return True, host, decoded_target
+
+
+def match_sensitive_url(raw_url: str) -> str | None:
+    ok, _host, target = _parse_http_url(raw_url)
+    if not ok:
+        return target
+    m = _SENSITIVE_URL_RE.search(target)
+    return m.group(0) if m else None
+
+
+def is_allowed_browser_site(raw_url: str) -> tuple[bool, str]:
+    ok, host, target = _parse_http_url(raw_url)
+    if not ok:
+        return False, target
+    if host not in BROWSER_SITE_ALLOWLIST:
+        return False, f"site '{host}' not in browser allowlist"
+    m = _SENSITIVE_URL_RE.search(target)
+    if m:
+        return False, f"blocked sensitive URL token '{m.group(0)}' on '{host}'"
+    return True, host
+
+
+def build_confirm_prompt(tool: str, args: dict[str, Any] | None = None) -> str:
+    """Build yes/no preview strictly from raw action parameters (never LLM text)."""
+    a = args or {}
+    if tool.startswith("ash-browser.") or tool.startswith("playwright."):
+        ok, host, _ = _parse_http_url(str(a.get("url") or ""))
+        site = host if ok else _sanitize_prompt_val(a.get("site") or "unknown")
+        parts = [f"Action={tool}", f"Site={site}"]
+        for label, keys in (
+            ("Button", ("button", "selector")),
+            ("Item", ("item", "title", "asin")),
+            ("Price", ("price", "price_inr")),
+            ("Qty", ("qty", "quantity")),
+        ):
+            for k in keys:
+                if a.get(k) not in (None, ""):
+                    parts.append(f"{label}={_sanitize_prompt_val(a[k])}")
+                    break
+        return " | ".join(parts)
+
+    if tool.startswith("ash-gui."):
+        app = _sanitize_prompt_val(a.get("process") or a.get("app") or "unknown")
+        win = _sanitize_prompt_val(a.get("window_title") or a.get("window") or "unknown")
+        parts = [f"Action={tool}", f"App={app}", f"Window={win}"]
+        if a.get("target") or a.get("control"):
+            parts.append(f"Target={_sanitize_prompt_val(a.get('target') or a.get('control'))}")
+        if tool == "ash-gui.type_text" and a.get("text") is not None:
+            parts.append(f"TextLen={len(str(a.get('text')))}")
+        return " | ".join(parts)
+
+    safe_keys = ("path", "file_path", "target", "cmd", "command", "url")
+    picked = [f"{k}={_sanitize_prompt_val(a[k], 80)}" for k in safe_keys if a.get(k) not in (None, "")]
+    return f"{tool}({', '.join(picked)})" if picked else f"{tool}()"
+
+
+def _check_browser_action(tool: str, args: dict[str, Any], ctx: PolicyContext) -> PolicyDecision | None:
+    url = str(args.get("url") or "").strip()
+    if tool.startswith("ash-browser."):
+        ok_site, detail = is_allowed_browser_site(url)
+        if not ok_site:
+            return PolicyDecision("DENY", f"browser policy blocked: {detail}", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+    elif tool.startswith("playwright.") and url:
+        hit = match_sensitive_url(url)
+        if hit:
+            return PolicyDecision("DENY", f"browser policy blocked sensitive URL: {hit}", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+
+    for key in ("button", "selector"):
+        val = str(args.get(key) or "")
+        if val:
+            m = _BLOCKED_SELECTOR_RE.search(val)
+            if m:
+                return PolicyDecision("DENY", f"checkout/payment control blocked: '{m.group(0)}'", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+
+    if tool in AUTO_TAINTING_READ_TOOLS:
+        ctx.tainted = True
+        ctx.taint_source = tool
+        return PolicyDecision("AUTO", f"allowlisted browser read; task marked TAINTED ({tool})", preview=build_confirm_prompt(tool, args), tainted=True)
+
+    return PolicyDecision("CONFIRM", f"browser action '{tool}' requires explicit confirmation", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+
+
+def _check_gui_action(tool: str, args: dict[str, Any], ctx: PolicyContext) -> PolicyDecision:
+    proc = str(args.get("process") or args.get("app") or "").strip().lower()
+    win_title = str(args.get("window_title") or args.get("window") or "").strip()
+
+    if not proc:
+        return PolicyDecision("DENY", "gui action missing required process/app name", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+    if proc in GUI_BROWSER_PROCESSES:
+        return PolicyDecision("DENY", f"browser '{proc}' cannot be driven via GUI clicks; use Playwright instead", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+    if proc not in GUI_APP_ALLOWLIST:
+        return PolicyDecision("DENY", f"app '{proc}' not in GUI allowlist", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+
+    if win_title:
+        m = _SENSITIVE_URL_RE.search(win_title)
+        if m:
+            return PolicyDecision("DENY", f"sensitive window title blocked: '{m.group(0)}'", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+
+    if tool == "ash-gui.type_text":
+        ftype = str(args.get("field_type") or "").strip().lower()
+        if bool(args.get("is_password")) or ftype in _SENSITIVE_FIELD_TYPES:
+            return PolicyDecision("DENY", "typing into password/OTP/sensitive fields is permanently blocked", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+
+    if tool in AUTO_TAINTING_READ_TOOLS:
+        ctx.tainted = True
+        ctx.taint_source = tool
+        return PolicyDecision("AUTO", f"allowlisted GUI inspect; task marked TAINTED ({tool})", preview=build_confirm_prompt(tool, args), tainted=True)
+
+    return PolicyDecision("CONFIRM", f"GUI action '{tool}' requires explicit confirmation", preview=build_confirm_prompt(tool, args), tainted=ctx.tainted)
+
+
 def authorize(
     tool: str,
     args: dict[str, Any] | None = None,
@@ -362,6 +612,22 @@ def authorize(
 
     if tool not in AUTO_READ_TOOLS and tool not in AUTO_TAINTING_READ_TOOLS and tool not in AUTO_WORKSPACE_WRITE_TOOLS and tool not in CONFIRM_TOOLS:
         dec = PolicyDecision("DENY", f"tool '{tool}' not in policy allowlist (default deny)", tainted=ctx.tainted)
+        _record_audit(ctx, tool, dec, args)
+        return dec
+
+    if ctx.allowed_tools is not None and tool not in ctx.allowed_tools:
+        dec = PolicyDecision("DENY", f"tool '{tool}' not permitted for active role", tainted=ctx.tainted)
+        _record_audit(ctx, tool, dec, args)
+        return dec
+
+    if tool.startswith("ash-browser.") or tool.startswith("playwright."):
+        dec = _check_browser_action(tool, args, ctx)
+        if dec is not None:
+            _record_audit(ctx, tool, dec, args)
+            return dec
+
+    if tool.startswith("ash-gui."):
+        dec = _check_gui_action(tool, args, ctx)
         _record_audit(ctx, tool, dec, args)
         return dec
 
