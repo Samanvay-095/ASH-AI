@@ -90,6 +90,7 @@ CONFIRM_TOOLS = frozenset({
     "ash-browser.type_text",
     "ash-gui.click",
     "ash-gui.type_text",
+    "ash-whatsapp.send",
 })
 
 SHELL_AUTO_EXACT = frozenset({
@@ -293,6 +294,10 @@ def _protected_targets() -> tuple[tuple[Path, bool], ...]:
         (REPO_SRC / "ash_policy_rules.json", False),
         (RUNTIME_DIR / "ash_policy_rules.json", False),
         (RUNTIME_DIR / "shop_profile", True),
+        (RUNTIME_DIR / "whatsapp_contacts.json", False),
+        (RUNTIME_DIR / "whatsapp_contacts.txt", False),
+        (REPO_ROOT / "whatsapp_contacts.json", False),
+        (REPO_ROOT / "whatsapp_contacts.txt", False),
     )
 
 
@@ -537,6 +542,12 @@ def build_confirm_prompt(tool: str, args: dict[str, Any] | None = None) -> str:
             parts.append(f"TextLen={len(str(a.get('text')))}")
         return " | ".join(parts)
 
+    if tool.startswith("ash-whatsapp."):
+        rec = _sanitize_prompt_val(a.get("recipient") or a.get("name") or "unknown", 60)
+        phone = _sanitize_prompt_val(a.get("phone") or "unknown", 24)
+        msg = _sanitize_prompt_val(a.get("text") or "", 100)
+        return f"Action={tool} | Recipient={rec} | Phone={phone} | Text={msg}"
+
     safe_keys = ("path", "file_path", "target", "cmd", "command", "url")
     picked = [f"{k}={_sanitize_prompt_val(a[k], 80)}" for k in safe_keys if a.get(k) not in (None, "")]
     return f"{tool}({', '.join(picked)})" if picked else f"{tool}()"
@@ -628,6 +639,16 @@ def authorize(
 
     if tool.startswith("ash-gui."):
         dec = _check_gui_action(tool, args, ctx)
+        _record_audit(ctx, tool, dec, args)
+        return dec
+
+    if tool.startswith("ash-whatsapp."):
+        dec = PolicyDecision(
+            "CONFIRM",
+            f"WhatsApp action '{tool}' requires explicit user confirmation",
+            preview=build_confirm_prompt(tool, args),
+            tainted=ctx.tainted,
+        )
         _record_audit(ctx, tool, dec, args)
         return dec
 

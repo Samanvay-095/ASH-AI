@@ -290,21 +290,8 @@ def _read_whatsapp_notifications() -> str:
 
 
 def _lookup_wa_contact(name: str) -> tuple[str, str] | None:
-    if not WHATSAPP_CONTACTS.exists():
-        return None
-    try:
-        data = json.loads(WHATSAPP_CONTACTS.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return None
-    target = name.strip().lower()
-    for k, v in data.items():
-        if k.strip().lower() == target:
-            digits = re.sub(r"\D", "", str(v))
-            if len(digits) == 10:
-                digits = "91" + digits
-            if digits:
-                return k, digits
-    return None
+    import ash_whatsapp as _wa
+    return _wa.resolve_recipient(name, json_path=WHATSAPP_CONTACTS)
 
 
 def _pcm_to_wav(frames: list[bytes]) -> bytes:
@@ -16283,16 +16270,17 @@ def main() -> None:
             reply = None
             low_cmd = command.lower().strip(" .?!")
             if pending_wa is not None:
-                if any(w in low_cmd for w in ("yes", "yeah", "yep", "confirm", "send it", "send this", "do it", "go ahead")):
-                    uri = f"whatsapp://send?phone={pending_wa['phone']}&text={quote(pending_wa['text'])}"
-                    os.startfile(uri)  # type: ignore[attr-defined]
-                    time.sleep(2.5)
-                    import ctypes
-                    ctypes.windll.user32.keybd_event(0x0D, 0, 0, 0)
-                    ctypes.windll.user32.keybd_event(0x0D, 0, 2, 0)
-                    reply = f"Sent your WhatsApp message to {pending_wa['name']}, Master."
+                import ash_whatsapp as _wa
+                if _wa.is_confirm_reply(low_cmd):
+                    wa_res = _wa.send_whatsapp_message(
+                        pending_wa["name"],
+                        pending_wa["phone"],
+                        pending_wa["text"],
+                        auto_send=True,
+                    )
+                    reply = wa_res["reason"]
                     pending_wa = None
-                elif low_cmd in ("no", "nope", "cancel", "stop", "never mind", "nevermind"):
+                elif _wa.is_cancel_reply(low_cmd):
                     pending_wa = None
                     reply = "Cancelled the WhatsApp message, Master."
                 else:
