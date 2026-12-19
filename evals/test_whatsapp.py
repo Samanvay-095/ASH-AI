@@ -124,3 +124,84 @@ def test_whatsapp_contacts_files_protected_and_gitignored():
     assert "whatsapp_contacts.json" in gi
     assert pol.is_protected_path(wa.WA_TXT_PATH) is True
     assert pol.is_protected_path(wa.WA_JSON_PATH) is True
+def test_strip_india_prefix_handles_plus91_and_keeps_dial_uri_valid():
+    assert wa.strip_india_prefix("+91 98765 43210") == "9876543210"
+    assert wa.strip_india_prefix("+919876543210") == "9876543210"
+    assert wa.strip_india_prefix("919876543210") == "9876543210"
+    assert wa.strip_india_prefix("0091-98765-43210") == "9876543210"
+    assert wa.strip_india_prefix("+91 09876543210") == "9876543210"
+    assert wa.strip_india_prefix("09876543210") == "9876543210"
+    assert wa.strip_india_prefix("+91 98765 43210 ::: +91 91111 22222") == "9876543210"
+    # Non-Indian international number stays intact (digits only)
+    assert wa.strip_india_prefix("+1 (415) 555-0199") == "14155550199"
+    # WhatsApp URI automatically re-adds 91 (without '+') when dialing
+    assert wa.build_whatsapp_uri("9876543210", "Hi") == "whatsapp://send?phone=919876543210&text=Hi"
+
+
+def test_import_and_clean_csv_json_and_txt_strips_plus91_with_backup(tmp_path):
+    # 1. Google Contacts CSV
+    csv_in = tmp_path / "contacts.csv"
+    csv_in.write_text(
+        "First Name,Last Name,Phone 1 - Value\n"
+        "Sabhya,Sharma,+91 98765 43210\n"
+        "Ayush,Verma,91-91234-56789 ::: +91 90000 00001\n"
+        "Rohan,A,09811122233\n"
+        "Rohan,B,+91 98111 22244\n"
+        "NoPhone,Person,\n",
+        encoding="utf-8",
+    )
+    out_json = tmp_path / "whatsapp_contacts.json"
+    res = wa.import_and_clean_contacts(csv_in, output_path=out_json)
+    assert res["ok"] is True
+    assert res["total_saved"] == 4
+    saved = json.loads(out_json.read_text(encoding="utf-8"))
+    assert saved["Sabhya Sharma"] == "9876543210"
+    assert saved["Ayush Verma"] == "9123456789"
+    assert saved["Rohan A"] == "9811122233"
+    assert saved["Rohan B"] == "9811122244"
+
+    # 2. Cleaning an existing JSON file in place creates a .bak backup and strips +91
+    out_json.write_text(json.dumps({"Mom": "+91 98765-00001", "Dad": "9876500002"}), encoding="utf-8")
+    res_json = wa.import_and_clean_contacts(out_json)
+    assert res_json["ok"] is True
+    assert res_json["backup"].endswith(".bak")
+    cleaned = json.loads(out_json.read_text(encoding="utf-8"))
+    assert cleaned == {"Mom": "9876500001", "Dad": "9876500002"}
+
+    # 3. Cleaning a .txt file in place strips +91
+    txt_in = tmp_path / "whatsapp_contacts.txt"
+    txt_in.write_text("Mom: +91 98765 00001\nFriend = 09123456789\n", encoding="utf-8")
+    res_txt = wa.import_and_clean_contacts(txt_in)
+    assert res_txt["ok"] is True
+    txt_out = txt_in.read_text(encoding="utf-8")
+    assert "+91" not in txt_out
+    assert "Mom: 9876500001" in txt_out
+    assert "Friend: 9123456789" in txt_out
+
+
+def test_first_name_unique_match_and_duplicate_name_safety(tmp_path):
+    jp = tmp_path / "whatsapp_contacts.json"
+    tp = tmp_path / "whatsapp_contacts.txt"
+    jp.write_text(
+        json.dumps({
+            "Sabhya Sharma": "9876543210",
+            "Rohan Verma": "9811122233",
+            "Rohan Singh": "9811122244",
+        }),
+        encoding="utf-8",
+    )
+    # Unique first name resolves cleanly
+    assert wa.resolve_recipient("sabhya", json_path=jp, txt_path=tp) == ("Sabhya Sharma", "919876543210")
+    # Ambiguous first name refuses to guess
+    assert wa.resolve_recipient("rohan", json_path=jp, txt_path=tp) is None
+    # Full name resolves unambiguously
+    assert wa.resolve_recipient("Rohan Singh", json_path=jp, txt_path=tp) == ("Rohan Singh", "919811122244")
+def test_import_and_clean_repairs_trailing_comma_json(tmp_path):
+    broken = tmp_path / "whatsapp_contacts.json"
+    broken.write_text('{\n  "Mom": "+91 98765 00001",\n  "Dad": "919876500002",\n}\n', encoding="utf-8")
+    res = wa.import_and_clean_contacts(broken)
+    assert res["ok"] is True
+    assert res["repaired_json"] is True
+    assert res["total_saved"] == 2
+    reloaded = json.loads(broken.read_text(encoding="utf-8"))
+    assert reloaded == {"Mom": "9876500001", "Dad": "9876500002"}
