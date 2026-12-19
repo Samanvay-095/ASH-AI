@@ -132,9 +132,15 @@ def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str
     _dev_reply = _try_dev_command(command)
     if _dev_reply is not None:
         return _dev_reply
+    _role_reply = _try_role_command(command)
+    if _role_reply is not None:
+        return _role_reply
     _skill_reply = _try_skill_command(command)
     if _skill_reply is not None:
         return _skill_reply
+    _shop_reply = _try_shop_command(command)
+    if _shop_reply is not None:
+        return _shop_reply
     cmd = command.strip()
     low = cmd.lower()
 
@@ -305,5 +311,21 @@ def _try_briefing_command(command: str):
     try:
         import ash_briefing
         return ash_briefing.handle_briefing_command(command)
+    except Exception:
+        return None
+
+
+def _try_role_command(command: str):
+    try:
+        import ash_roles
+        return ash_roles.handle_role_command(command)
+    except Exception:
+        return None
+
+
+def _try_shop_command(command: str):
+    try:
+        import ash_shop
+        return ash_shop.handle_shop_command(command)
     except Exception:
         return None
