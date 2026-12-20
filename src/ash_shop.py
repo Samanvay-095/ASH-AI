@@ -457,6 +457,79 @@ class AmazonPlaywrightBackend:
             context.close()
             pw.stop()
 
+    def _close_safely(self, context, pw) -> str:
+        err = ""
+        try:
+            context.close()
+        except Exception as exc:
+            err = str(exc)
+        try:
+            pw.stop()
+        except Exception as exc:
+            err = err or str(exc)
+        return err
+
+    def _load_product_page(
+        self,
+        page,
+        url: str,
+        captcha_handoff_fn: Callable[[str], bool],
+    ) -> tuple[bool, bool, str]:
+        captcha_triggered = False
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        self._human_pause()
+        if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
+            captcha_triggered = True
+            if not captcha_handoff_fn(page.url):
+                return False, True, "Aborted during CAPTCHA pause."
+            page.wait_for_load_state("domcontentloaded", timeout=30000)
+            if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
+                return False, True, "CAPTCHA still active after handoff."
+        return True, captcha_triggered, ""
+
+    def _extract_product_details(self, page, asin: str) -> tuple[dict[str, Any], bool]:
+        try:
+            page.wait_for_selector("#productTitle", timeout=8000)
+        except Exception:
+            self._human_pause()
+        title_loc = page.locator("#productTitle").first
+        price_loc = page.locator("span.a-price-whole").first
+        variant_loc = page.locator(
+            "#variation_size_name .selection, #variation_color_name .selection, #variation_style_name .selection"
+        ).first
+        sns_radio = page.locator(
+            "#snsAccordionRowMiddle input[type='radio']:checked, #newAccordionRow_1 input[type='radio']:checked"
+        )
+        raw_product = {
+            "asin": asin,
+            "title": title_loc.inner_text(timeout=3000) if title_loc.count() else "",
+            "price_inr": price_loc.inner_text(timeout=3000) if price_loc.count() else "",
+            "variant": variant_loc.inner_text(timeout=1500) if variant_loc.count() else "",
+            "url": page.url,
+            "is_one_time_purchase": sns_radio.count() == 0,
+        }
+        add_btn = page.locator(ADD_TO_CART_SELECTOR).first
+        has_add_btn = add_btn.count() > 0 and add_btn.is_visible()
+        return raw_product, has_add_btn
+
+    def _wait_for_cart_count(
+        self,
+        page,
+        before_count: int | None,
+        qty: int,
+        timeout_s: float = 8.0,
+        poll_s: float = 0.4,
+    ) -> int | None:
+        """Poll #nav-cart-count so Amazon's AJAX cart side-sheet has time to increment the badge."""
+        deadline = time.monotonic() + max(0.2, timeout_s)
+        latest = self._read_cart_count(page)
+        while time.monotonic() < deadline:
+            if isinstance(latest, int) and (before_count is None or latest >= before_count + qty):
+                return latest
+            time.sleep(poll_s)
+            latest = self._read_cart_count(page)
+        return latest
+
     def inspect_and_add_by_asin(
         self,
         asin: str,
@@ -465,50 +538,81 @@ class AmazonPlaywrightBackend:
         on_product_loaded: Callable[[dict[str, Any], bool], tuple[bool, str]],
         captcha_handoff_fn: Callable[[str], bool] = _default_captcha_handoff,
     ) -> dict[str, Any]:
+        """Two-phase flow: inspect & close browser -> confirm in terminal -> reopen, re-verify, and click add-to-cart."""
         url = build_product_url(asin)
-        pw, context, page = self._open_context()
         captcha_triggered = False
+
+        # Phase 1: Inspect listing and close browser BEFORE interactive confirmation
+        pw, context, page = self._open_context()
         try:
-            page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            self._human_pause()
+            loaded_ok, cap1, load_err = self._load_product_page(page, url, captcha_handoff_fn)
+            captcha_triggered = captcha_triggered or cap1
+            if not loaded_ok:
+                return {"ok": False, "added": False, "captcha": captcha_triggered, "reason": load_err}
+            raw_product, has_add_btn = self._extract_product_details(page, asin)
+        except Exception as exc:
+            return {
+                "ok": False,
+                "added": False,
+                "captcha": captcha_triggered,
+                "reason": f"Stopped: browser closed or failed while inspecting page ({exc}).",
+            }
+        finally:
+            self._close_safely(context, pw)
 
-            if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
-                captcha_triggered = True
-                if not captcha_handoff_fn(page.url):
-                    return {"ok": False, "added": False, "captcha": True, "reason": "Aborted during CAPTCHA pause."}
-                page.wait_for_load_state("domcontentloaded", timeout=30000)
-                if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
-                    return {"ok": False, "added": False, "captcha": True, "reason": "CAPTCHA still active after handoff."}
-
-            title_loc = page.locator("#productTitle").first
-            price_loc = page.locator("span.a-price-whole").first
-            variant_loc = page.locator("#variation_size_name .selection, #variation_color_name .selection, #variation_style_name .selection").first
-            sns_radio = page.locator("#snsAccordionRowMiddle input[type='radio']:checked, #newAccordionRow_1 input[type='radio']:checked")
-
-            raw_product = {
-                "asin": asin,
-                "title": title_loc.inner_text(timeout=3000) if title_loc.count() else "",
-                "price_inr": price_loc.inner_text(timeout=3000) if price_loc.count() else "",
-                "variant": variant_loc.inner_text(timeout=1500) if variant_loc.count() else "",
-                "url": page.url,
-                "is_one_time_purchase": sns_radio.count() == 0,
+        # Confirmation gate runs cleanly while no browser is blocking PowerShell or Playwright's event loop
+        approved, gate_reason = on_product_loaded(raw_product, has_add_btn)
+        if not approved:
+            return {
+                "ok": False,
+                "added": False,
+                "captcha": captcha_triggered,
+                "reason": gate_reason,
+                "raw_product": raw_product,
             }
 
-            add_btn = page.locator(ADD_TO_CART_SELECTOR).first
-            has_add_btn = add_btn.count() > 0 and add_btn.is_visible()
+        approved_price = parse_inr_price(raw_product.get("price_inr"))
 
-            approved, gate_reason = on_product_loaded(raw_product, has_add_btn)
-            if not approved:
+        # Phase 2: Re-open isolated profile, re-verify button & price, click #add-to-cart-button, verify cart badge
+        pw2, context2, page2 = self._open_context()
+        try:
+            loaded_ok2, cap2, load_err2 = self._load_product_page(page2, url, captcha_handoff_fn)
+            captcha_triggered = captcha_triggered or cap2
+            if not loaded_ok2:
+                return {"ok": False, "added": False, "captcha": captcha_triggered, "reason": load_err2}
+
+            live_product, live_has_btn = self._extract_product_details(page2, asin)
+            if not live_has_btn:
                 return {
                     "ok": False,
                     "added": False,
                     "captcha": captcha_triggered,
-                    "reason": gate_reason,
-                    "raw_product": raw_product,
+                    "reason": f"Stopped: {ADD_TO_CART_SELECTOR} disappeared on reload (will never guess another button).",
+                    "raw_product": live_product,
+                }
+            if not live_product.get("is_one_time_purchase", True):
+                return {
+                    "ok": False,
+                    "added": False,
+                    "captcha": captcha_triggered,
+                    "reason": "Blocked: listing switched to Subscribe & Save on reload.",
+                    "raw_product": live_product,
+                }
+            live_price = parse_inr_price(live_product.get("price_inr"))
+            if approved_price is not None and live_price is not None and live_price > approved_price:
+                return {
+                    "ok": False,
+                    "added": False,
+                    "captcha": captcha_triggered,
+                    "reason": (
+                        f"Blocked: price increased after confirmation "
+                        f"(approved INR {approved_price:.2f}, live INR {live_price:.2f})."
+                    ),
+                    "raw_product": live_product,
                 }
 
             if qty > 1:
-                qty_sel = page.locator("select#quantity").first
+                qty_sel = page2.locator("select#quantity").first
                 if qty_sel.count() == 0:
                     return {
                         "ok": False,
@@ -519,14 +623,14 @@ class AmazonPlaywrightBackend:
                 qty_sel.select_option(str(qty))
                 self._human_pause()
 
-            before_count = self._read_cart_count(page)
-            add_btn.click(timeout=10000)
+            before_count = self._read_cart_count(page2)
+            page2.locator(ADD_TO_CART_SELECTOR).first.click(timeout=10000)
             self._human_pause()
             try:
-                page.wait_for_load_state("domcontentloaded", timeout=10000)
-            except Exception:
-                pass
-            after_count = self._read_cart_count(page)
+                page2.wait_for_load_state("domcontentloaded", timeout=10000)
+            except Exception as exc:
+                _ = exc
+            after_count = self._wait_for_cart_count(page2, before_count, qty, timeout_s=8.0)
 
             return {
                 "ok": True,
@@ -534,12 +638,18 @@ class AmazonPlaywrightBackend:
                 "captcha": captcha_triggered,
                 "cart_before": before_count,
                 "cart_after": after_count,
+                "raw_product": live_product,
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "added": False,
+                "captcha": captcha_triggered,
+                "reason": f"Stopped: browser closed or failed during add-to-cart ({exc}).",
                 "raw_product": raw_product,
             }
         finally:
-            context.close()
-            pw.stop()
-
+            self._close_safely(context2, pw2)
 
 def search_amazon(
     query: str,

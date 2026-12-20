@@ -334,3 +334,51 @@ def test_safe_read_html_recovers_from_navigation_race():
     be = shop.AmazonPlaywrightBackend(headless=True)
     html = be._safe_read_html(FlakyPage(), max_chars=200, retries=5)
     assert "Loaded Amazon Page" in html
+def test_wait_for_cart_count_polls_until_badge_increments():
+    be = shop.AmazonPlaywrightBackend(headless=True)
+    counts = iter([0, 0, 1])
+    be._read_cart_count = lambda page: next(counts, 1)
+    assert be._wait_for_cart_count(object(), before_count=0, qty=1, timeout_s=2.0, poll_s=0.01) == 1
+
+
+def test_two_phase_inspect_closes_browser_before_confirm_and_blocks_price_jump():
+    state = {"open_browsers": 0, "open_during_confirm": None}
+
+    class FakeCtx:
+        def close(self):
+            state["open_browsers"] -= 1
+
+    class FakePw:
+        def stop(self):
+            return None
+
+    be = shop.AmazonPlaywrightBackend(headless=True)
+
+    def fake_open():
+        state["open_browsers"] += 1
+        return FakePw(), FakeCtx(), object()
+
+    be._open_context = fake_open
+    be._load_product_page = lambda page, url, handoff: (True, False, "")
+    prices = iter(["159", "999"])
+    be._extract_product_details = lambda page, asin: (
+        {
+            "asin": asin,
+            "title": "Portronics 1m Cable",
+            "price_inr": next(prices),
+            "variant": "",
+            "url": f"https://www.amazon.in/dp/{asin}",
+            "is_one_time_purchase": True,
+        },
+        True,
+    )
+
+    def on_loaded(raw_prod, has_btn):
+        state["open_during_confirm"] = state["open_browsers"]
+        return True, "approved"
+
+    res = be.inspect_and_add_by_asin("B0CV42PXQN", 1, on_product_loaded=on_loaded)
+    assert state["open_during_confirm"] == 0  # Browser must be closed before confirm prompt
+    assert state["open_browsers"] == 0
+    assert res["ok"] is False and res["added"] is False
+    assert "price increased" in res["reason"].lower()
