@@ -435,11 +435,18 @@ class AmazonPlaywrightBackend:
                 asin = (card.get_attribute("data-asin") or "").strip()
                 if not asin:
                     continue
-                title_loc = card.locator("h2 span").first
-                h2_loc = card.locator("h2").first
+                h2_all = card.locator("h2")
+                h2_parts: list[str] = []
+                for j in range(min(h2_all.count(), 3)):
+                    try:
+                        part = " ".join(h2_all.nth(j).inner_text(timeout=1500).split())
+                        if part and part not in h2_parts:
+                            h2_parts.append(part)
+                    except Exception:
+                        continue
+                title = " - ".join(h2_parts)
                 price_loc = card.locator("span.a-price-whole").first
                 rating_loc = card.locator("span.a-icon-alt").first
-                title = title_loc.inner_text(timeout=1500) if title_loc.count() else (h2_loc.inner_text(timeout=1500) if h2_loc.count() else "")
                 price = price_loc.inner_text(timeout=1500) if price_loc.count() else ""
                 rating = rating_loc.inner_text(timeout=1500) if rating_loc.count() else ""
                 raw_items.append({
@@ -651,7 +658,7 @@ class AmazonPlaywrightBackend:
         finally:
             self._close_safely(context2, pw2)
 
-def search_amazon(
+def _search_amazon_impl(
     query: str,
     *,
     max_results: int = 5,
@@ -852,7 +859,7 @@ def add_to_amazon_cart(
     }
 
 
-def handle_shop_command(
+def _handle_shop_command_base(
     command: str,
     *,
     limits_path: Path = SHOP_LIMITS_PATH,
@@ -922,3 +929,113 @@ def handle_shop_command(
         return f"{res['reason']} Master."
 
     return None
+_LAST_SEARCH_CACHE: list[dict[str, Any]] = []
+_LAST_SEARCH_TS: float = 0.0
+_SEARCH_CACHE_TTL_S = 1200.0  # 20 minutes for bare "add number N" commands
+_ASIN_EXACT_RE = re.compile(r"^[A-Z0-9]{10}$", re.I)
+_AMAZON_ADD_IDX_RE = re.compile(r"^amazon\s+add\s+(?:(?:number|no\.?|item|option)\s+)?#?(\d+)\b", re.I)
+_BARE_ADD_IDX_RE = re.compile(r"^add\s+(?:number|no\.?|item|option|#)\s*(\d+)\b", re.I)
+_AMAZON_ADD_KW_RE = re.compile(r"^amazon\s+add\s+(.+)$", re.I)
+_QTY_EXTRACT_RE = re.compile(r"\b(?:qty|quantity)\s*[:=]?\s*(\d+)\b", re.I)
+
+
+def _record_last_search(items: list[Any]) -> None:
+    global _LAST_SEARCH_CACHE, _LAST_SEARCH_TS
+    cached: list[dict[str, Any]] = []
+    for it in items:
+        if isinstance(it, dict):
+            cached.append({
+                "asin": str(it.get("asin") or ""),
+                "title": str(it.get("title") or ""),
+                "price_inr": it.get("price_inr"),
+            })
+        else:
+            cached.append({
+                "asin": str(getattr(it, "asin", "") or ""),
+                "title": str(getattr(it, "title", "") or ""),
+                "price_inr": getattr(it, "price_inr", None),
+            })
+    _LAST_SEARCH_CACHE = [c for c in cached if c["asin"]]
+    _LAST_SEARCH_TS = time.monotonic()
+
+
+def search_amazon(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    res = _search_amazon_impl(*args, **kwargs)
+    if isinstance(res, dict) and res.get("ok") and res.get("items"):
+        _record_last_search(res["items"])
+    return res
+
+
+def _resolve_cached_index(idx_1based: int) -> tuple[dict[str, Any] | None, str]:
+    if not _LAST_SEARCH_CACHE:
+        return None, "No recent Amazon.in search results cached. Run 'amazon search <item>' first, Master."
+    if idx_1based < 1 or idx_1based > len(_LAST_SEARCH_CACHE):
+        return (
+            None,
+            f"Item #{idx_1based} is out of range (last search returned {len(_LAST_SEARCH_CACHE)} items). "
+            f"Pick 1-{len(_LAST_SEARCH_CACHE)} or give an ASIN, Master.",
+        )
+    return _LAST_SEARCH_CACHE[idx_1based - 1], ""
+
+
+def handle_shop_command(command: str, *args: Any, **kwargs: Any) -> str | None:
+    raw = str(command or "").strip()
+    if not raw:
+        return None
+
+    qty_m = _QTY_EXTRACT_RE.search(raw)
+    qty_suffix = f" qty {int(qty_m.group(1))}" if qty_m else ""
+
+    # 1. Explicit "amazon add 4" / "amazon add number 4" / "amazon add #4"
+    m_amz_idx = _AMAZON_ADD_IDX_RE.match(raw)
+    if m_amz_idx:
+        item, err = _resolve_cached_index(int(m_amz_idx.group(1)))
+        if err:
+            return err
+        return _handle_shop_command_base(f"amazon add {item['asin']}{qty_suffix}", *args, **kwargs)
+
+    # 2. Bare "add number 4 INR 2779" / "add item 4" when a recent Amazon search is cached
+    m_bare_idx = _BARE_ADD_IDX_RE.match(raw)
+    if m_bare_idx and _LAST_SEARCH_CACHE and (time.monotonic() - _LAST_SEARCH_TS) <= _SEARCH_CACHE_TTL_S:
+        item, err = _resolve_cached_index(int(m_bare_idx.group(1)))
+        if err:
+            return err
+        return _handle_shop_command_base(f"amazon add {item['asin']}{qty_suffix}", *args, **kwargs)
+
+    # 3. "amazon add <brand/keyword>" (non-ASIN) resolved strictly against last search results
+    m_kw = _AMAZON_ADD_KW_RE.match(raw)
+    if m_kw:
+        body = _QTY_EXTRACT_RE.sub("", m_kw.group(1)).strip(" .?!")
+        first_tok = body.split()[0] if body else ""
+        if first_tok and not _ASIN_EXACT_RE.match(first_tok):
+            if not _LAST_SEARCH_CACHE:
+                return (
+                    f"No recent Amazon.in search cached to match '{body}'. "
+                    "Run 'amazon search <item>' first or pass a 10-character ASIN, Master."
+                )
+            needle = body.lower()
+            matches = [
+                (i + 1, it)
+                for i, it in enumerate(_LAST_SEARCH_CACHE)
+                if needle in it["title"].lower()
+            ]
+            if len(matches) == 1:
+                _, chosen = matches[0]
+                return _handle_shop_command_base(f"amazon add {chosen['asin']}{qty_suffix}", *args, **kwargs)
+            if len(matches) > 1:
+                opts = "; ".join(
+                    f"#{num} [{it['asin']}] INR {it['price_inr']:.0f} {it['title'][:40]}"
+                    if isinstance(it.get("price_inr"), (int, float))
+                    else f"#{num} [{it['asin']}] {it['title'][:40]}"
+                    for num, it in matches[:5]
+                )
+                return (
+                    f"Multiple items match '{body}': {opts}. "
+                    "Say 'amazon add <number>' or 'amazon add <ASIN>', Master."
+                )
+            return (
+                f"No item matching '{body}' in your last Amazon.in search. "
+                "Say 'amazon add <number>' (1-5) or run a new 'amazon search', Master."
+            )
+
+    return _handle_shop_command_base(command, *args, **kwargs)

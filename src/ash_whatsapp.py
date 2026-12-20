@@ -504,3 +504,76 @@ def send_whatsapp_message(
         "preview": dec.preview,
         "reason": f"Sent your WhatsApp message to {recipient}, Master.",
     }
+_GENERIC_MSG_PLACEHOLDERS = frozenset({
+    "message", "a message", "msg", "a msg", "text", "a text",
+    "whatsapp", "a whatsapp", "whatsapp message", "a whatsapp message",
+})
+
+
+def parse_wa_send_command(command: str) -> tuple[str, str] | None:
+    """Parse natural WhatsApp send commands into (recipient, message_text) or None."""
+    text = str(command or "").strip()
+    if not text or "whatsapp" not in text.lower():
+        return None
+    if re.match(r"^\s*(?:check|read|show|get|any|do i have|are there|draft|write|compose)\b", text, re.I):
+        return None
+    if re.search(r"\bnotifications?\b", text, re.I):
+        return None
+
+    def _clean_who(s: str) -> str:
+        w = re.sub(r"^(?:a\s+)?(?:whatsapp\s+)?(?:message|msg|text)?\s*(?:to|for)\s+", "", s.strip(), flags=re.I)
+        w = re.sub(r"^(?:to|for)\s+", "", w, flags=re.I)
+        w = re.sub(r"^(?:contact)\s+", "", w, flags=re.I)
+        w = re.sub(r"\s+(?:on|in|via)\s+whatsapp$", "", w, flags=re.I)
+        return w.strip(" ,:-")
+
+    def _clean_msg(s: str) -> str:
+        m = s.strip()
+        m = re.sub(r"^(?:message|msg|text|saying|that)\s*[:=\-]?\s*", "", m, flags=re.I)
+        m = m.strip()
+        if len(m) >= 2 and ((m[0] == '"' and m[-1] == '"') or (m[0] == "'" and m[-1] == "'")):
+            m = m[1:-1].strip()
+        return m
+
+    patterns = (
+        # "send [a message to] <who> on whatsapp [,|:] [message:] <msg>"
+        re.compile(
+            r"^(?:please\s+)?(?:send|text|message|msg)\s+"
+            r"(?:(?:a\s+)?(?:whatsapp\s+)?(?:message|msg|text)\s+(?:to\s+)?)?"
+            r"(?:to\s+)?(?P<who>.+?)\s+(?:on|in|via)\s+whatsapp"
+            r"(?:\s*[,;:\-]+\s*|\s+(?:saying|that|message|msg|text)\s*[:=\-]?\s*)"
+            r"(?P<msg>.+)$",
+            re.I,
+        ),
+        # "send a whatsapp [message] to <who> [:|-|saying] <msg>"
+        re.compile(
+            r"^(?:please\s+)?(?:send|text)\s+(?:a\s+)?whatsapp(?:\s+(?:message|msg|text))?\s+to\s+(?P<who>[^:,\-]+?)"
+            r"(?:\s*[:,\-]+\s*|\s+(?:saying|that|message|msg|text)\s*[:=\-]?\s*)"
+            r"(?P<msg>.+)$",
+            re.I,
+        ),
+        # "whatsapp <who> [:|-|saying] <msg>"
+        re.compile(
+            r"^(?:please\s+)?whatsapp\s+(?:to\s+)?(?P<who>[^:,\-]+?)"
+            r"(?:\s*[:,\-]+\s*|\s+(?:saying|that|message|msg)\s*[:=\-]?\s*)"
+            r"(?P<msg>.+)$",
+            re.I,
+        ),
+        # "send <msg> to <who> on whatsapp"
+        re.compile(
+            r"^(?:please\s+)?(?:send|text)\s+(?P<msg>.+?)\s+to\s+(?P<who>.+?)\s+(?:on|in|via)\s+whatsapp\s*[.!?]*$",
+            re.I,
+        ),
+    )
+
+    for idx, pat in enumerate(patterns):
+        m = pat.match(text)
+        if not m:
+            continue
+        who = _clean_who(m.group("who"))
+        msg = _clean_msg(m.group("msg"))
+        if idx == 3 and msg.lower() in _GENERIC_MSG_PLACEHOLDERS:
+            continue
+        if who and msg:
+            return who, msg
+    return None

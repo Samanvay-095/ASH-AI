@@ -205,3 +205,16 @@ def test_import_and_clean_repairs_trailing_comma_json(tmp_path):
     assert res["total_saved"] == 2
     reloaded = json.loads(broken.read_text(encoding="utf-8"))
     assert reloaded == {"Mom": "9876500001", "Dad": "9876500002"}
+def test_parse_wa_send_command_handles_natural_phrasing_and_skips_notifications():
+    assert wa.parse_wa_send_command("send me on whatsapp : hello") == ("me", "hello")
+    assert wa.parse_wa_send_command('send message to me on whatsapp , message : "hello"') == ("me", "hello")
+    assert wa.parse_wa_send_command("send 9876543210 on whatsapp: on my way") == ("9876543210", "on my way")
+    assert wa.parse_wa_send_command("whatsapp Sabhya saying match starts at 5") == ("Sabhya", "match starts at 5")
+    assert wa.parse_wa_send_command("send hello to me on whatsapp") == ("me", "hello")
+    assert wa.parse_wa_send_command("send a whatsapp message to Mom: happy new year") == ("Mom", "happy new year")
+
+    # Notifications and drafts must NOT be treated as direct send commands
+    assert wa.parse_wa_send_command("check my whatsapp notifications") is None
+    assert wa.parse_wa_send_command("read whatsapp messages") is None
+    assert wa.parse_wa_send_command("draft a whatsapp message to Sabhya") is None
+    assert wa.parse_wa_send_command("send message to me on whatsapp") is None

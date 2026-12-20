@@ -382,3 +382,36 @@ def test_two_phase_inspect_closes_browser_before_confirm_and_blocks_price_jump()
     assert state["open_browsers"] == 0
     assert res["ok"] is False and res["added"] is False
     assert "price increased" in res["reason"].lower()
+def test_handle_shop_command_resolves_cached_index_and_keyword_without_guessing(monkeypatch):
+    shop._record_last_search([
+        {"asin": "B0H713S9H1", "title": "Ben Sherman - Classic Watch", "price_inr": 7345.0},
+        {"asin": "B0H715YS3C", "title": "Ben Sherman - Chrono Watch", "price_inr": 8635.0},
+        {"asin": "B0GLPF5GBP", "title": "Fastrack - Minimalist Watch", "price_inr": 1799.0},
+        {"asin": "B0DZTMMSY2", "title": "Daniel Hechter - Analog Watch", "price_inr": 2779.0},
+        {"asin": "B07YCTCMFK", "title": "Casio - Enticer Watch", "price_inr": 9195.0},
+    ])
+
+    forwarded = []
+    monkeypatch.setattr(shop, "_handle_shop_command_base", lambda cmd, *a, **kw: forwarded.append(cmd) or f"FORWARDED:{cmd}")
+
+    # 1. Bare "add number 4 INR 2779" resolves to #4 ASIN
+    r1 = shop.handle_shop_command("add number 4 INR 2779")
+    assert r1 == "FORWARDED:amazon add B0DZTMMSY2"
+
+    # 2. "amazon add 3" resolves to #3 ASIN
+    r2 = shop.handle_shop_command("amazon add 3")
+    assert r2 == "FORWARDED:amazon add B0GLPF5GBP"
+
+    # 3. Unique keyword "amazon add casio" resolves to #5 ASIN
+    r3 = shop.handle_shop_command("amazon add casio")
+    assert r3 == "FORWARDED:amazon add B07YCTCMFK"
+
+    # 4. Ambiguous keyword "amazon add ben sherman" refuses to guess
+    r4 = shop.handle_shop_command("amazon add ben sherman")
+    assert "Multiple items match" in r4
+    assert "B0H713S9H1" in r4 and "B0H715YS3C" in r4
+
+    # 5. Unknown keyword never falls through (returns explicit message, not None)
+    r5 = shop.handle_shop_command("amazon add rolex")
+    assert r5 is not None and "No item matching" in r5
+    assert len(forwarded) == 3

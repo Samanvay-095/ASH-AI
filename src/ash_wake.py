@@ -16026,7 +16026,7 @@ def _try_fast_action(command: str) -> str | None:
         return "Holodesk minimized, Master."
 
     # 0. WhatsApp notifications
-    if WA_NOTIF_RE.search(low):
+    if (WA_NOTIF_RE.search(low)) and not re.search(r"\b(?:send|text|draft|compose)\b", low):
         return _read_whatsapp_notifications()
 
     # 0b. Screen vision, clipboard, and voice timers
@@ -16332,11 +16332,16 @@ def main() -> None:
                         reply = f"Should I send {msg_text} to {label} on WhatsApp? Say yes to confirm."
 
             if reply is None:
-                wam = WA_SEND_RE.search(command)
-                if wam:
-                    who, msg_text = wam.group(1).strip(), wam.group(2).strip()
-                    who = re.sub(r"^(?:to\s+)?(?:contact\s+)?", "", who, flags=re.IGNORECASE)
-                    who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
+                import ash_whatsapp as _wa_parse
+                parsed_wa = _wa_parse.parse_wa_send_command(command)
+                wam = None if parsed_wa else WA_SEND_RE.search(command)
+                if parsed_wa or wam:
+                    if parsed_wa:
+                        who, msg_text = parsed_wa
+                    else:
+                        who, msg_text = wam.group(1).strip(), wam.group(2).strip()
+                        who = re.sub(r"^(?:to\s+)?(?:contact\s+)?", "", who, flags=re.IGNORECASE)
+                        who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
                     found = _lookup_wa_contact(who)
                     if not found:
                         reply = f"Master, I do not have {who} saved in your WhatsApp contacts file yet."
