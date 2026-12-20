@@ -375,6 +375,25 @@ class AmazonPlaywrightBackend:
     def _human_pause(self) -> None:
         time.sleep(random.uniform(1.2, 2.2))
 
+    def _safe_read_html(self, page, max_chars: int = 8000, retries: int = 6) -> str:
+        """Read page HTML safely when Amazon triggers a post-load client redirect."""
+        last_exc: Exception | None = None
+        for _ in range(retries):
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=10000)
+            except Exception as exc:
+                last_exc = exc
+            try:
+                return (page.content() or "")[:max_chars]
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc).lower()
+                if "navigating" in msg or "execution context" in msg or "detached" in msg:
+                    time.sleep(0.6)
+                    continue
+                raise
+        raise RuntimeError(f"Page kept navigating; could not read HTML: {last_exc}")
+
     def _read_cart_count(self, page) -> int | None:
         try:
             loc = page.locator(CART_BADGE_SELECTOR).first
@@ -397,13 +416,17 @@ class AmazonPlaywrightBackend:
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=30000)
             self._human_pause()
-            if is_captcha_page(page.url, page.content()[:8000]):
+            if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
                 if not captcha_handoff_fn(page.url):
                     return {"ok": False, "captcha": True, "reason": "Paused: CAPTCHA not solved."}
                 page.wait_for_load_state("domcontentloaded", timeout=30000)
-                if is_captcha_page(page.url, page.content()[:8000]):
+                if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
                     return {"ok": False, "captcha": True, "reason": "CAPTCHA still active after handoff."}
 
+            try:
+                page.wait_for_selector("div[data-component-type='s-search-result'][data-asin], #captchacharacters", timeout=8000)
+            except Exception:
+                self._human_pause()
             cards = page.locator("div[data-component-type='s-search-result'][data-asin]")
             raw_items: list[dict[str, Any]] = []
             total = min(cards.count(), max(max_results * 3, 12))
@@ -413,9 +436,10 @@ class AmazonPlaywrightBackend:
                 if not asin:
                     continue
                 title_loc = card.locator("h2 span").first
+                h2_loc = card.locator("h2").first
                 price_loc = card.locator("span.a-price-whole").first
                 rating_loc = card.locator("span.a-icon-alt").first
-                title = title_loc.inner_text(timeout=1500) if title_loc.count() else ""
+                title = title_loc.inner_text(timeout=1500) if title_loc.count() else (h2_loc.inner_text(timeout=1500) if h2_loc.count() else "")
                 price = price_loc.inner_text(timeout=1500) if price_loc.count() else ""
                 rating = rating_loc.inner_text(timeout=1500) if rating_loc.count() else ""
                 raw_items.append({
@@ -448,12 +472,12 @@ class AmazonPlaywrightBackend:
             page.goto(url, wait_until="domcontentloaded", timeout=30000)
             self._human_pause()
 
-            if is_captcha_page(page.url, page.content()[:8000]):
+            if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
                 captcha_triggered = True
                 if not captcha_handoff_fn(page.url):
                     return {"ok": False, "added": False, "captcha": True, "reason": "Aborted during CAPTCHA pause."}
                 page.wait_for_load_state("domcontentloaded", timeout=30000)
-                if is_captcha_page(page.url, page.content()[:8000]):
+                if is_captcha_page(page.url, self._safe_read_html(page, 8000)):
                     return {"ok": False, "added": False, "captcha": True, "reason": "CAPTCHA still active after handoff."}
 
             title_loc = page.locator("#productTitle").first

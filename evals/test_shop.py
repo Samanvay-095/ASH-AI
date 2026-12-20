@@ -317,3 +317,20 @@ def test_dispatch_routes_roles_and_shop_commands(tmp_path):
     upd = shop.handle_shop_command("set shop limit max price 2500", limits_path=tmp_path / "l.json", state_path=tmp_path / "s.json")
     assert "2500" in upd
     assert shop.load_limits(tmp_path / "l.json").max_price_inr == 2500.0
+def test_safe_read_html_recovers_from_navigation_race():
+    class FlakyPage:
+        def __init__(self):
+            self.calls = 0
+
+        def wait_for_load_state(self, state, timeout=10000):
+            return None
+
+        def content(self):
+            self.calls += 1
+            if self.calls < 3:
+                raise RuntimeError("Page.content: Unable to retrieve content because the page is navigating and changing the content.")
+            return "<html><body>Loaded Amazon Page</body></html>"
+
+    be = shop.AmazonPlaywrightBackend(headless=True)
+    html = be._safe_read_html(FlakyPage(), max_chars=200, retries=5)
+    assert "Loaded Amazon Page" in html
