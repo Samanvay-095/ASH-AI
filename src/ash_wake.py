@@ -16152,6 +16152,27 @@ def main() -> None:
     def _load_tts():
         global _TTS_REF
         t_t = time.monotonic()
+        try:
+            import inspect as _k_inspect
+            import kokoro as _kokoro_mod
+            for _cls_name in ("KPipeline", "KModel"):
+                _cls = getattr(_kokoro_mod, _cls_name, None)
+                if _cls is not None and not getattr(_cls.__init__, "_ash_repo_defaulted", False):
+                    _orig_init = _cls.__init__
+                    _sig = _k_inspect.signature(_orig_init)
+                    if "repo_id" in _sig.parameters:
+                        def _make_patched_init(_fn, _s):
+                            def _patched_init(self, *args, **kwargs):
+                                _bound = _s.bind_partial(self, *args, **kwargs)
+                                if _bound.arguments.get("repo_id") is None:
+                                    _bound.arguments["repo_id"] = "hexgrad/Kokoro-82M"
+                                    return _fn(*_bound.args, **_bound.kwargs)
+                                return _fn(self, *args, **kwargs)
+                            _patched_init._ash_repo_defaulted = True
+                            return _patched_init
+                        _cls.__init__ = _make_patched_init(_orig_init, _sig)
+        except Exception:
+            pass
         from openjarvis.speech.kokoro_tts import KokoroTTSBackend
         tts_inst = KokoroTTSBackend()
         if not ack_cache.exists():
