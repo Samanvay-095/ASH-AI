@@ -515,3 +515,164 @@ def test_prepare_amazon_cart_add_ignores_non_add_commands():
     assert shop.prepare_amazon_cart_add("amazon search men watches") is None
     assert shop.prepare_amazon_cart_add("shop status") is None
     assert shop.prepare_amazon_cart_add("send me on whatsapp : hello") is None
+def test_wait_for_atc_ready_waits_for_cursor_disabled_to_clear():
+    states = iter([
+        {"disabled": False, "cursorDisabled": True, "ariaDisabled": False, "type": "button", "classes": "a-button-input cursorDisabled"},
+        {"disabled": False, "cursorDisabled": True, "ariaDisabled": False, "type": "button", "classes": "a-button-input cursorDisabled"},
+        {"disabled": False, "cursorDisabled": False, "ariaDisabled": False, "type": "submit", "classes": "a-button-input"},
+    ])
+
+    class HydratingBtn:
+        def __init__(self):
+            self.first = self
+
+        def count(self):
+            return 1
+
+        def is_visible(self):
+            return True
+
+        def evaluate(self, _script):
+            return next(states)
+
+    class FakePage:
+        def wait_for_load_state(self, state, timeout=5000):
+            return None
+
+        def locator(self, _sel):
+            return HydratingBtn()
+
+    be = shop.AmazonPlaywrightBackend(headless=True)
+    ok, reason = be._wait_for_atc_ready(FakePage(), timeout_s=2.0, poll_s=0.01)
+    assert ok is True and reason == "ready"
+
+
+def test_wait_for_atc_ready_fails_closed_when_button_stays_disabled():
+    class StuckBtn:
+        def __init__(self):
+            self.first = self
+
+        def count(self):
+            return 1
+
+        def is_visible(self):
+            return True
+
+        def evaluate(self, _script):
+            return {"disabled": False, "cursorDisabled": True, "ariaDisabled": False, "type": "button", "classes": "a-button-input cursorDisabled"}
+
+    class FakePage:
+        def wait_for_load_state(self, state, timeout=5000):
+            return None
+
+        def locator(self, _sel):
+            return StuckBtn()
+
+    be = shop.AmazonPlaywrightBackend(headless=True)
+    ok, reason = be._wait_for_atc_ready(FakePage(), timeout_s=0.08, poll_s=0.02)
+    assert ok is False
+    assert "cursorDisabled" in reason
+def test_minimum_quantity_listing_blocks_qty_1_before_confirm(tmp_path):
+    limits_p = tmp_path / "shop_limits.json"
+    state_p = tmp_path / "shop_state.json"
+    shop.save_limits(shop.ShopLimits(max_price_inr=5000.0, max_qty=3, max_adds_per_day=5), limits_p)
+    confirm_called = {"flag": False}
+
+    class MinQtyBackend:
+        def inspect_and_add_by_asin(self, asin, qty, *, on_product_loaded, captcha_handoff_fn=None):
+            raw = {
+                "asin": asin,
+                "title": "Pentonic 0.7mm Ball Point Pen Blister Pack",
+                "price_inr": "120",
+                "variant": "",
+                "url": f"https://www.amazon.in/dp/{asin}",
+                "is_one_time_purchase": True,
+                "min_qty": 2,
+                "qty_unselected": True,
+            }
+            ok, reason = on_product_loaded(raw, True)
+            return {"ok": ok, "added": False, "captcha": False, "reason": reason, "raw_product": raw}
+
+    def should_not_confirm(_preview, _prod=None):
+        confirm_called["flag"] = True
+        return True
+
+    res = shop.add_to_amazon_cart(
+        "B08SQYQ371",
+        qty=1,
+        limits_path=limits_p,
+        state_path=state_p,
+        backend=MinQtyBackend(),
+        confirm_fn=should_not_confirm,
+    )
+    assert confirm_called["flag"] is False
+    assert res["ok"] is False and res["added"] is False
+    assert "minimum quantity 2" in res["reason"]
+    assert "qty 2" in res["reason"]
+
+
+def test_minimum_quantity_listing_succeeds_when_user_requests_min_qty(tmp_path):
+    limits_p = tmp_path / "shop_limits.json"
+    state_p = tmp_path / "shop_state.json"
+    shop.save_limits(shop.ShopLimits(max_price_inr=5000.0, max_qty=3, max_adds_per_day=5), limits_p)
+    selected_qtys = []
+
+    class FakeCtx:
+        def close(self):
+            return None
+
+    class FakePw:
+        def stop(self):
+            return None
+
+    class FakeLoc:
+        def __init__(self, sel):
+            self._sel = sel
+            self.first = self
+
+        def count(self):
+            return 1
+
+        def select_option(self, val, force=False):
+            selected_qtys.append(val)
+
+        def click(self, timeout=10000):
+            return None
+
+    class FakePage:
+        def locator(self, sel):
+            return FakeLoc(sel)
+
+        def wait_for_load_state(self, state, timeout=10000):
+            return None
+
+    be = shop.AmazonPlaywrightBackend(headless=True)
+    be._open_context = lambda: (FakePw(), FakeCtx(), FakePage())
+    be._load_product_page = lambda page, url, handoff: (True, False, "")
+    be._extract_product_details = lambda page, asin: (
+        {
+            "asin": asin,
+            "title": "Pentonic 0.7mm Ball Point Pen Blister Pack",
+            "price_inr": "120",
+            "variant": "",
+            "url": f"https://www.amazon.in/dp/{asin}",
+            "is_one_time_purchase": True,
+            "min_qty": 2,
+            "qty_unselected": True,
+        },
+        True,
+    )
+    be._human_pause = lambda: None
+    be._read_cart_count = lambda page: 1
+    be._wait_for_cart_count = lambda page, before, qty, timeout_s=8.0, poll_s=0.4: 3
+
+    res = shop.add_to_amazon_cart(
+        "B08SQYQ371",
+        qty=2,
+        limits_path=limits_p,
+        state_path=state_p,
+        backend=be,
+        confirm_fn=lambda _preview, _prod=None: True,
+    )
+    assert selected_qtys == ["2"]
+    assert res["ok"] is True and res["added"] is True and res["cart_verified"] is True

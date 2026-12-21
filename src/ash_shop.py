@@ -507,6 +507,7 @@ class AmazonPlaywrightBackend:
         sns_radio = page.locator(
             "#snsAccordionRowMiddle input[type='radio']:checked, #newAccordionRow_1 input[type='radio']:checked"
         )
+        qty_info = self._read_quantity_constraints(page)
         raw_product = {
             "asin": asin,
             "title": title_loc.inner_text(timeout=3000) if title_loc.count() else "",
@@ -514,10 +515,141 @@ class AmazonPlaywrightBackend:
             "variant": variant_loc.inner_text(timeout=1500) if variant_loc.count() else "",
             "url": page.url,
             "is_one_time_purchase": sns_radio.count() == 0,
+            "min_qty": qty_info["min_qty"],
+            "qty_unselected": qty_info["unselected"],
         }
         add_btn = page.locator(ADD_TO_CART_SELECTOR).first
         has_add_btn = add_btn.count() > 0 and add_btn.is_visible()
         return raw_product, has_add_btn
+
+    def _read_quantity_constraints(self, page) -> dict[str, Any]:
+        """Inspect select#quantity for minimum required order quantity and unselected default state."""
+        try:
+            qty_sel = page.locator("select#quantity").first
+            if qty_sel.count() == 0 or not hasattr(qty_sel, "evaluate"):
+                return {"min_qty": 1, "unselected": False}
+            info = qty_sel.evaluate("""el => {
+                const nums = [];
+                for (const opt of Array.from(el.options || [])) {
+                    const mVal = String(opt.value || '').trim().match(/^(\\d+)$/);
+                    const mTxt = String(opt.textContent || '').trim().match(/^(\\d+)\\b/);
+                    const n = mVal ? parseInt(mVal[1], 10) : (mTxt ? parseInt(mTxt[1], 10) : NaN);
+                    if (Number.isFinite(n) && n > 0) nums.push(n);
+                }
+                const cur = String(el.value || '').trim();
+                const curOk = /^\\d+$/.test(cur) && parseInt(cur, 10) > 0;
+                return {
+                    min_qty: nums.length ? Math.min(...nums) : 1,
+                    unselected: !curOk && nums.length > 0
+                };
+            }""")
+            return {
+                "min_qty": max(1, int(info.get("min_qty") or 1)),
+                "unselected": bool(info.get("unselected", False)),
+            }
+        except Exception:
+            return {"min_qty": 1, "unselected": False}
+
+    def _select_quantity(self, page, qty: int) -> tuple[bool, str]:
+        """Select quantity in Amazon's native <select> and custom a-dropdown UI if needed."""
+        qty_sel = page.locator("select#quantity").first
+        if qty_sel.count() == 0:
+            return False, f"Stopped: quantity selector not found on page for qty {qty}."
+
+        selected_ok = False
+        try:
+            qty_sel.select_option(str(qty))
+            selected_ok = True
+        except Exception:
+            try:
+                qty_sel.select_option(str(qty), force=True)
+                selected_ok = True
+            except Exception:
+                selected_ok = False
+
+        # Trigger Amazon's custom dropdown widget if native select alone leaves #add-to-cart-button locked
+        if hasattr(qty_sel, "evaluate"):
+            try:
+                self._human_pause()
+                st = self._inspect_atc_button_state(page.locator(ADD_TO_CART_SELECTOR).first)
+                if not st["ready"]:
+                    trigger = page.locator("#selectQuantity .a-dropdown-container, span.a-dropdown-container:has(select#quantity)").first
+                    if trigger.count() > 0:
+                        trigger.click(timeout=5000)
+                        time.sleep(0.5)
+                        opt = page.locator(f"div.a-popover[aria-hidden='false'] a.a-dropdown-link").filter(
+                            has_text=re.compile(rf"^\s*{qty}(?:\b|\s*\()")
+                        ).first
+                        if opt.count() > 0:
+                            opt.click(timeout=5000)
+                            selected_ok = True
+            except Exception:
+                pass
+
+        if not selected_ok:
+            return False, f"Stopped: could not select quantity {qty} in Amazon quantity dropdown."
+        self._human_pause()
+        return True, ""
+
+    def _inspect_atc_button_state(self, add_btn) -> dict[str, Any]:
+        """Return hydration/enabled state of #add-to-cart-button (supports unit-test mock locators)."""
+        if add_btn.count() == 0:
+            return {"present": False, "ready": False, "detail": "missing"}
+        if hasattr(add_btn, "is_visible") and not add_btn.is_visible():
+            return {"present": True, "ready": False, "detail": "hidden"}
+        if not hasattr(add_btn, "evaluate"):
+            return {"present": True, "ready": True, "detail": "mock_ready"}
+        meta = add_btn.evaluate("""el => ({
+            disabled: !!el.disabled,
+            cursorDisabled: el.classList.contains('cursorDisabled'),
+            ariaDisabled: (el.getAttribute('aria-disabled') || '').toLowerCase() === 'true',
+            type: (el.type || '').toLowerCase(),
+            classes: el.className || ''
+        })""")
+        blocked_flags = [
+            flag for flag, active in (
+                ("disabled", meta.get("disabled")),
+                ("cursorDisabled", meta.get("cursorDisabled")),
+                ("aria-disabled", meta.get("ariaDisabled")),
+            )
+            if active
+        ]
+        return {
+            "present": True,
+            "ready": len(blocked_flags) == 0,
+            "detail": ", ".join(blocked_flags) if blocked_flags else f"type={meta.get('type', '')}",
+            "meta": meta,
+        }
+
+    def _wait_for_atc_ready(
+        self,
+        page,
+        timeout_s: float = 10.0,
+        poll_s: float = 0.35,
+    ) -> tuple[bool, str]:
+        """Wait for Amazon buy-box JS to hydrate #add-to-cart-button (clear cursorDisabled) before clicking."""
+        if hasattr(page, "wait_for_load_state"):
+            try:
+                page.wait_for_load_state("load", timeout=5000)
+            except Exception:
+                pass
+        deadline = time.monotonic() + max(0.2, timeout_s)
+        last_detail = "missing"
+        while True:
+            try:
+                st = self._inspect_atc_button_state(page.locator(ADD_TO_CART_SELECTOR).first)
+                if st["ready"]:
+                    return True, "ready"
+                last_detail = st["detail"]
+            except Exception as exc:
+                last_detail = str(exc)
+            if time.monotonic() >= deadline:
+                return (
+                    False,
+                    f"Stopped: {ADD_TO_CART_SELECTOR} remained unhydrated/disabled ({last_detail}); "
+                    "buy-box scripts may still be loading or a required variant is unselected.",
+                )
+            time.sleep(poll_s)
 
     def _wait_for_cart_count(
         self,
@@ -622,17 +754,38 @@ class AmazonPlaywrightBackend:
                     "raw_product": live_product,
                 }
 
-            if qty > 1:
-                qty_sel = page2.locator("select#quantity").first
-                if qty_sel.count() == 0:
+            live_min_qty = max(1, int(live_product.get("min_qty") or 1))
+            if qty < live_min_qty:
+                return {
+                    "ok": False,
+                    "added": False,
+                    "captcha": captcha_triggered,
+                    "reason": (
+                        f"Blocked: listing requires minimum quantity {live_min_qty} (you requested {qty}). "
+                        f"Retry with 'amazon add {asin} qty {live_min_qty}'."
+                    ),
+                    "raw_product": live_product,
+                }
+            if qty > 1 or live_product.get("qty_unselected"):
+                q_ok, q_err = self._select_quantity(page2, qty)
+                if not q_ok:
                     return {
                         "ok": False,
                         "added": False,
                         "captcha": captcha_triggered,
-                        "reason": "Stopped: quantity selector not found on page for qty > 1.",
+                        "reason": q_err,
+                        "raw_product": live_product,
                     }
-                qty_sel.select_option(str(qty))
-                self._human_pause()
+
+            ready_ok, ready_reason = self._wait_for_atc_ready(page2, timeout_s=10.0)
+            if not ready_ok:
+                return {
+                    "ok": False,
+                    "added": False,
+                    "captcha": captcha_triggered,
+                    "reason": ready_reason,
+                    "raw_product": live_product,
+                }
 
             before_count = self._read_cart_count(page2)
             page2.locator(ADD_TO_CART_SELECTOR).first.click(timeout=10000)
@@ -768,6 +921,13 @@ def add_to_amazon_cart(
             return False, (
                 f"Blocked: wrong variant detected (expected '{expected_variant}', "
                 f"found title='{product.title}', variant='{product.variant}')."
+            )
+
+        min_qty = max(1, int(raw_prod.get("min_qty") or 1))
+        if qty < min_qty:
+            return False, (
+                f"Blocked: listing requires minimum quantity {min_qty} (you requested {qty}). "
+                f"Retry with 'amazon add {product.asin} qty {min_qty}'."
             )
 
         ok_lim, lim_reason = check_limits(product, qty, limits, state, day=today)
