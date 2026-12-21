@@ -208,6 +208,9 @@ def test_dry_run_and_single_notepad_action_succeeds(tmp_path):
     )
     assert live["ok"] is True and live["executed"] is True
     assert executed == [("ash-gui.type_text", "notepad.exe", "hello")]
+import ash_screen_agent as sa
+
+
 def test_dispatch_routes_screen_status_and_dry_run_notepad(monkeypatch):
     import ash_dispatch as disp
 
