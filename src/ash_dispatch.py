@@ -141,6 +141,9 @@ def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str
     _shop_reply = _try_shop_command(command)
     if _shop_reply is not None:
         return _shop_reply
+    _screen_reply = _try_screen_command(command)
+    if _screen_reply is not None:
+        return _screen_reply
     cmd = command.strip()
     low = cmd.lower()
 
@@ -327,5 +330,11 @@ def _try_shop_command(command: str):
     try:
         import ash_shop
         return ash_shop.handle_shop_command(command)
+    except Exception:
+        return None
+def _try_screen_command(command: str):
+    try:
+        import ash_screen_agent
+        return ash_screen_agent.handle_screen_command(command)
     except Exception:
         return None

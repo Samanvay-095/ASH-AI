@@ -16203,6 +16203,7 @@ def main() -> None:
     awake_until = 0.0
     pending_wa: dict[str, str] | None = None
     pending_shop: dict | None = None
+    pending_screen: dict | None = None
     print('Ready! Say "Hey Ash" / "Jarvis" / "Wake up", or press Enter to type (Space/Esc interrupts; Ctrl+C exits).')
 
     while True:
@@ -16305,6 +16306,24 @@ def main() -> None:
                 else:
                     pending_shop = None
 
+            if reply is None and pending_screen is not None:
+                import ash_screen_agent as _sa_exec
+                import ash_whatsapp as _wa_confirm_sc
+                _sc_expired = (time.monotonic() - float(pending_screen.get("created_at", 0.0))) > 60.0
+                if _sc_expired and (_wa_confirm_sc.is_confirm_reply(low_cmd) or _wa_confirm_sc.is_cancel_reply(low_cmd)):
+                    pending_screen = None
+                    reply = "That Notepad action confirmation expired after 60 seconds. Please repeat the command, Master."
+                elif _sc_expired:
+                    pending_screen = None
+                elif _wa_confirm_sc.is_confirm_reply(low_cmd):
+                    reply = _sa_exec.execute_pending_screen_action(pending_screen)
+                    pending_screen = None
+                elif _wa_confirm_sc.is_cancel_reply(low_cmd):
+                    pending_screen = None
+                    reply = "Cancelled the Notepad screen action, Master."
+                else:
+                    pending_screen = None
+
             if reply is None:
                 clean_cmd = command.strip(" .?!")
                 dm = WA_DRAFT_RE.search(clean_cmd)
@@ -16375,6 +16394,13 @@ def main() -> None:
                 if _prep_shop is not None:
                     pending_shop = _prep_shop.get("pending")
                     reply = _prep_shop["reply"]
+
+            if reply is None:
+                import ash_screen_agent as _sa_prep
+                _prep_screen = _sa_prep.prepare_screen_command(command)
+                if _prep_screen is not None:
+                    pending_screen = _prep_screen.get("pending")
+                    reply = _prep_screen["reply"]
 
             if reply is None:
                 reply = _try_fast_action(command)

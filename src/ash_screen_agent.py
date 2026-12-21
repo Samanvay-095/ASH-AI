@@ -473,3 +473,280 @@ class ScreenAgent:
             "window": asdict(live_win),
             "reason": exec_msg,
         }
+# ------------------------------------------------------------------
+# Voice / Text Dispatch & Non-Blocking Confirmation Wiring (Step 4)
+# ------------------------------------------------------------------
+import re as _sa_re
+
+_SCREEN_STATUS_RE = _sa_re.compile(r"^screen(?:\s+agent)?\s+status$", _sa_re.I)
+_SCREEN_INSPECT_RE = _sa_re.compile(r"^(?:screen\s+inspect|inspect\s+active\s+window)$", _sa_re.I)
+_SCREEN_DRYRUN_RE = _sa_re.compile(
+    r"^(?:screen\s+dry[-\s]?run\s+notepad|notepad\s+dry[-\s]?run)(?:\s+(?:type\s+)?(.+))?$",
+    _sa_re.I,
+)
+_NOTEPAD_TYPE_RE = _sa_re.compile(
+    r"^(?:notepad\s+type|type\s+(?:in|into)\s+notepad|screen\s+type\s+notepad)\s+(.+)$",
+    _sa_re.I,
+)
+
+
+def _process_name_for_pid(pid: int) -> str:
+    if os.name != "nt" or pid <= 0:
+        return ""
+    try:
+        kernel32 = ctypes.windll.kernel32
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(520)
+            size = ctypes.c_uint32(len(buf))
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return Path(buf.value).name
+            return ""
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return ""
+
+
+def find_window_by_process(process_name: str) -> ForegroundWindow | None:
+    """Find the first visible top-level window belonging to an allowlisted process (e.g., notepad.exe)."""
+    if os.name != "nt":
+        return None
+    target = process_name.strip().lower()
+    if not target:
+        return None
+
+    user32 = _user32()
+    found: list[ForegroundWindow] = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def _cb(hwnd, _lparam):
+        try:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            pid = ctypes.c_uint32(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            proc = _process_name_for_pid(pid.value)
+            if proc.lower() != target:
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+            if not title:
+                return True
+            found.append(ForegroundWindow(hwnd=int(hwnd), pid=int(pid.value), process=proc, title=title))
+            return False
+        except Exception:
+            return True
+
+    try:
+        user32.EnumWindows(WNDENUMPROC(_cb), 0)
+    except Exception:
+        return None
+    return found[0] if found else None
+
+
+def _focus_window(hwnd: int) -> bool:
+    """Bring an existing verified window handle to foreground before ScreenAgent re-verifies focus."""
+    if os.name != "nt" or not hwnd:
+        return False
+    try:
+        user32 = _user32()
+        SW_RESTORE = 9
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.18)
+        fg = get_foreground_window()
+        return fg is not None and fg.hwnd == int(hwnd)
+    except Exception:
+        return False
+
+
+def handle_screen_command(
+    command: str,
+    *,
+    foreground_fn: Callable[[], ForegroundWindow | None] = get_foreground_window,
+    find_notepad_fn: Callable[[], ForegroundWindow | None] | None = None,
+    admin_check_fn: Callable[[], bool] = is_running_as_admin,
+) -> str | None:
+    """Handle read-only screen agent commands routed via ash_dispatch.py."""
+    raw = str(command or "").strip()
+    if not raw:
+        return None
+    _find_np = find_notepad_fn or (lambda: find_window_by_process("notepad.exe"))
+
+    if _SCREEN_STATUS_RE.match(raw):
+        fg = foreground_fn()
+        fg_desc = f"{fg.process} ({fg.title[:50]})" if fg else "none"
+        np_win = _find_np()
+        np_desc = f"open ({np_win.title[:40]})" if np_win else "not open"
+        admin_s = "ADMIN (blocked)" if admin_check_fn() else "standard user (OK)"
+        panic_s = "ACTIVE" if pol.is_panic_stop_active() else "clear"
+        return (
+            f"Screen agent status: {admin_s} | panic stop: {panic_s} | "
+            f"kill switch: Ctrl+Alt+Shift+F12 | active window: {fg_desc} | "
+            f"Notepad: {np_desc}, Master."
+        )
+
+    if _SCREEN_INSPECT_RE.match(raw):
+        agent = ScreenAgent(foreground_fn=foreground_fn, admin_check_fn=admin_check_fn)
+        res = agent.inspect_active_window()
+        if not res.get("ok"):
+            return f"Screen inspect stopped: {res.get('reason')}, Master."
+        win = res.get("window") or {}
+        ctrls = res.get("controls") or []
+        return (
+            f"Inspected {win.get('process', 'unknown')} ({str(win.get('title', ''))[:45]}): "
+            f"found {len(ctrls)} UIA controls, Master."
+        )
+
+    m_dry = _SCREEN_DRYRUN_RE.match(raw)
+    if m_dry:
+        sample_text = (m_dry.group(1) or "ASH dry-run test").strip()
+        np_win = _find_np()
+        fg = foreground_fn()
+        target_win = fg if (fg and fg.process.lower() == "notepad.exe") else np_win
+        if target_win is None:
+            return "Screen dry-run stopped: no open Notepad window found. Open Notepad first, Master."
+        agent = ScreenAgent(
+            foreground_fn=lambda: target_win,
+            admin_check_fn=admin_check_fn,
+        )
+        action = ScreenAction(
+            tool="ash-gui.type_text",
+            expected_process="notepad.exe",
+            target="Text Editor",
+            text=sample_text,
+        )
+        res = agent.execute_single_action(action, dry_run=True)
+        if not res.get("ok"):
+            return f"Screen dry-run blocked: {res.get('reason')}, Master."
+        print(f"\n[ASH SCREEN DRY-RUN]\n  {res.get('preview')}\n  {res.get('reason')}", flush=True)
+        return (
+            f"Dry-run OK for Notepad ({target_win.title[:40]}): would type '{sample_text[:50]}' "
+            "(no keystrokes sent), Master."
+        )
+
+    return None
+
+
+def prepare_screen_command(
+    command: str,
+    *,
+    foreground_fn: Callable[[], ForegroundWindow | None] = get_foreground_window,
+    find_notepad_fn: Callable[[], ForegroundWindow | None] | None = None,
+    admin_check_fn: Callable[[], bool] = is_running_as_admin,
+) -> dict[str, Any] | None:
+    """Validate a confirmed single-action screen command without blocking stdin (for ash_wake.py)."""
+    raw = str(command or "").strip()
+    if not raw:
+        return None
+    m_type = _NOTEPAD_TYPE_RE.match(raw)
+    if not m_type:
+        return None
+
+    text_to_type = m_type.group(1).strip()
+    if len(text_to_type) >= 2 and (
+        (text_to_type[0] == '"' and text_to_type[-1] == '"')
+        or (text_to_type[0] == "'" and text_to_type[-1] == "'")
+    ):
+        text_to_type = text_to_type[1:-1]
+    if not text_to_type:
+        return {"pending": None, "reply": "Tell me what text to type into Notepad, Master."}
+
+    if admin_check_fn():
+        return {"pending": None, "reply": "Blocked: ASH screen control refuses to run as Administrator, Master."}
+    if pol.is_panic_stop_active():
+        return {"pending": None, "reply": "Aborted: PANIC_STOP is active. Clear it before running screen actions, Master."}
+
+    _find_np = find_notepad_fn or (lambda: find_window_by_process("notepad.exe"))
+    fg = foreground_fn()
+    target_win = fg if (fg and fg.process.lower() == "notepad.exe") else _find_np()
+    if target_win is None:
+        return {"pending": None, "reply": "Screen action stopped: Notepad is not open. Open Notepad first, Master."}
+
+    action = ScreenAction(
+        tool="ash-gui.type_text",
+        expected_process="notepad.exe",
+        target="Text Editor",
+        text=text_to_type,
+    )
+    agent = ScreenAgent(foreground_fn=lambda: target_win, admin_check_fn=admin_check_fn)
+    dry = agent.execute_single_action(action, dry_run=True)
+    if not dry.get("ok"):
+        return {"pending": None, "reply": f"Screen action blocked: {dry.get('reason')}, Master."}
+
+    preview = str(dry.get("preview") or "")
+    short_txt = text_to_type[:60] + ("..." if len(text_to_type) > 60 else "")
+    print(
+        f"\n[ASH SCREEN CONFIRM - SINGLE ACTION (KILL SWITCH: Ctrl+Alt+Shift+F12)]\n"
+        f"  {preview}\n"
+        f"  Window: {target_win.process} - {target_win.title}\n"
+        f"  Say or type 'yes' to focus Notepad and type this text, or 'no' to cancel.",
+        flush=True,
+    )
+    pending = {
+        "tool": action.tool,
+        "expected_process": action.expected_process,
+        "target": action.target,
+        "text": action.text,
+        "hwnd": target_win.hwnd,
+        "title": target_win.title,
+        "preview": preview,
+        "created_at": time.monotonic(),
+    }
+    return {
+        "pending": pending,
+        "reply": (
+            f"Ready to type '{short_txt}' into Notepad (single action; press Ctrl+Alt+Shift+F12 anytime to kill). "
+            "Say yes to confirm or no to cancel, Master."
+        ),
+    }
+
+
+def execute_pending_screen_action(
+    pending: dict[str, Any],
+    *,
+    kill_switch: GlobalKillSwitch | None = None,
+    foreground_fn: Callable[[], ForegroundWindow | None] = get_foreground_window,
+    focus_fn: Callable[[int], bool] = _focus_window,
+    admin_check_fn: Callable[[], bool] = is_running_as_admin,
+    executor_fn: Callable[[ScreenAction, ForegroundWindow], tuple[bool, str]] = _default_uia_executor,
+) -> str:
+    """Execute one previously confirmed Notepad UIA action with an active global kill switch."""
+    action = ScreenAction(
+        tool=str(pending.get("tool") or "ash-gui.type_text"),
+        expected_process=str(pending.get("expected_process") or "notepad.exe"),
+        target=str(pending.get("target") or "Text Editor"),
+        text=str(pending.get("text") or ""),
+    )
+    hwnd = int(pending.get("hwnd") or 0)
+    ks = kill_switch or GlobalKillSwitch()
+    started_here = False
+    try:
+        if not ks.registered:
+            ks.start()
+            started_here = True
+        fg = foreground_fn()
+        if fg is None or fg.process.lower() != action.expected_process.lower():
+            if hwnd:
+                focus_fn(hwnd)
+        agent = ScreenAgent(
+            kill_switch=ks,
+            foreground_fn=foreground_fn,
+            admin_check_fn=admin_check_fn,
+            confirm_fn=lambda _preview, _act: True,
+            executor_fn=executor_fn,
+        )
+        res = agent.execute_single_action(action, dry_run=False)
+        if res.get("ok") and res.get("executed"):
+            return f"Typed into Notepad ({res.get('reason', 'done')}), Master."
+        return f"Screen action stopped: {res.get('reason')}, Master."
+    finally:
+        if started_here:
+            ks.stop()
