@@ -415,3 +415,103 @@ def test_handle_shop_command_resolves_cached_index_and_keyword_without_guessing(
     r5 = shop.handle_shop_command("amazon add rolex")
     assert r5 is not None and "No item matching" in r5
     assert len(forwarded) == 3
+def test_prepare_and_execute_pending_cart_add_voice_flow_reuses_phase1(tmp_path):
+    limits_p = tmp_path / "shop_limits.json"
+    state_p = tmp_path / "shop_state.json"
+    shop.save_limits(shop.ShopLimits(max_price_inr=5000.0, max_qty=3, max_adds_per_day=5), limits_p)
+    shop._record_last_search([
+        {"asin": "B0DZTMMSY2", "title": "Daniel Hechter - Analog Watch", "price_inr": 2779.0},
+    ])
+
+    opens = {"count": 0, "clicks": 0}
+
+    class FakeCtx:
+        def close(self):
+            return None
+
+    class FakePw:
+        def stop(self):
+            return None
+
+    class FakeLocator:
+        def __init__(self, count_val=1):
+            self._count = count_val
+            self.first = self
+
+        def count(self):
+            return self._count
+
+        def click(self, timeout=10000):
+            opens["clicks"] += 1
+
+    class FakePage:
+        def locator(self, sel):
+            return FakeLocator(1)
+
+        def wait_for_load_state(self, state, timeout=10000):
+            return None
+
+    be = shop.AmazonPlaywrightBackend(headless=True)
+    be._open_context = lambda: (opens.__setitem__("count", opens["count"] + 1) or (FakePw(), FakeCtx(), FakePage()))
+    be._load_product_page = lambda page, url, handoff: (True, False, "")
+    be._extract_product_details = lambda page, asin: (
+        {
+            "asin": asin,
+            "title": "Daniel Hechter - Analog Watch",
+            "price_inr": "2779",
+            "variant": "",
+            "url": f"https://www.amazon.in/dp/{asin}",
+            "is_one_time_purchase": True,
+        },
+        True,
+    )
+    be._human_pause = lambda: None
+    be._read_cart_count = lambda page: 0
+    be._wait_for_cart_count = lambda page, before, qty, timeout_s=8.0, poll_s=0.4: 1
+
+    # Step 1: Prepare (1 browser launch, zero clicks, returns pending confirm)
+    prep = shop.prepare_amazon_cart_add("amazon add 1", limits_path=limits_p, state_path=state_p, backend=be)
+    assert prep is not None
+    assert prep["pending"] is not None
+    assert prep["pending"]["asin"] == "B0DZTMMSY2"
+    assert opens["count"] == 1 and opens["clicks"] == 0
+    assert "Say yes to confirm" in prep["reply"]
+
+    # Step 2: Execute after 'yes' (only 1 more browser launch -> 2 total, clicks add-to-cart, records clean run)
+    exec_reply = shop.execute_pending_cart_add(prep["pending"], limits_path=limits_p, state_path=state_p, backend=be)
+    assert opens["count"] == 2 and opens["clicks"] == 1
+    assert "Added to Amazon.in cart" in exec_reply
+    assert "1/10 clean runs" in exec_reply
+
+
+def test_prepare_amazon_cart_add_blocks_overpriced_item_without_setting_pending(tmp_path):
+    limits_p = tmp_path / "shop_limits.json"
+    state_p = tmp_path / "shop_state.json"
+    shop.save_limits(shop.ShopLimits(max_price_inr=5000.0, max_qty=3, max_adds_per_day=5), limits_p)
+    shop._record_last_search([
+        {"asin": "B07YCTCMFK", "title": "Casio - G-Shock Watch", "price_inr": 9195.0},
+    ])
+
+    class FakeBackend:
+        def inspect_and_add_by_asin(self, asin, qty, *, on_product_loaded, captcha_handoff_fn=None):
+            raw = {
+                "asin": asin,
+                "title": "Casio - G-Shock Watch",
+                "price_inr": "9195",
+                "variant": "",
+                "url": f"https://www.amazon.in/dp/{asin}",
+                "is_one_time_purchase": True,
+            }
+            ok, reason = on_product_loaded(raw, True)
+            return {"ok": ok, "added": False, "captcha": False, "reason": reason, "raw_product": raw}
+
+    prep = shop.prepare_amazon_cart_add("amazon add casio", limits_path=limits_p, state_path=state_p, backend=FakeBackend())
+    assert prep is not None
+    assert prep["pending"] is None
+    assert "exceeds max_price_inr" in prep["reply"]
+
+
+def test_prepare_amazon_cart_add_ignores_non_add_commands():
+    assert shop.prepare_amazon_cart_add("amazon search men watches") is None
+    assert shop.prepare_amazon_cart_add("shop status") is None
+    assert shop.prepare_amazon_cart_add("send me on whatsapp : hello") is None

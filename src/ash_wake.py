@@ -402,7 +402,7 @@ def _speak_interruptible(wav_bytes: bytes, sample_rate: int = 24000) -> bool:
                 ch = msvcrt.getch()
                 if ch in (b" ", b"\x1b", b"\r"):
                     sd.stop()
-                    print("[Interrupted ? listening...]")
+                    print("[Interrupted - listening...]")
                     return True
             time.sleep(0.05)
     finally:
@@ -16202,6 +16202,7 @@ def main() -> None:
     history: list[dict[str, str]] = []
     awake_until = 0.0
     pending_wa: dict[str, str] | None = None
+    pending_shop: dict | None = None
     print('Ready! Say "Hey Ash" / "Jarvis" / "Wake up", or press Enter to type (Space/Esc interrupts; Ctrl+C exits).')
 
     while True:
@@ -16286,6 +16287,24 @@ def main() -> None:
                 else:
                     pending_wa = None
 
+            if reply is None and pending_shop is not None:
+                import ash_shop as _shop_exec
+                import ash_whatsapp as _wa_confirm
+                _shop_expired = (time.monotonic() - float(pending_shop.get("created_at", 0.0))) > 120.0
+                if _shop_expired and (_wa_confirm.is_confirm_reply(low_cmd) or _wa_confirm.is_cancel_reply(low_cmd)):
+                    pending_shop = None
+                    reply = "That Amazon.in cart confirmation expired after 2 minutes. Please run 'amazon add' again, Master."
+                elif _shop_expired:
+                    pending_shop = None
+                elif _wa_confirm.is_confirm_reply(low_cmd):
+                    reply = _shop_exec.execute_pending_cart_add(pending_shop)
+                    pending_shop = None
+                elif _wa_confirm.is_cancel_reply(low_cmd):
+                    pending_shop = None
+                    reply = "Cancelled the Amazon.in cart addition, Master."
+                else:
+                    pending_shop = None
+
             if reply is None:
                 clean_cmd = command.strip(" .?!")
                 dm = WA_DRAFT_RE.search(clean_cmd)
@@ -16349,6 +16368,13 @@ def main() -> None:
                         label, phone = found
                         pending_wa = {"name": label, "phone": phone, "text": msg_text}
                         reply = f"Should I open WhatsApp to send {msg_text} to {label}? Say yes to confirm."
+
+            if reply is None:
+                import ash_shop as _shop_prep
+                _prep_shop = _shop_prep.prepare_amazon_cart_add(command)
+                if _prep_shop is not None:
+                    pending_shop = _prep_shop.get("pending")
+                    reply = _prep_shop["reply"]
 
             if reply is None:
                 reply = _try_fast_action(command)

@@ -312,7 +312,7 @@ def check_limits(
 def _default_confirm_add(preview: str, details: dict[str, Any]) -> bool:
     if not sys.stdin or not sys.stdin.isatty():
         return False
-    print("\n[ASH SHOP CONFIRM ? CART ONLY (CHECKOUT BLOCKED)]")
+    print("\n[ASH SHOP CONFIRM - CART ONLY (CHECKOUT BLOCKED)]")
     print(f"  {preview}")
     print(f"  One-time purchase: {'YES' if details.get('is_one_time_purchase') else 'NO'}")
     if details.get("variant"):
@@ -544,28 +544,32 @@ class AmazonPlaywrightBackend:
         *,
         on_product_loaded: Callable[[dict[str, Any], bool], tuple[bool, str]],
         captcha_handoff_fn: Callable[[str], bool] = _default_captcha_handoff,
+        preloaded_phase1: tuple[dict[str, Any], bool] | None = None,
     ) -> dict[str, Any]:
         """Two-phase flow: inspect & close browser -> confirm in terminal -> reopen, re-verify, and click add-to-cart."""
         url = build_product_url(asin)
         captcha_triggered = False
 
         # Phase 1: Inspect listing and close browser BEFORE interactive confirmation
-        pw, context, page = self._open_context()
-        try:
-            loaded_ok, cap1, load_err = self._load_product_page(page, url, captcha_handoff_fn)
-            captcha_triggered = captcha_triggered or cap1
-            if not loaded_ok:
-                return {"ok": False, "added": False, "captcha": captcha_triggered, "reason": load_err}
-            raw_product, has_add_btn = self._extract_product_details(page, asin)
-        except Exception as exc:
-            return {
-                "ok": False,
-                "added": False,
-                "captcha": captcha_triggered,
-                "reason": f"Stopped: browser closed or failed while inspecting page ({exc}).",
-            }
-        finally:
-            self._close_safely(context, pw)
+        if preloaded_phase1 is not None:
+            raw_product, has_add_btn = preloaded_phase1
+        else:
+            pw, context, page = self._open_context()
+            try:
+                loaded_ok, cap1, load_err = self._load_product_page(page, url, captcha_handoff_fn)
+                captcha_triggered = captcha_triggered or cap1
+                if not loaded_ok:
+                    return {"ok": False, "added": False, "captcha": captcha_triggered, "reason": load_err}
+                raw_product, has_add_btn = self._extract_product_details(page, asin)
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "added": False,
+                    "captcha": captcha_triggered,
+                    "reason": f"Stopped: browser closed or failed while inspecting page ({exc}).",
+                }
+            finally:
+                self._close_safely(context, pw)
 
         # Confirmation gate runs cleanly while no browser is blocking PowerShell or Playwright's event loop
         approved, gate_reason = on_product_loaded(raw_product, has_add_btn)
@@ -907,9 +911,9 @@ def _handle_shop_command_base(
         lines = [f"=== AMAZON.IN RESULTS: {res['query']} ==="]
         for i, it in enumerate(items, 1):
             rating_s = f"{it.rating:.1f}*" if it.rating is not None else "no rating"
-            lines.append(f"  {i}. [{it.asin}] INR {it.price_inr:.0f} ({rating_s}) ? {it.title}")
+            lines.append(f"  {i}. [{it.asin}] INR {it.price_inr:.0f} ({rating_s}) - {it.title}")
         print("\n" + "\n".join(lines), flush=True)
-        return f"Found {len(items)} Amazon.in options for '{res['query']}'. Say 'amazon add <ASIN>' to add one to cart, Master."
+        return f"Found {len(items)} Amazon.in options for '{res['query']}'. Say 'amazon add <number or ASIN>' to add one to cart, Master."
 
     m_add = _ADD_AMZ_RE.match(text)
     if m_add:
@@ -1039,3 +1043,209 @@ def handle_shop_command(command: str, *args: Any, **kwargs: Any) -> str | None:
             )
 
     return _handle_shop_command_base(command, *args, **kwargs)
+class _PreloadedPhase2Backend:
+    """Reuses Phase 1 inspection data so confirmed voice/text add runs only Phase 2."""
+
+    def __init__(self, inner: AmazonPlaywrightBackend, raw_product: dict[str, Any]) -> None:
+        self._inner = inner
+        self._raw_product = raw_product
+
+    def inspect_and_add_by_asin(
+        self,
+        asin: str,
+        qty: int,
+        *,
+        on_product_loaded: Callable[[dict[str, Any], bool], tuple[bool, str]],
+        captcha_handoff_fn: Callable[[str], bool] = _default_captcha_handoff,
+    ) -> dict[str, Any]:
+        return self._inner.inspect_and_add_by_asin(
+            asin,
+            qty,
+            on_product_loaded=on_product_loaded,
+            captcha_handoff_fn=captcha_handoff_fn,
+            preloaded_phase1=(self._raw_product, True),
+        )
+
+
+def _resolve_shop_add_command(command: str) -> tuple[str | None, int, str | None]:
+    """Parse any Amazon add command into (asin, qty, error_reply). Returns (None, 1, None) if not a shop-add command."""
+    raw = str(command or "").strip()
+    if not raw:
+        return None, 1, None
+
+    qty_m = _QTY_EXTRACT_RE.search(raw)
+    qty = int(qty_m.group(1)) if qty_m else 1
+
+    # 1. Explicit "amazon add <number>"
+    m_amz_idx = _AMAZON_ADD_IDX_RE.match(raw)
+    if m_amz_idx:
+        item, err = _resolve_cached_index(int(m_amz_idx.group(1)))
+        if err or item is None:
+            return None, qty, err
+        return item["asin"].upper(), qty, None
+
+    # 2. Bare "add number <N>..." when recent Amazon search is cached
+    m_bare_idx = _BARE_ADD_IDX_RE.match(raw)
+    if m_bare_idx and _LAST_SEARCH_CACHE and (time.monotonic() - _LAST_SEARCH_TS) <= _SEARCH_CACHE_TTL_S:
+        item, err = _resolve_cached_index(int(m_bare_idx.group(1)))
+        if err or item is None:
+            return None, qty, err
+        return item["asin"].upper(), qty, None
+
+    # 3. Direct "amazon add <10-char ASIN>"
+    m_asin = _ADD_AMZ_RE.match(raw)
+    if m_asin:
+        asin = m_asin.group(1).upper()
+        try:
+            if m_asin.lastindex and m_asin.lastindex >= 2 and m_asin.group(2):
+                qty = int(m_asin.group(2))
+        except (IndexError, ValueError):
+            pass
+        return asin, qty, None
+
+    # 4. "amazon add <keyword>" resolved strictly against cached search results
+    m_kw = _AMAZON_ADD_KW_RE.match(raw)
+    if m_kw:
+        body = _QTY_EXTRACT_RE.sub("", m_kw.group(1)).strip(" .?!")
+        first_tok = body.split()[0] if body else ""
+        if first_tok and _ASIN_EXACT_RE.match(first_tok):
+            return first_tok.upper(), qty, None
+        if not _LAST_SEARCH_CACHE:
+            return (
+                None,
+                qty,
+                f"No recent Amazon.in search cached to match '{body}'. "
+                "Run 'amazon search <item>' first or pass a 10-character ASIN, Master.",
+            )
+        needle = body.lower()
+        matches = [
+            (i + 1, it)
+            for i, it in enumerate(_LAST_SEARCH_CACHE)
+            if needle in it["title"].lower()
+        ]
+        if len(matches) == 1:
+            return matches[0][1]["asin"].upper(), qty, None
+        if len(matches) > 1:
+            opts = "; ".join(
+                f"#{num} [{it['asin']}] INR {it['price_inr']:.0f} {it['title'][:40]}"
+                if isinstance(it.get("price_inr"), (int, float))
+                else f"#{num} [{it['asin']}] {it['title'][:40]}"
+                for num, it in matches[:5]
+            )
+            return (
+                None,
+                qty,
+                f"Multiple items match '{body}': {opts}. Say 'amazon add <number>' or 'amazon add <ASIN>', Master.",
+            )
+        return (
+            None,
+            qty,
+            f"No item matching '{body}' in your last Amazon.in search. "
+            "Say 'amazon add <number>' (1-5) or run a new 'amazon search', Master.",
+        )
+
+    return None, 1, None
+
+
+def prepare_amazon_cart_add(
+    command: str,
+    *,
+    limits_path: Path = SHOP_LIMITS_PATH,
+    state_path: Path = SHOP_STATE_PATH,
+    backend: Any | None = None,
+) -> dict[str, Any] | None:
+    """Inspect & validate an Amazon add command without blocking on terminal input (for voice/text confirmation)."""
+    asin, qty, err = _resolve_shop_add_command(command)
+    if err is not None:
+        return {"pending": None, "reply": err}
+    if asin is None:
+        return None
+
+    captured: dict[str, Any] = {"ready": False, "preview": ""}
+
+    def _capture_only(preview: str, _product_dict: dict[str, Any] | None = None) -> bool:
+        captured["ready"] = True
+        captured["preview"] = preview
+        return False
+
+    res = add_to_amazon_cart(
+        asin,
+        qty=qty,
+        limits_path=limits_path,
+        state_path=state_path,
+        backend=backend,
+        confirm_fn=_capture_only,
+    )
+
+    if not captured["ready"]:
+        return {"pending": None, "reply": f"Amazon cart add stopped: {res.get('reason')}, Master."}
+
+    prod = res.get("product") or {}
+    title = str(prod.get("title") or asin)
+    short_title = title[:65] + ("..." if len(title) > 65 else "")
+    price_val = prod.get("price_inr")
+    price_str = f"INR {float(price_val):.0f}" if isinstance(price_val, (int, float)) else "unknown price"
+
+    raw_phase1 = {
+        "asin": asin,
+        "title": title,
+        "price_inr": f"{float(price_val):.2f}" if isinstance(price_val, (int, float)) else "",
+        "variant": str(prod.get("variant") or ""),
+        "url": str(prod.get("url") or build_product_url(asin)),
+        "is_one_time_purchase": bool(prod.get("is_one_time_purchase", True)),
+    }
+    print(
+        f"\n[ASH SHOP CONFIRM - CART ONLY (CHECKOUT BLOCKED)]\n"
+        f"  {captured['preview']}\n"
+        f"  One-time purchase: YES | Say or type 'yes' to add, or 'no' to cancel.",
+        flush=True,
+    )
+    pending = {
+        "asin": asin,
+        "qty": qty,
+        "product": prod,
+        "raw_phase1": raw_phase1,
+        "preview": captured["preview"],
+        "created_at": time.monotonic(),
+    }
+    return {
+        "pending": pending,
+        "reply": (
+            f"Ready to add {short_title} for {price_str}, quantity {qty}, to your Amazon.in cart "
+            "(checkout is blocked). Say yes to confirm or no to cancel, Master."
+        ),
+    }
+
+
+def execute_pending_cart_add(
+    pending: dict[str, Any],
+    *,
+    limits_path: Path = SHOP_LIMITS_PATH,
+    state_path: Path = SHOP_STATE_PATH,
+    backend: Any | None = None,
+) -> str:
+    """Execute a previously prepared Amazon cart addition after exact 'yes' confirmation."""
+    asin = str(pending.get("asin") or "").upper()
+    qty = int(pending.get("qty") or 1)
+    raw_phase1 = pending.get("raw_phase1")
+
+    exec_backend = backend
+    if raw_phase1 is not None:
+        if exec_backend is None:
+            exec_backend = _PreloadedPhase2Backend(AmazonPlaywrightBackend(headless=False), raw_phase1)
+        elif isinstance(exec_backend, AmazonPlaywrightBackend):
+            exec_backend = _PreloadedPhase2Backend(exec_backend, raw_phase1)
+
+    res = add_to_amazon_cart(
+        asin,
+        qty=qty,
+        limits_path=limits_path,
+        state_path=state_path,
+        backend=exec_backend,
+        confirm_fn=lambda _preview, _prod=None: True,
+    )
+    if res.get("ok") and res.get("added"):
+        runs = res.get("clean_cart_runs")
+        runs_note = f" (Amazon gate: {runs}/10 clean runs)" if runs is not None else ""
+        return f"{res.get('reason')}{runs_note}, Master."
+    return f"Amazon cart add stopped: {res.get('reason')}, Master."
