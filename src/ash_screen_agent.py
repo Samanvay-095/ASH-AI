@@ -570,14 +570,16 @@ def _focus_window(hwnd: int) -> bool:
 def handle_screen_command(
     command: str,
     *,
-    foreground_fn: Callable[[], ForegroundWindow | None] = get_foreground_window,
+    foreground_fn: Callable[[], ForegroundWindow | None] | None = None,
     find_notepad_fn: Callable[[], ForegroundWindow | None] | None = None,
-    admin_check_fn: Callable[[], bool] = is_running_as_admin,
+    admin_check_fn: Callable[[], bool] | None = None,
 ) -> str | None:
     """Handle read-only screen agent commands routed via ash_dispatch.py."""
     raw = str(command or "").strip()
     if not raw:
         return None
+    foreground_fn = foreground_fn or get_foreground_window
+    admin_check_fn = admin_check_fn or is_running_as_admin
     _find_np = find_notepad_fn or (lambda: find_window_by_process("notepad.exe"))
 
     if _SCREEN_STATUS_RE.match(raw):
@@ -586,7 +588,7 @@ def handle_screen_command(
         np_win = _find_np()
         np_desc = f"open ({np_win.title[:40]})" if np_win else "not open"
         admin_s = "ADMIN (blocked)" if admin_check_fn() else "standard user (OK)"
-        panic_s = "ACTIVE" if pol.is_panic_stop_active() else "clear"
+        panic_s = "ACTIVE" if bool(pol.is_panic_stopped()) else "clear"
         return (
             f"Screen agent status: {admin_s} | panic stop: {panic_s} | "
             f"kill switch: Ctrl+Alt+Shift+F12 | active window: {fg_desc} | "
@@ -638,14 +640,16 @@ def handle_screen_command(
 def prepare_screen_command(
     command: str,
     *,
-    foreground_fn: Callable[[], ForegroundWindow | None] = get_foreground_window,
+    foreground_fn: Callable[[], ForegroundWindow | None] | None = None,
     find_notepad_fn: Callable[[], ForegroundWindow | None] | None = None,
-    admin_check_fn: Callable[[], bool] = is_running_as_admin,
+    admin_check_fn: Callable[[], bool] | None = None,
 ) -> dict[str, Any] | None:
     """Validate a confirmed single-action screen command without blocking stdin (for ash_wake.py)."""
     raw = str(command or "").strip()
     if not raw:
         return None
+    foreground_fn = foreground_fn or get_foreground_window
+    admin_check_fn = admin_check_fn or is_running_as_admin
     m_type = _NOTEPAD_TYPE_RE.match(raw)
     if not m_type:
         return None
@@ -661,7 +665,7 @@ def prepare_screen_command(
 
     if admin_check_fn():
         return {"pending": None, "reply": "Blocked: ASH screen control refuses to run as Administrator, Master."}
-    if pol.is_panic_stop_active():
+    if bool(pol.is_panic_stopped()):
         return {"pending": None, "reply": "Aborted: PANIC_STOP is active. Clear it before running screen actions, Master."}
 
     _find_np = find_notepad_fn or (lambda: find_window_by_process("notepad.exe"))
