@@ -676,3 +676,22 @@ def test_minimum_quantity_listing_succeeds_when_user_requests_min_qty(tmp_path):
     )
     assert selected_qtys == ["2"]
     assert res["ok"] is True and res["added"] is True and res["cart_verified"] is True
+def test_search_amazon_deduplicates_sponsored_and_organic_asins():
+    class DupBackend:
+        def search_products(self, query, max_results=5, captcha_handoff_fn=None):
+            return {
+                "ok": True,
+                "captcha": False,
+                "url": "https://www.amazon.in/s?k=mouse+pad",
+                "raw_items": [
+                    {"asin": "B0B9LDCX89", "title": "STRIFF Mouse Pad (Sponsored)", "price_inr": "99", "rating": "4.4 out of 5 stars", "url": "https://www.amazon.in/dp/B0B9LDCX89", "is_one_time_purchase": True},
+                    {"asin": "B0CZDJM57P", "title": "Ambrane Mouse Pad", "price_inr": "99", "rating": "4.0 out of 5 stars", "url": "https://www.amazon.in/dp/B0CZDJM57P", "is_one_time_purchase": True},
+                    {"asin": "b0b9ldcx89", "title": "STRIFF Mouse Pad (Organic)", "price_inr": "99", "rating": "4.4 out of 5 stars", "url": "https://www.amazon.in/dp/B0B9LDCX89", "is_one_time_purchase": True},
+                    {"asin": "B0DSHZLRQB", "title": "Ant Esports Prism Mouse Pad", "price_inr": "79", "rating": "4.5 out of 5 stars", "url": "https://www.amazon.in/dp/B0DSHZLRQB", "is_one_time_purchase": True},
+                ],
+            }
+
+    res = shop._search_amazon_impl("mouse pad", max_results=5, backend=DupBackend())
+    assert res["ok"] is True
+    asins = [it.asin for it in res["items"]]
+    assert asins == ["B0B9LDCX89", "B0CZDJM57P", "B0DSHZLRQB"]

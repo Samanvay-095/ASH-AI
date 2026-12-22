@@ -429,12 +429,15 @@ class AmazonPlaywrightBackend:
                 self._human_pause()
             cards = page.locator("div[data-component-type='s-search-result'][data-asin]")
             raw_items: list[dict[str, Any]] = []
-            total = min(cards.count(), max(max_results * 3, 12))
+            seen_asins: set[str] = set()
+            total = min(cards.count(), max(max_results * 4, 20))
             for idx in range(total):
                 card = cards.nth(idx)
                 asin = (card.get_attribute("data-asin") or "").strip()
-                if not asin:
+                asin_key = asin.upper()
+                if not asin or asin_key in seen_asins:
                     continue
+                seen_asins.add(asin_key)
                 h2_all = card.locator("h2")
                 h2_parts: list[str] = []
                 for j in range(min(h2_all.count(), 3)):
@@ -844,10 +847,18 @@ def _search_amazon_impl(
         }
 
     items: list[ProductItem] = []
+    seen_asins: set[str] = set()
     for rec in raw_res.get("raw_items") or []:
         parsed = parse_raw_product(rec)
-        if parsed is not None:
-            items.append(parsed)
+        if parsed is None:
+            continue
+        asin_key = parsed.asin.upper()
+        if asin_key in seen_asins:
+            continue
+        seen_asins.add(asin_key)
+        items.append(parsed)
+        if len(items) >= max_results:
+            break
 
     return {
         "ok": True,
