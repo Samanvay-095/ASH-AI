@@ -478,6 +478,15 @@ def _default_ollama_guess(prompt_sys: str, user_text: str, model_name: str) -> d
         return None
 
 
+def _is_question_text(text: str) -> bool:
+    s = str(text or "").strip().lower()
+    if not s:
+        return False
+    if s.endswith("?"):
+        return True
+    return bool(re.match(r"^(?:who|what|when|where|why|how|which|is|are|was|were|did|does|do|can|could|will|would|tell me)\b", s))
+
+
 def guess_intent_with_llm(
     original_text: str,
     *,
@@ -486,6 +495,8 @@ def guess_intent_with_llm(
 ) -> ValidatedGuess | None:
     """Tier-2 local AI guess using model from config.toml, strictly validated by code."""
     text = str(original_text or "").strip()
+    if _is_question_text(text):
+        return None
     if len(text) < 4 or len(text) > 220:
         return None
     low = text.lower()

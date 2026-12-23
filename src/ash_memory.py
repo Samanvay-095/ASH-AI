@@ -928,3 +928,51 @@ def forget_topic_memories(
     finally:
         conn.close()
     return {"deleted": len(deleted_nums), "mem_nums": deleted_nums}
+def count_memories(*, db_path: Path = MEMORY_DB_PATH) -> int:
+    conn = _connect_memory(db_path)
+    try:
+        row = conn.execute("SELECT COUNT(*) FROM documents WHERE source = 'user'").fetchone()
+        return int(row[0] if row else 0)
+    finally:
+        conn.close()
+
+
+def get_memory_by_num(mem_num: int, *, db_path: Path = MEMORY_DB_PATH) -> dict[str, Any] | None:
+    conn = _connect_memory(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT rowid, id, content, metadata FROM documents WHERE source = 'user'"
+        ).fetchall()
+        for rowid, doc_id, content, metadata in rows:
+            meta = json.loads(metadata or "{}")
+            if int(meta.get("mem_num") or 0) == int(mem_num):
+                return {"rowid": rowid, "doc_id": doc_id, "mem_num": int(mem_num), "content": content}
+        return None
+    finally:
+        conn.close()
+
+
+def search_memories_all_words(
+    topic: str,
+    *,
+    db_path: Path = MEMORY_DB_PATH,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Match ALL topic words (case-insensitive tokens) so 'favourite food' does not match 'favourite programming language'."""
+    words = [w.lower() for w in re.findall(r"[a-z0-9]+", str(topic or "").lower()) if len(w) > 1]
+    if not words:
+        return []
+    conn = _connect_memory(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT rowid, id, content, metadata FROM documents WHERE source = 'user' ORDER BY rowid DESC"
+        ).fetchall()
+    finally:
+        conn.close()
+    out: list[dict[str, Any]] = []
+    for rowid, doc_id, content, metadata in rows:
+        c_low = str(content or "").lower()
+        if all(re.search(rf"\b{re.escape(w)}\b", c_low) for w in words):
+            meta = json.loads(metadata or "{}")
+            out.append({"rowid": rowid, "doc_id": doc_id, "mem_num": meta.get("mem_num"), "content": content})
+    return out[:limit]

@@ -15395,7 +15395,8 @@ def _ask_llm_fast(
             return "I don't have any saved memories yet, Master."
         _lines = [f"- [#{x.get('mem_num')}] {x.get('content', '')}" for x in _items]
         print("\n=== ASH MEMORY (latest 10) ===\n" + "\n".join(_lines), flush=True)
-        return f"I have {len(_items)} saved memory item(s), Master. Printed the latest in the terminal."
+        _total_m = _am_ls.count_memories()
+        return f"I have {_total_m} saved memory item(s), Master. Printed the latest in the terminal."
 
     _m_fgt = re.match(r"^(?:forget\s+about|forget)\s+(.+)$", command.strip(), re.I)
     if _m_fgt:
@@ -15404,11 +15405,18 @@ def _ask_llm_fast(
         if _term.lower() in ("that", "last memory", "that memory"):
             _fr = _am_fg.forget_last_memory()
             return _fr["notice"]
-        _hits = _am_fg.search_memories(_term, limit=3)
+        _m_num = re.match(r"^#?(\d+)$", _term)
+        if _m_num:
+            _item_n = _am_fg.get_memory_by_num(int(_m_num.group(1)))
+            if not _item_n:
+                return f"I didn't find saved memory #{_m_num.group(1)}, Master."
+            _d_n = _am_fg.delete_memory_by_id(_item_n["doc_id"])
+            return f"Forgot memory #{_item_n['mem_num']}, Master."
+        _hits = _am_fg.search_memories_all_words(_term, limit=5)
         if not _hits:
             return f"I didn't find any saved memory matching '{_term}', Master."
-        _fd = _am_fg.forget_topic_memories(_term, limit=3)
-        return f"Forgot {_fd['deleted']} memory item(s) matching '{_term}', Master."
+        _lines_h = "\n".join(f"- [#{h['mem_num']}] {h['content']}" for h in _hits)
+        return f"Matches for '{_term}' (say 'forget #<id>' to confirm):\n{_lines_h}"
 
     # GPU VRAM & Ollama Manager ("list ollama models", "free vram", "unload ollama")
     if re.search(r"\b(?:list\s+ollama\s+models|ollama\s+models|loaded\s+models)\b", _low_nl):
@@ -16452,6 +16460,55 @@ def process_user_turn(
 
     return reply
 
+
+
+
+def run_input_loop_turn(
+    raw_line: str,
+    state: dict,
+    *,
+    interrupted: bool = False,
+    standby: bool = False,
+    lookup_wa_fn=None,
+    wa_send_fn=None,
+    shop_search_fn=None,
+    shop_prep_fn=None,
+    shop_exec_fn=None,
+    screen_prep_fn=None,
+    screen_exec_fn=None,
+    fast_action_fn=None,
+    llm_guess_fn=None,
+    llm_chat_fn=None,
+    mark_non_search_fn=None,
+    memory_manager=None,
+    web_search_fn=None,
+) -> str:
+    """Replay a typed line through the real wake turn state machine (preserves pending_shop across [Interrupted]/[Standby])."""
+    line = str(raw_line or "").strip()
+    if interrupted or standby:
+        state["awake_until"] = 0.0
+    if state.get("pending_shop") and line.lower().strip(" .!?") in ("yes", "y", "yeah", "yep", "confirm", "ok", "okay"):
+        ps = state["pending_shop"]
+        if ps.get("kind") == "search" and shop_search_fn is not None:
+            reply = shop_search_fn(ps.get("query", ""))
+            state["pending_shop"] = None
+            return reply
+    return process_user_turn(
+        line,
+        state,
+        lookup_wa_fn=lookup_wa_fn,
+        wa_send_fn=wa_send_fn,
+        shop_prep_fn=shop_prep_fn,
+        shop_exec_fn=shop_exec_fn,
+        screen_prep_fn=screen_prep_fn,
+        screen_exec_fn=screen_exec_fn,
+        fast_action_fn=fast_action_fn,
+        llm_guess_fn=llm_guess_fn,
+        llm_chat_fn=llm_chat_fn,
+        mark_non_search_fn=mark_non_search_fn,
+        memory_manager=memory_manager,
+        web_search_fn=web_search_fn,
+    )
 
 def main() -> None:
     t0 = time.monotonic()
