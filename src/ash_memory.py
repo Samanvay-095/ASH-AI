@@ -43,6 +43,14 @@ _OTP_RES = (
     ),
 )
 
+_BANK_PAYMENT_PIN_RE = re.compile(
+    r"(?:\b(?:atm|upi|mpin|tpin|m-pin|t-pin|debit|credit|card|bank|net\s*banking)\b"
+    r"[^.\n]{0,30}\bpin(?:\s*code)?\b"
+    r"|\bpin(?:\s*code)?\b[^.\n]{0,30}\b(?:atm|upi|mpin|tpin|m-pin|t-pin|debit|credit|card|bank|net\s*banking)\b"
+    r"|\b(?:mpin|tpin|m-pin|t-pin)\b(?:\s*(?:is|=|:|number|no\.?))?\s*\d*)",
+    re.I,
+)
+
 _ATM_UPI_PIN_RES = (
     re.compile(
         r"\b(?:atm|upi|bank|debit|credit|card|mpin|tpin|m-pin|t-pin|wallet|login|unlock|screen)\s*"
@@ -158,7 +166,7 @@ def detect_secrets(text: str) -> list[str]:
 
     if any(p.search(s) for p in _OTP_RES):
         found.add("otp")
-    if any(p.search(s) for p in _ATM_UPI_PIN_RES):
+    if _BANK_PAYMENT_PIN_RE.search(s) or any(p.search(s) for p in _ATM_UPI_PIN_RES):
         found.add("atm_upi_pin")
     if any(p.search(s) for p in _CVV_RES):
         found.add("cvv")
@@ -190,6 +198,12 @@ def scrub_secrets(text: str) -> str:
         out = pat.sub("[REDACTED:OTP]", out)
     for pat in _ATM_UPI_PIN_RES:
         out = pat.sub("[REDACTED:ATM_UPI_PIN]", out)
+    out = re.sub(
+        r"(\[REDACTED:ATM_UPI_PIN\](?:\s+(?:is|=|:|number|no\.?))?)\s*\d+",
+        r"\1",
+        _BANK_PAYMENT_PIN_RE.sub("[REDACTED:ATM_UPI_PIN]", out),
+        flags=re.I,
+    )
     for pat in _CVV_RES:
         out = pat.sub("[REDACTED:CVV]", out)
     out = _CARD_EXPIRY_RE.sub("[REDACTED:CARD]", out)
@@ -325,7 +339,8 @@ _ADDRESS_PIN_CUE_RE = re.compile(
 )
 _SENSITIVE_CONTEXT_CUE_RE = re.compile(
     r"\b(?:otp|one[\s-]*time\s*(?:password|passcode|code)|cvv2?|cvc2?|"
-    r"password|passwd|pwd|passcode|mpin|tpin|atm\s*pin|upi\s*pin)\b|"
+    r"password|passwd|pwd|passcode|mpin|tpin|m-pin|t-pin|atm\s*pin(?:\s*code)?|"
+    r"upi\s*pin(?:\s*code)?|(?:debit|credit|card|bank|net\s*banking)\s+pin(?:\s*code)?)\b|"
     r"(?<!postal\s)(?<!zip\s)\bpin\b(?!\s*code)",
     re.I,
 )
@@ -642,7 +657,8 @@ class IdleMemoryManager:
 
         # If previous turn mentioned OTP/PIN/password, skip THIS reply completely
         if self._skip_next_turn:
-            self._skip_next_turn = has_sensitive_context_cue(s) or has_sensitive_context_cue(ash_reply)
+            is_num_only = bool(re.fullmatch(r"[\d\s\-]{2,20}", s))
+            self._skip_next_turn = is_num_only or has_sensitive_context_cue(s) or has_sensitive_context_cue(ash_reply)
             return False
 
         # If current turn (user or ASH) mentions OTP/PIN/password, arm skip for the NEXT reply too

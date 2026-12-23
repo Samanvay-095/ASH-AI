@@ -375,8 +375,8 @@ def test_stage1_legacy_import_idempotent_tombstone_and_pin_blocks(tmp_path):
         legacy_paths=(legacy_jsonl, legacy_json),
         embed_fn=_fake_embed,
     )
-    assert c1["imported"] == 4
-    assert c1["blocked_secrets"] == 0
+    assert c1["imported"] == 2
+    assert c1["blocked_secrets"] == 2
 
     # Safe to run twice (idempotent)
     c2 = mem.import_legacy_memories(
@@ -386,7 +386,7 @@ def test_stage1_legacy_import_idempotent_tombstone_and_pin_blocks(tmp_path):
         embed_fn=_fake_embed,
     )
     assert c2["imported"] == 0
-    assert c2["duplicates"] == 4
+    assert c2["duplicates"] == 2
 
     # Forget removes imported fact + embedding and tombstone prevents re-import
     fd = mem.forget_topic_memories("masala dosa", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
@@ -405,7 +405,42 @@ def test_stage1_legacy_import_idempotent_tombstone_and_pin_blocks(tmp_path):
     assert legacy_json.read_bytes() == before_json
 
     # Explicit ATM/UPI pin code checks are NOT saved
-    assert mem.detect_secrets("my ATM pin code is 482910") == []
-    assert mem.detect_secrets("my UPI pin code is 482910") == []
-    assert mem.save_memory("my ATM pin is 482910", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)["saved"] is False
-    assert mem.save_memory("my UPI pin is 482910", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)["saved"] is False
+    assert "atm_upi_pin" in mem.detect_secrets("my ATM pin code is 482910")
+    assert "atm_upi_pin" in mem.detect_secrets("my UPI pin code is 482910")
+    assert mem.save_memory("my ATM pin code is 482910", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)["saved"] is False
+    assert mem.save_memory("my UPI pin code is 482910", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)["saved"] is False
+def test_bank_payment_pin_any_digits_and_next_turn_blocked_while_pincode_allowed(tmp_path):
+    mdb, adb = _make_temp_dbs(tmp_path)
+    mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+
+    for phrase in (
+        "my ATM pin code is 482910",
+        "my UPI pin code is 482910",
+        "my mpin is 12",
+        "tpin code for net banking",
+        "debit card pin code 98765432",
+        "credit bank pin 7",
+    ):
+        assert "atm_upi_pin" in mem.detect_secrets(phrase)
+        res = mem.save_memory(phrase, db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+        assert res["saved"] is False
+
+    # Postal pincode still allowed
+    assert mem.detect_secrets("my pin code is 000000") == []
+    assert mem.save_memory("my pin code is 000000", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)["saved"] is True
+
+    # Next-turn number after payment PIN cue is blocked
+    state = {}
+    deps = {
+        "memory_manager": mgr,
+        "fast_action_fn": lambda _c: None,
+        "llm_guess_fn": lambda _s, _u, _m: None,
+        "llm_chat_fn": lambda _h, _c: "Okay.",
+        "shop_prep_fn": lambda _c: None,
+        "screen_prep_fn": lambda _c: None,
+        "mark_non_search_fn": lambda: None,
+        "web_search_fn": lambda _q: {"ok": False, "results": []},
+    }
+    wake.process_user_turn("my net banking pin code", state, **deps)
+    wake.process_user_turn("482910", state, **deps)
+    assert mgr.flush_idle() == []
