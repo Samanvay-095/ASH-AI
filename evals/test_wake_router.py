@@ -256,7 +256,7 @@ def test_time_and_clipboard_regexes():
 
 def test_memory_and_ollama_vram_present():
     text = _read_wake()
-    assert "Persistent Memory Manager" in text
+    assert ("Persistent Memory Manager" in text) or ("Unified Memory Manager" in text)
     assert "GPU VRAM & Ollama Manager" in text
     assert "http://127.0.0.1:11434/api/ps" in text
 

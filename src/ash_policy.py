@@ -392,6 +392,14 @@ def hash_args(args: dict[str, Any] | None) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _scrub_audit_reason(reason: str) -> str:
+    try:
+        import ash_memory as _am
+        return _am.scrub_secrets(reason)
+    except Exception:
+        return str(reason or '')
+
+
 def _record_audit(
     ctx: PolicyContext,
     tool: str,
@@ -408,7 +416,7 @@ def _record_audit(
                 ctx.turn_id,
                 tool,
                 decision.action,
-                decision.reason,
+                _scrub_audit_reason(decision.reason),
                 1 if ctx.tainted else 0,
                 hash_args(args),
             ),

@@ -135,3 +135,12 @@ def test_record_confidence_mistake_appends_jsonl(tmp_path):
     row = json.loads(lines[0])
     assert row["id"] == "M001"
     assert row["expected_max_level"] == "Low"
+def test_time_sensitive_uses_system_clock_not_fixed_years():
+    import datetime
+    src_text = (SRC / "ash_confidence.py").read_text(encoding="utf-8-sig")
+    assert "2025|2026|2027" not in src_text
+    # Dynamic check relative to system date
+    d2030 = datetime.date(2030, 6, 1)
+    assert conf.is_time_sensitive_prompt("Best laptop in 2030", today=d2030) is True
+    assert conf.is_time_sensitive_prompt("Best laptop in 2029", today=d2030) is True
+    assert conf.is_time_sensitive_prompt("History of 2015 laptops", today=d2030) is False

@@ -19,6 +19,24 @@ DB_PATH = Path.home() / ".openjarvis" / "knowledge_vault.db"
 OPENROUTER_CONFIG = Path.home() / ".openjarvis" / "openrouter.json"
 HUD_UDP_PORT = 50555
 EMBED_MODEL = "nomic-embed-text"
+CONFIG_PATH = Path.home() / ".openjarvis" / "config.toml"
+
+def _get_vault_model(config_path: Path = CONFIG_PATH, default: str = "qwen3.5:4b") -> str:
+    try:
+        import ash_understand as _und
+        return _und.get_configured_model(config_path=config_path, default=default)
+    except Exception:
+        pass
+    try:
+        import tomllib
+        if config_path.is_file():
+            data = tomllib.loads(config_path.read_text(encoding="utf-8-sig"))
+            m = str((data.get("intelligence") or {}).get("default_model") or "").strip()
+            if m:
+                return m
+    except Exception:
+        pass
+    return default
 
 _INDEXABLE_EXTS = {
     ".pdf", ".md", ".txt", ".py", ".cpp", ".c", ".h", ".hpp",
@@ -463,7 +481,7 @@ def _call_vault_llm(system_prompt: str, user_prompt: str, max_tokens: int = 900)
         r = httpx.post(
             "http://127.0.0.1:11434/api/chat",
             json={
-                "model": "qwen3.5:4b",
+                "model": _get_vault_model(),
                 "messages": msgs,
                 "stream": False,
                 "think": False,

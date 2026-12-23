@@ -37,9 +37,10 @@ _TIME_SENSITIVE_RE = re.compile(
     r"\b(?:today|tonight|now|currently|right now|latest|newest|recent|recently|"
     r"current price|price of|stock price|weather|score|standings|released?|"
     r"version|ceo of|president of|prime minister|this week|this month|yesterday|"
-    r"2025|2026|2027|live|breaking|news)\b",
+    r"live|breaking|news)\b",
     re.I,
 )
+_YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
 
 CONFIDENCE_LINE_RE = re.compile(
     r"(?im)^\s*\[?Confidence:\s*(?:High|Medium|Low)\b[^\n]*\]?\s*$"
@@ -79,8 +80,15 @@ def is_factual_prompt(prompt: str) -> bool:
     return True
 
 
-def is_time_sensitive_prompt(prompt: str) -> bool:
-    return bool(_TIME_SENSITIVE_RE.search(str(prompt or "")))
+def is_time_sensitive_prompt(prompt: str, *, today: datetime.date | None = None) -> bool:
+    s = str(prompt or "")
+    if _TIME_SENSITIVE_RE.search(s):
+        return True
+    cur_year = (today or datetime.date.today()).year
+    for m in _YEAR_RE.finditer(s):
+        if int(m.group(1)) >= cur_year - 1:
+            return True
+    return False
 
 
 def _extract_domain(url: str) -> str:
