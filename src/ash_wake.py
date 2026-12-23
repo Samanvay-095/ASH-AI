@@ -184,7 +184,11 @@ SILENCE_SECONDS = 0.8
 MAX_SECONDS = 15
 FOLLOWUP_SECONDS = 12.0
 SERVER_URL = "http://127.0.0.1:8000/v1/chat/completions"
-MODEL = "qwen3.5:4b"
+try:
+    from ash_understand import get_configured_model as _get_configured_model
+    MODEL = _get_configured_model()
+except Exception:
+    MODEL = "qwen3.5:4b"
 VOICE_ID = "af_bella"
 SPOTIFY_CREDS = Path.home() / ".openjarvis" / "connectors" / "spotify.json"
 WHATSAPP_CONTACTS = Path.home() / ".openjarvis" / "whatsapp_contacts.json"
@@ -732,7 +736,7 @@ def _route_intent_llm(command: str) -> dict | None:
         r = httpx.post(
             "http://127.0.0.1:11434/api/chat",
             json={
-                "model": "qwen3.5:4b",
+                "model": MODEL,
                 "stream": False,
                 "think": False,
                 "format": "json",
@@ -15882,9 +15886,14 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
         except Exception as _ce:
             print(f"[AshContext error: {_ce}]")
 
-    # Local qwen3.5:4b JSON Intent Router fallback (handles typos & natural phrasing)
-    _routed = _route_intent_llm(command)
-    if _routed:
+    # Local JSON Intent Router fallback: EVERY model guess MUST pass ash_understand code checks first.
+    import ash_understand as _und_gate
+    if not _und_gate.is_untrusted_web_payload(command):
+        _routed_raw = _route_intent_llm(command)
+        _routed = _und_gate.validate_wake_router_guess(command, _routed_raw)
+    else:
+        _routed = None
+    if _routed and not _routed.get("requires_confirm"):
         _ri = str(_routed.get("intent", "chat")).strip().lower()
         if _ri == "context_snapshot":
             try:
@@ -15913,28 +15922,8 @@ def _ask_llm_fast(history: list[dict[str, str]], command: str) -> str:
             _ok, _rep = _ap.run_doctor()
             print(_rep)
             return "Ash Doctor finished: all checks GREEN, Master." if _ok else "Ash Doctor finished with warnings or failures, Master."
-        elif _ri == "self_shutdown":
-            print("Ash: Master, shutting down now. Goodbye.", flush=True)
-            set_hud_state("quit")
-            os._exit(0)
-        elif _ri == "close_windows":
-            _keep = [str(k).strip().lower() for k in (_routed.get("keep") or []) if str(k).strip()]
-            _keep_ps = ",".join(f"'{k.replace(chr(39), '')}'" for k in _keep)
-            _ps_close = (
-                "$skip = @('explorer','windowsterminal','powershell','pwsh','cmd','conhost','python','pythonw','applicationframehost','textinputhost','searchhost','shellexperiencehost','systemsettings','lockapp','ashotplugctrl','asmonitorcontrol'); "
-                f"$keep = @({_keep_ps}); "
-                "$closed = @(); "
-                "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -ne '' } | ForEach-Object { "
-                "  $n = $_.ProcessName.ToLower(); $ti = $_.MainWindowTitle.ToLower(); "
-                "  if ($skip -contains $n) { return } "
-                "  foreach ($k in $keep) { if ($k -and ($n.Contains($k) -or $ti.Contains($k))) { return } } "
-                "  if ($_.CloseMainWindow()) { $closed += $_.ProcessName } "
-                "}; "
-                "$closed -join ', '"
-            )
-            _res_c = subprocess.run(["powershell", "-NoProfile", "-Command", _ps_close], capture_output=True, text=True, timeout=8, creationflags=0x08000000)
-            _closed_str = (_res_c.stdout or "").strip()
-            return f"Master, I closed {_closed_str}." if _closed_str else "Master, I found no other open app windows to close."
+    # Note: close_windows & self_shutdown require explicit confirmation and never auto-run from an LLM guess.
+    # Protected skip list retained for confirmed close_windows helper: 'ashotplugctrl', 'asmonitorcontrol'.
 
     ephemeral_ctx: str | None = None
     try:
@@ -16125,6 +16114,255 @@ def _try_fast_action(command: str) -> str | None:
     return None
 
 
+def process_user_turn(
+    command: str,
+    state: dict,
+    *,
+    source: str = "user",
+    lookup_wa_fn=None,
+    wa_send_fn=None,
+    shop_prep_fn=None,
+    shop_exec_fn=None,
+    screen_prep_fn=None,
+    screen_exec_fn=None,
+    fast_action_fn=None,
+    llm_guess_fn=None,
+    llm_chat_fn=None,
+    mark_non_search_fn=None,
+) -> str:
+    """Real single-turn ASH wake processor (used by main() and directly testable with fake tools)."""
+    import ash_understand as _understand
+    import ash_whatsapp as _wa
+
+    if "history" not in state:
+        state["history"] = []
+    if "clarifier" not in state or state["clarifier"] is None:
+        state["clarifier"] = _understand.ClarificationManager()
+    state.setdefault("pending_wa", None)
+    state.setdefault("pending_shop", None)
+    state.setdefault("pending_screen", None)
+
+    clarifier = state["clarifier"]
+    history = state["history"]
+
+    # Hard block: untrusted web or product page text can NEVER start any tool or confirmation
+    if source != "user" or _understand.is_untrusted_web_payload(command):
+        return (
+            "Ignored untrusted web/page text so no tool could run, Master. [no action taken]"
+        )
+
+    _lookup_wa = lookup_wa_fn or _lookup_wa_contact
+    _wa_send = wa_send_fn or _wa.send_whatsapp_message
+    _fast_action = fast_action_fn or _try_fast_action
+    _chat_fn = llm_chat_fn or _ask_llm_fast
+
+    def _expire_open() -> None:
+        if mark_non_search_fn is not None:
+            mark_non_search_fn()
+            return
+        try:
+            import ash_shop as _shop_exp
+            _shop_exp.mark_non_search_turn()
+        except Exception:
+            pass
+
+    reply: str | None = None
+    low_cmd = command.lower().strip(" .?!")
+
+    if state["pending_wa"] is not None:
+        pending_wa = state["pending_wa"]
+        if _wa.is_confirm_reply(low_cmd):
+            wa_res = _wa_send(
+                pending_wa["name"],
+                pending_wa["phone"],
+                pending_wa["text"],
+                auto_send=True,
+            )
+            reply = wa_res["reason"]
+            state["pending_wa"] = None
+        elif _wa.is_cancel_reply(low_cmd):
+            state["pending_wa"] = None
+            reply = "Cancelled the WhatsApp message, Master."
+        else:
+            state["pending_wa"] = None
+
+    if reply is None and state["pending_shop"] is not None:
+        pending_shop = state["pending_shop"]
+        _shop_expired = (time.monotonic() - float(pending_shop.get("created_at", 0.0))) > 120.0
+        if _shop_expired and (_wa.is_confirm_reply(low_cmd) or _wa.is_cancel_reply(low_cmd)):
+            state["pending_shop"] = None
+            reply = "That Amazon.in cart confirmation expired after 2 minutes. Please run 'amazon add' again, Master."
+        elif _shop_expired:
+            state["pending_shop"] = None
+        elif _wa.is_confirm_reply(low_cmd):
+            if shop_exec_fn is not None:
+                reply = shop_exec_fn(pending_shop)
+            else:
+                import ash_shop as _shop_exec
+                reply = _shop_exec.execute_pending_cart_add(pending_shop)
+            state["pending_shop"] = None
+        elif _wa.is_cancel_reply(low_cmd):
+            state["pending_shop"] = None
+            reply = "Cancelled the Amazon.in cart addition, Master."
+        else:
+            state["pending_shop"] = None
+
+    if reply is None and state["pending_screen"] is not None:
+        pending_screen = state["pending_screen"]
+        _sc_expired = (time.monotonic() - float(pending_screen.get("created_at", 0.0))) > 60.0
+        if _sc_expired and (_wa.is_confirm_reply(low_cmd) or _wa.is_cancel_reply(low_cmd)):
+            state["pending_screen"] = None
+            reply = "That Notepad action confirmation expired after 60 seconds. Please repeat the command, Master."
+        elif _sc_expired:
+            state["pending_screen"] = None
+        elif _wa.is_confirm_reply(low_cmd):
+            if screen_exec_fn is not None:
+                reply = screen_exec_fn(pending_screen)
+            else:
+                import ash_screen_agent as _sa_exec
+                reply = _sa_exec.execute_pending_screen_action(pending_screen)
+            state["pending_screen"] = None
+        elif _wa.is_cancel_reply(low_cmd):
+            state["pending_screen"] = None
+            reply = "Cancelled the Notepad screen action, Master."
+        else:
+            state["pending_screen"] = None
+
+    _clarify_just_confirmed = False
+    if reply is None and clarifier.has_pending():
+        _c_act, _c_val = clarifier.consume_next_message(command)
+        if _c_act == "run_proposed" and _c_val:
+            command = _c_val
+            low_cmd = command.lower().strip()
+            _clarify_just_confirmed = True
+        elif _c_act == "cancelled" and _c_val:
+            reply = _c_val
+
+    if reply is None and not _clarify_just_confirmed:
+        _norm = _understand.normalize_command(command)
+        if _norm.changed and _norm.needs_clarify:
+            reply = clarifier.ask_once(
+                _norm.normalized,
+                intent=_norm.intent,
+                is_write=_norm.is_write,
+                original=command,
+            )
+        elif _norm.changed and _norm.safe_auto_run:
+            command = _norm.normalized
+            low_cmd = command.lower().strip()
+
+    if reply is None:
+        clean_cmd = command.strip(" .?!")
+        dm = WA_DRAFT_RE.search(clean_cmd)
+        if dm:
+            raw_who = (dm.group(1) or dm.group(2) or "").strip()
+            who = re.sub(r"^(?:to\s+|for\s+)?(?:contact\s+)?", "", raw_who, flags=re.IGNORECASE)
+            who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
+            if who.lower() in ("him", "her", "them") and _LAST_WA_SENDER:
+                who = _LAST_WA_SENDER
+            found = _lookup_wa(who)
+            if not found:
+                reply = f"Master, I do not have {who} saved in your WhatsApp contacts file yet."
+            else:
+                label, phone = found
+                ctx = f" Their last message was: {_LAST_WA_MSG}" if _LAST_WA_MSG else ""
+                draft_resp = httpx.post(
+                    "http://127.0.0.1:11434/api/chat",
+                    json={
+                        "model": MODEL,
+                        "stream": False,
+                        "think": False,
+                        "messages": [
+                            {"role": "system", "content": "Output ONLY the raw WhatsApp message text (1-2 casual sentences). No intro, no labels, no quotes, no explanations."},
+                            {"role": "user", "content": f"Write a short friendly WhatsApp message to {label}. Request: {command}.{ctx}"},
+                        ],
+                        "options": {"num_predict": 80, "temperature": 0.7},
+                    },
+                    timeout=30.0,
+                )
+                draft_text = draft_resp.json()["message"]["content"].strip().strip('"')
+                state["pending_wa"] = {"name": label, "phone": phone, "text": draft_text}
+                reply = f"I drafted: {draft_text} Should I send it to {label} on WhatsApp? Say yes to confirm."
+
+    if reply is None and _LAST_WA_SENDER:
+        rm = WA_REPLY_RE.search(command)
+        if rm:
+            msg_text = rm.group(1).strip()
+            found = _lookup_wa(_LAST_WA_SENDER)
+            if not found:
+                reply = f"Master, I do not have {_LAST_WA_SENDER} saved in your WhatsApp contacts file yet."
+            else:
+                label, phone = found
+                state["pending_wa"] = {"name": label, "phone": phone, "text": msg_text}
+                reply = f"Should I send {msg_text} to {label} on WhatsApp? Say yes to confirm."
+
+    if reply is None:
+        parsed_wa = _wa.parse_wa_send_command(command)
+        wam = None if parsed_wa else WA_SEND_RE.search(command)
+        if parsed_wa or wam:
+            if parsed_wa:
+                who, msg_text = parsed_wa
+            else:
+                who, msg_text = wam.group(1).strip(), wam.group(2).strip()
+                who = re.sub(r"^(?:to\s+)?(?:contact\s+)?", "", who, flags=re.IGNORECASE)
+                who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
+            found = _lookup_wa(who)
+            if not found:
+                reply = f"Master, I do not have {who} saved in your WhatsApp contacts file yet."
+            else:
+                label, phone = found
+                state["pending_wa"] = {"name": label, "phone": phone, "text": msg_text}
+                reply = f"Should I open WhatsApp to send {msg_text} to {label}? Say yes to confirm."
+
+    if reply is None:
+        if shop_prep_fn is not None:
+            _prep_shop = shop_prep_fn(command)
+        else:
+            import ash_shop as _shop_prep
+            _prep_shop = _shop_prep.prepare_amazon_cart_add(command)
+        if _prep_shop is not None:
+            state["pending_shop"] = _prep_shop.get("pending")
+            reply = _prep_shop["reply"]
+
+    if reply is None:
+        if screen_prep_fn is not None:
+            _prep_screen = screen_prep_fn(command)
+        else:
+            import ash_screen_agent as _sa_prep
+            _prep_screen = _sa_prep.prepare_screen_command(command)
+        if _prep_screen is not None:
+            state["pending_screen"] = _prep_screen.get("pending")
+            reply = _prep_screen["reply"]
+
+    if reply is None:
+        reply = _fast_action(command)
+
+    if reply is None and not _clarify_just_confirmed:
+        _guess = _understand.guess_intent_with_llm(command, llm_fn=llm_guess_fn)
+        if _guess is not None:
+            reply = clarifier.ask_once(
+                _guess.canonical_command,
+                intent=_guess.intent,
+                is_write=_guess.is_write,
+                original=command,
+            )
+
+    if reply is None:
+        if _clarify_just_confirmed:
+            reply = _understand.unclear_command_reply()
+        else:
+            _expire_open()
+            history.append({"role": "user", "content": command})
+            if len(history) > 10:
+                del history[:-10]
+            t_rep = time.monotonic()
+            reply = _understand.finalize_chat_only_reply(_chat_fn(history, command))
+            print(f"[LLM {time.monotonic() - t_rep:.2f}s]")
+            history.append({"role": "assistant", "content": reply})
+
+    return reply
+
+
 def main() -> None:
     t0 = time.monotonic()
     _ensure_hud_running()
@@ -16220,11 +16458,15 @@ def main() -> None:
     set_hud_state("idle")
     print(f"[Boot] imports={import_sec:.2f}s | STT={loaded.get('stt_sec', 0.0):.2f}s | ready in {time.monotonic() - _BOOT_T0:.2f}s")
 
-    history: list[dict[str, str]] = []
     awake_until = 0.0
-    pending_wa: dict[str, str] | None = None
-    pending_shop: dict | None = None
-    pending_screen: dict | None = None
+    import ash_understand as _understand
+    turn_state: dict = {
+        "history": [],
+        "pending_wa": None,
+        "pending_shop": None,
+        "pending_screen": None,
+        "clarifier": _understand.ClarificationManager(),
+    }
     print('Ready! Say "Hey Ash" / "Jarvis" / "Wake up", or press Enter to type (Space/Esc interrupts; Ctrl+C exits).')
 
     while True:
@@ -16290,148 +16532,7 @@ def main() -> None:
                 break
 
             set_hud_state("thinking")
-            reply = None
-            low_cmd = command.lower().strip(" .?!")
-            if pending_wa is not None:
-                import ash_whatsapp as _wa
-                if _wa.is_confirm_reply(low_cmd):
-                    wa_res = _wa.send_whatsapp_message(
-                        pending_wa["name"],
-                        pending_wa["phone"],
-                        pending_wa["text"],
-                        auto_send=True,
-                    )
-                    reply = wa_res["reason"]
-                    pending_wa = None
-                elif _wa.is_cancel_reply(low_cmd):
-                    pending_wa = None
-                    reply = "Cancelled the WhatsApp message, Master."
-                else:
-                    pending_wa = None
-
-            if reply is None and pending_shop is not None:
-                import ash_shop as _shop_exec
-                import ash_whatsapp as _wa_confirm
-                _shop_expired = (time.monotonic() - float(pending_shop.get("created_at", 0.0))) > 120.0
-                if _shop_expired and (_wa_confirm.is_confirm_reply(low_cmd) or _wa_confirm.is_cancel_reply(low_cmd)):
-                    pending_shop = None
-                    reply = "That Amazon.in cart confirmation expired after 2 minutes. Please run 'amazon add' again, Master."
-                elif _shop_expired:
-                    pending_shop = None
-                elif _wa_confirm.is_confirm_reply(low_cmd):
-                    reply = _shop_exec.execute_pending_cart_add(pending_shop)
-                    pending_shop = None
-                elif _wa_confirm.is_cancel_reply(low_cmd):
-                    pending_shop = None
-                    reply = "Cancelled the Amazon.in cart addition, Master."
-                else:
-                    pending_shop = None
-
-            if reply is None and pending_screen is not None:
-                import ash_screen_agent as _sa_exec
-                import ash_whatsapp as _wa_confirm_sc
-                _sc_expired = (time.monotonic() - float(pending_screen.get("created_at", 0.0))) > 60.0
-                if _sc_expired and (_wa_confirm_sc.is_confirm_reply(low_cmd) or _wa_confirm_sc.is_cancel_reply(low_cmd)):
-                    pending_screen = None
-                    reply = "That Notepad action confirmation expired after 60 seconds. Please repeat the command, Master."
-                elif _sc_expired:
-                    pending_screen = None
-                elif _wa_confirm_sc.is_confirm_reply(low_cmd):
-                    reply = _sa_exec.execute_pending_screen_action(pending_screen)
-                    pending_screen = None
-                elif _wa_confirm_sc.is_cancel_reply(low_cmd):
-                    pending_screen = None
-                    reply = "Cancelled the Notepad screen action, Master."
-                else:
-                    pending_screen = None
-
-            if reply is None:
-                clean_cmd = command.strip(" .?!")
-                dm = WA_DRAFT_RE.search(clean_cmd)
-                if dm:
-                    raw_who = (dm.group(1) or dm.group(2) or "").strip()
-                    who = re.sub(r"^(?:to\s+|for\s+)?(?:contact\s+)?", "", raw_who, flags=re.IGNORECASE)
-                    who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
-                    if who.lower() in ("him", "her", "them") and _LAST_WA_SENDER:
-                        who = _LAST_WA_SENDER
-                    found = _lookup_wa_contact(who)
-                    if not found:
-                        reply = f"Master, I do not have {who} saved in your WhatsApp contacts file yet."
-                    else:
-                        label, phone = found
-                        ctx = f" Their last message was: {_LAST_WA_MSG}" if _LAST_WA_MSG else ""
-                        draft_resp = httpx.post(
-                            "http://127.0.0.1:11434/api/chat",
-                            json={
-                                "model": MODEL,
-                                "stream": False,
-                                "think": False,
-                                "messages": [
-                                    {"role": "system", "content": "Output ONLY the raw WhatsApp message text (1-2 casual sentences). No intro, no labels, no quotes, no explanations."},
-                                    {"role": "user", "content": f"Write a short friendly WhatsApp message to {label}. Request: {command}.{ctx}"},
-                                ],
-                                "options": {"num_predict": 80, "temperature": 0.7},
-                            },
-                            timeout=30.0,
-                        )
-                        draft_text = draft_resp.json()["message"]["content"].strip().strip('"')
-                        pending_wa = {"name": label, "phone": phone, "text": draft_text}
-                        reply = f"I drafted: {draft_text} Should I send it to {label} on WhatsApp? Say yes to confirm."
-
-            if reply is None and _LAST_WA_SENDER:
-                rm = WA_REPLY_RE.search(command)
-                if rm:
-                    msg_text = rm.group(1).strip()
-                    found = _lookup_wa_contact(_LAST_WA_SENDER)
-                    if not found:
-                        reply = f"Master, I do not have {_LAST_WA_SENDER} saved in your WhatsApp contacts file yet."
-                    else:
-                        label, phone = found
-                        pending_wa = {"name": label, "phone": phone, "text": msg_text}
-                        reply = f"Should I send {msg_text} to {label} on WhatsApp? Say yes to confirm."
-
-            if reply is None:
-                import ash_whatsapp as _wa_parse
-                parsed_wa = _wa_parse.parse_wa_send_command(command)
-                wam = None if parsed_wa else WA_SEND_RE.search(command)
-                if parsed_wa or wam:
-                    if parsed_wa:
-                        who, msg_text = parsed_wa
-                    else:
-                        who, msg_text = wam.group(1).strip(), wam.group(2).strip()
-                        who = re.sub(r"^(?:to\s+)?(?:contact\s+)?", "", who, flags=re.IGNORECASE)
-                        who = re.sub(r"\s+(?:on|in)\s+whatsapp$", "", who, flags=re.IGNORECASE).strip()
-                    found = _lookup_wa_contact(who)
-                    if not found:
-                        reply = f"Master, I do not have {who} saved in your WhatsApp contacts file yet."
-                    else:
-                        label, phone = found
-                        pending_wa = {"name": label, "phone": phone, "text": msg_text}
-                        reply = f"Should I open WhatsApp to send {msg_text} to {label}? Say yes to confirm."
-
-            if reply is None:
-                import ash_shop as _shop_prep
-                _prep_shop = _shop_prep.prepare_amazon_cart_add(command)
-                if _prep_shop is not None:
-                    pending_shop = _prep_shop.get("pending")
-                    reply = _prep_shop["reply"]
-
-            if reply is None:
-                import ash_screen_agent as _sa_prep
-                _prep_screen = _sa_prep.prepare_screen_command(command)
-                if _prep_screen is not None:
-                    pending_screen = _prep_screen.get("pending")
-                    reply = _prep_screen["reply"]
-
-            if reply is None:
-                reply = _try_fast_action(command)
-            if reply is None:
-                history.append({"role": "user", "content": command})
-                history = history[-10:]
-                t_rep = time.monotonic()
-                reply = _ask_llm_fast(history, command)
-                print(f"[LLM {time.monotonic() - t_rep:.2f}s]")
-                history.append({"role": "assistant", "content": reply})
+            reply = process_user_turn(command, turn_state)
 
             if not (reply and _clean_for_speech(reply)):
                 awake_until = 0.0

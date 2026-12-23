@@ -23,6 +23,16 @@ SHOP_LIMITS_PATH = pol.RUNTIME_DIR / "shop_limits.json"
 SHOP_STATE_PATH = pol.RUNTIME_DIR / "shop_state.json"
 
 AMAZON_HOST = "www.amazon.in"
+AGENT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Agent/ASH"
+)
+_BLOCK_MARKERS = (
+    "automated access to amazon data",
+    "api-services-support@amazon.com",
+    "to discuss automated access",
+    "request was throttled",
+)
 ADD_TO_CART_SELECTOR = "#add-to-cart-button"
 CART_BADGE_SELECTOR = "#nav-cart-count"
 BLINKIT_GATE_RUNS = 10
@@ -345,6 +355,148 @@ def _default_captcha_handoff(url: str) -> bool:
     except (EOFError, KeyboardInterrupt):
         return False
     return ans != "abort"
+
+
+def is_blocked_page(status_code: int | None, url: str, html: str) -> bool:
+    """Detect Amazon.in HTTP block/throttle or CAPTCHA without attempting to solve it."""
+    if status_code in (403, 429, 503):
+        return True
+    if is_captcha_page(url, html):
+        return True
+    low = str(html or "").lower()
+    return any(m in low for m in _BLOCK_MARKERS)
+
+
+class AmazonLoggedOutBackend:
+    """Logged-out Amazon.in smart search backend with Agent/ASH UA, no stealth, no delays, no CAPTCHA solving."""
+
+    def __init__(self, headless: bool = True, user_agent: str = AGENT_USER_AGENT) -> None:
+        self.headless = headless
+        self.user_agent = user_agent if "Agent/ASH" in str(user_agent) else f"{user_agent} Agent/ASH"
+
+    def _open_logged_out_context(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            raise RuntimeError(
+                "Playwright is not installed in this venv. Install with: "
+                "pip install playwright && playwright install chromium"
+            ) from exc
+
+        pw = sync_playwright().start()
+        browser = pw.chromium.launch(headless=self.headless)
+        context = browser.new_context(
+            user_agent=self.user_agent,
+            viewport={"width": 1280, "height": 840},
+        )
+
+        def _route_guard(route) -> None:
+            req = route.request
+            blocked, _reason = should_block_browser_request(req.url, is_navigation=req.is_navigation_request())
+            if blocked:
+                route.abort("blockedbyclient")
+                return
+            route.continue_()
+
+        context.route("**/*", _route_guard)
+        page = context.new_page()
+        return pw, browser, context, page
+
+    def _close_logged_out(self, context, browser, pw) -> None:
+        for obj, method in ((context, "close"), (browser, "close"), (pw, "stop")):
+            try:
+                if obj is not None:
+                    getattr(obj, method)()
+            except Exception:
+                pass
+
+    def fetch_search_and_details(
+        self,
+        query: str,
+        *,
+        prefs: smart.ShopPrefs | None = None,
+        max_inspect: int = 6,
+        open_url_fn: Callable[[str], Any] = webbrowser.open,
+    ) -> dict[str, Any]:
+        """Run one logged-out search + inspect likely winners. Stop immediately with zero retries if blocked."""
+        search_url = build_search_url(query)
+        pw = browser = context = page = None
+        blocked_reason = ""
+        blocked_captcha = False
+
+        try:
+            pw, browser, context, page = self._open_logged_out_context()
+            resp = page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+            status = resp.status if resp is not None else None
+            try:
+                page.wait_for_selector(
+                    "div[data-component-type='s-search-result'][data-asin], #captchacharacters",
+                    timeout=5000,
+                )
+            except Exception:
+                pass
+            search_html = page.content() or ""
+            if is_blocked_page(status, page.url, search_html):
+                blocked_captcha = is_captcha_page(page.url, search_html)
+                blocked_reason = (
+                    f"Amazon.in blocked automated search (status={status}, captcha={blocked_captcha}). "
+                    "Stopped with zero retries and opened the search page in your browser."
+                )
+            else:
+                raw_cards = smart.parse_amazon_search_html(search_html, include_sponsored=True)
+                candidates = smart.select_inspection_candidates(
+                    raw_cards,
+                    query,
+                    prefs=prefs,
+                    max_inspect=max_inspect,
+                )
+                details: dict[str, dict[str, Any]] = {}
+                for cand in candidates:
+                    prod_url = build_product_url(cand.asin)
+                    p_resp = page.goto(prod_url, wait_until="domcontentloaded", timeout=25000)
+                    p_status = p_resp.status if p_resp is not None else None
+                    p_html = page.content() or ""
+                    if is_blocked_page(p_status, page.url, p_html):
+                        blocked_captcha = is_captcha_page(page.url, p_html)
+                        blocked_reason = (
+                            f"Amazon.in blocked product check for {cand.asin} (status={p_status}, captcha={blocked_captcha}). "
+                            "Stopped with zero retries and opened the search page in your browser."
+                        )
+                        break
+                    details[cand.asin] = smart.parse_amazon_product_html(
+                        p_html,
+                        cand.asin,
+                        item_price_inr=cand.price_inr,
+                    )
+                if not blocked_reason:
+                    return {
+                        "ok": True,
+                        "blocked": False,
+                        "opened_in_browser": False,
+                        "url": search_url,
+                        "raw_cards": raw_cards,
+                        "product_details": details,
+                    }
+        finally:
+            self._close_logged_out(context, browser, pw)
+
+        if blocked_reason:
+            open_url_fn(search_url)
+            return {
+                "ok": False,
+                "blocked": True,
+                "captcha": blocked_captcha,
+                "opened_in_browser": True,
+                "url": search_url,
+                "reason": blocked_reason,
+            }
+        return {
+            "ok": False,
+            "blocked": False,
+            "opened_in_browser": False,
+            "url": search_url,
+            "reason": "Amazon search failed.",
+        }
 
 
 class AmazonPlaywrightBackend:
@@ -1045,12 +1197,87 @@ def add_to_amazon_cart(
     }
 
 
+def smart_search_amazon(
+    query: str,
+    *,
+    ctx: pol.PolicyContext | None = None,
+    backend: Any | None = None,
+    prefs_path: Path = smart.SHOP_PREFS_PATH,
+    open_url_fn: Callable[[str], Any] = webbrowser.open,
+    max_inspect: int = 6,
+) -> dict[str, Any]:
+    """Run logged-out Agent/ASH smart search, rank picks, and cache checked /dp/ASIN links."""
+    policy_ctx = ctx or pol.PolicyContext(turn_id="shop-smart-search", task_id="task-shop")
+    try:
+        search_url = build_search_url(query)
+    except ValueError as exc:
+        return {"ok": False, "blocked": False, "opened_in_browser": False, "error": str(exc), "picks": []}
+
+    dec = pol.authorize("ash-browser.navigate", {"url": search_url}, policy_ctx)
+    if dec.action == "DENY":
+        return {"ok": False, "blocked": False, "opened_in_browser": False, "error": dec.reason, "picks": []}
+
+    prefs = smart.load_shop_prefs(prefs_path)
+    runner = backend or AmazonLoggedOutBackend()
+    raw_res = runner.fetch_search_and_details(
+        query,
+        prefs=prefs,
+        max_inspect=max_inspect,
+        open_url_fn=open_url_fn,
+    )
+    if not raw_res.get("ok"):
+        opened = bool(raw_res.get("opened_in_browser"))
+        if raw_res.get("blocked") and not opened:
+            open_url_fn(search_url)
+            opened = True
+        mark_non_search_turn()
+        return {
+            "ok": False,
+            "blocked": bool(raw_res.get("blocked")),
+            "captcha": bool(raw_res.get("captcha")),
+            "opened_in_browser": opened,
+            "url": search_url,
+            "error": str(raw_res.get("reason") or "Amazon search failed."),
+            "picks": [],
+        }
+
+    ranked = smart.rank_smart_products(
+        raw_res.get("raw_cards") or [],
+        query,
+        prefs=prefs,
+        product_details=raw_res.get("product_details") or {},
+    )
+    picks = list(ranked.get("picks") or [])
+    cache_items = [
+        {
+            "asin": p.asin,
+            "title": p.title,
+            "price_inr": p.price_inr,
+            "url": build_product_url(p.asin),
+        }
+        for p in picks
+    ]
+    set_last_search_results(cache_items)
+    return {
+        "ok": True,
+        "blocked": False,
+        "query": ranked["query"],
+        "url": search_url,
+        "tainted": policy_ctx.tainted,
+        "ranked": ranked,
+        "picks": picks,
+        "formatted": smart.format_smart_results(ranked),
+    }
+
+
 def _handle_shop_command_base(
     command: str,
     *,
     limits_path: Path = SHOP_LIMITS_PATH,
     state_path: Path = SHOP_STATE_PATH,
     backend: Any | None = None,
+    open_url_fn: Callable[[str], Any] = webbrowser.open,
+    prefs_path: Path = smart.SHOP_PREFS_PATH,
 ) -> str | None:
     text = str(command or "").strip()
     if not text:
@@ -1084,7 +1311,25 @@ def _handle_shop_command_base(
 
     m_search = _SEARCH_AMZ_RE.match(text)
     if m_search:
-        res = search_amazon(m_search.group(1).strip(), max_results=5, backend=backend)
+        q = m_search.group(1).strip()
+        if backend is None or hasattr(backend, "fetch_search_and_details"):
+            res = smart_search_amazon(
+                q,
+                backend=backend,
+                prefs_path=prefs_path,
+                open_url_fn=open_url_fn,
+            )
+            if not res.get("ok"):
+                return f"Amazon search stopped: {res.get('error')}, Master."
+            print("\n" + res["formatted"], flush=True)
+            picks = res.get("picks") or []
+            if not picks:
+                return f"No Amazon.in products met the quality bar for '{res['query']}', Master."
+            return (
+                f"Found {len(picks)} smart Amazon.in picks for '{res['query']}'. "
+                "Say 'open <number>' to open a product link in your browser, Master."
+            )
+        res = search_amazon(q, max_results=5, backend=backend)
         if not res.get("ok"):
             return f"Amazon search stopped: {res.get('error')}, Master."
         items = res.get("items") or []
@@ -1095,7 +1340,7 @@ def _handle_shop_command_base(
             rating_s = f"{it.rating:.1f}*" if it.rating is not None else "no rating"
             lines.append(f"  {i}. [{it.asin}] INR {it.price_inr:.0f} ({rating_s}) - {it.title}")
         print("\n" + "\n".join(lines), flush=True)
-        return f"Found {len(items)} Amazon.in options for '{res['query']}'. Say 'amazon add <number or ASIN>' to add one to cart, Master."
+        return f"Found {len(items)} Amazon.in options for '{res['query']}'. Say 'open <number>' to open one in your browser, Master."
 
     m_add = _ADD_AMZ_RE.match(text)
     if m_add:
@@ -1319,10 +1564,18 @@ def handle_shop_command(
                 "Say 'amazon add <number>' (1-5) or run a new 'amazon search', Master."
             )
 
-    res = _handle_shop_command_base(command, *args, **kwargs)
     if _SEARCH_AMZ_RE.match(raw):
-        _LAST_SEARCH_OPEN_ACTIVE = bool(_LAST_SEARCH_CACHE)
-    elif res is not None:
+        res = _handle_shop_command_base(
+            command,
+            *args,
+            open_url_fn=open_url_fn,
+            prefs_path=prefs_path,
+            **kwargs,
+        )
+        _LAST_SEARCH_OPEN_ACTIVE = bool(_LAST_SEARCH_CACHE) and (res is not None) and ("stopped:" not in res.lower())
+        return res
+    res = _handle_shop_command_base(command, *args, **kwargs)
+    if res is not None:
         _LAST_SEARCH_OPEN_ACTIVE = False
     return res
 class _PreloadedPhase2Backend:

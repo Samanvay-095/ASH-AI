@@ -1001,3 +1001,83 @@ def test_parse_amazon_search_html_reads_all_organic_cards_and_drops_sponsored():
     assert all(not c["is_sponsored"] for c in cards)
     assert all(c["asin"].startswith("B0ORGN") for c in cards)
     assert len(smart.parse_amazon_search_html(html, max_cards=10)) == 10
+def test_logged_out_backend_uses_agent_ua_and_non_persistent_context():
+    from pathlib import Path
+    be = shop.AmazonLoggedOutBackend(headless=True)
+    assert "Agent/ASH" in be.user_agent
+    src_text = Path(shop.__file__).read_text(encoding="utf-8-sig")
+    cls_start = src_text.index("class AmazonLoggedOutBackend:")
+    cls_end = src_text.index("class AmazonPlaywrightBackend:")
+    cls_body = src_text[cls_start:cls_end]
+    assert "launch_persistent_context" not in cls_body
+    assert "_human_pause" not in cls_body
+    assert "captcha_handoff_fn" not in cls_body
+    assert "browser.new_context" in cls_body
+
+
+def test_smart_search_blocked_stops_with_zero_retries_and_opens_normal_browser(tmp_path):
+    calls = {"count": 0}
+    opened = []
+
+    class BlockedBackend:
+        def fetch_search_and_details(self, query, *, prefs=None, max_inspect=6, open_url_fn=None):
+            calls["count"] += 1
+            search_url = shop.build_search_url(query)
+            open_url_fn(search_url)
+            return {
+                "ok": False,
+                "blocked": True,
+                "captcha": True,
+                "opened_in_browser": True,
+                "url": search_url,
+                "reason": "Amazon.in blocked automated search (status=503, captcha=True). Stopped with zero retries.",
+            }
+
+    reply = shop.handle_shop_command(
+        "amazon search highlighter pen",
+        backend=BlockedBackend(),
+        prefs_path=tmp_path / "prefs.json",
+        open_url_fn=lambda u: opened.append(u),
+    )
+    assert reply is not None
+    assert "stopped:" in reply.lower()
+    assert calls["count"] == 1
+    assert opened == ["https://www.amazon.in/s?k=highlighter+pen"]
+
+
+def test_smart_search_and_dispatch_expire_bare_open_after_non_search_message(tmp_path):
+    import ash_dispatch as disp
+
+    opened = []
+
+    class MockSmartBackend:
+        def fetch_search_and_details(self, query, *, prefs=None, max_inspect=6, open_url_fn=None):
+            return {
+                "ok": True,
+                "blocked": False,
+                "opened_in_browser": False,
+                "url": shop.build_search_url(query),
+                "raw_cards": [
+                    {"asin": "B00ENBRBZ4", "title": "Faber-Castell Textliner Pack of 5", "price_inr": "108", "rating": "4.4 out of 5 stars", "review_count": "10,064", "delivery_text": "FREE delivery Tomorrow", "is_sponsored": False},
+                    {"asin": "B0CQK94WW2", "title": "Faber-Castell Metallic Highlighters Pack of 4", "price_inr": "425", "rating": "4.7 out of 5 stars", "review_count": "573", "delivery_text": "FREE delivery Tomorrow", "is_sponsored": False},
+                ],
+                "product_details": {
+                    "B00ENBRBZ4": {"seller": "Cocoblu Retail", "fulfilled_by_amazon": True, "delivery_inr": 0.0},
+                    "B0CQK94WW2": {"seller": "RK World", "fulfilled_by_amazon": True, "delivery_inr": 0.0},
+                },
+            }
+
+    r_search = shop.handle_shop_command(
+        "amazon search highlighter pen",
+        backend=MockSmartBackend(),
+        prefs_path=tmp_path / "prefs.json",
+        open_url_fn=lambda u: opened.append(u),
+    )
+    assert r_search is not None and "smart amazon.in picks" in r_search.lower()
+
+    r_open = shop.handle_shop_command("open 2", open_url_fn=lambda u: opened.append(u))
+    assert r_open is not None
+    assert opened == ["https://www.amazon.in/dp/B0CQK94WW2"]
+
+    disp.handle_dispatch_command("hello there")
+    assert shop.handle_shop_command("open 2", open_url_fn=lambda u: opened.append(u)) is None

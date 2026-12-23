@@ -124,23 +124,36 @@ INSPECTOR_DISPATCH: List[Tuple[str, str, str]] = [
 ]
 
 
+def _expire_shop_open_shortcut() -> None:
+    try:
+        import ash_shop
+        ash_shop.mark_non_search_turn()
+    except Exception:
+        pass
+
+
 def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str]:
     """Handle table-driven offline metrics, clipboard utilities, and Windows inspectors."""
     _brief_reply = _try_briefing_command(command)
     if _brief_reply is not None:
+        _expire_shop_open_shortcut()
         return _brief_reply
     _dev_reply = _try_dev_command(command)
     if _dev_reply is not None:
+        _expire_shop_open_shortcut()
         return _dev_reply
     _role_reply = _try_role_command(command)
     if _role_reply is not None:
+        _expire_shop_open_shortcut()
         return _role_reply
     _skill_reply = _try_skill_command(command)
     if _skill_reply is not None:
+        _expire_shop_open_shortcut()
         return _skill_reply
     _shop_reply = _try_shop_command(command)
     if _shop_reply is not None:
         return _shop_reply
+    _expire_shop_open_shortcut()
     _screen_reply = _try_screen_command(command)
     if _screen_reply is not None:
         return _screen_reply
