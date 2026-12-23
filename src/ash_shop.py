@@ -12,8 +12,10 @@ import sys
 import time
 from typing import Any, Callable
 import urllib.parse
+import webbrowser
 
 import ash_policy as pol
+import ash_shop_smart as smart
 
 # Isolated browser profile & local state (never in Git, never synced)
 SHOP_PROFILE_DIR = pol.RUNTIME_DIR / "shop_profile"
@@ -24,6 +26,15 @@ AMAZON_HOST = "www.amazon.in"
 ADD_TO_CART_SELECTOR = "#add-to-cart-button"
 CART_BADGE_SELECTOR = "#nav-cart-count"
 BLINKIT_GATE_RUNS = 10
+# Automated cart-add is OFF by default; users open checked /dp/ASIN links manually.
+AMAZON_CART_ADD_ENABLED = False
+_LAST_SEARCH_OPEN_ACTIVE = False
+_OPEN_AMZ_IDX_RE = re.compile(r"^(?:amazon\s+open|open\s+amazon)\s+(?:item\s+|number\s+|#)?(\d+)$", re.I)
+_BARE_OPEN_IDX_RE = re.compile(r"^open\s+(?:item\s+|number\s+|#)?(\d+)$", re.I)
+_LIKE_BRAND_RE = re.compile(r"^(?:i\s+like\s+brand|like\s+brand|shop\s+like\s+brand)\s+(.+)$", re.I)
+_BLOCK_BRAND_RE = re.compile(r"^(?:block\s+brand|shop\s+block\s+brand)\s+(.+)$", re.I)
+_BLOCK_SELLER_RE = re.compile(r"^(?:block\s+seller|shop\s+block\s+seller)\s+(.+)$", re.I)
+_SHOW_BRANDS_RE = re.compile(r"^(?:show\s+)?shop\s+brands$", re.I)
 
 _ASIN_RE = re.compile(r"^[A-Z0-9]{10}$")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -1153,33 +1164,128 @@ def _resolve_cached_index(idx_1based: int) -> tuple[dict[str, Any] | None, str]:
     return _LAST_SEARCH_CACHE[idx_1based - 1], ""
 
 
-def handle_shop_command(command: str, *args: Any, **kwargs: Any) -> str | None:
+def mark_non_search_turn() -> None:
+    """Expire bare 'open <number>' once a non-search turn runs."""
+    global _LAST_SEARCH_OPEN_ACTIVE
+    _LAST_SEARCH_OPEN_ACTIVE = False
+
+
+def set_last_search_results(items: list[dict[str, Any]]) -> None:
+    """Cache latest search picks and activate immediate 'open <number>'."""
+    global _LAST_SEARCH_CACHE, _LAST_SEARCH_TS, _LAST_SEARCH_OPEN_ACTIVE
+    _LAST_SEARCH_CACHE = list(items)
+    _LAST_SEARCH_TS = time.monotonic()
+    _LAST_SEARCH_OPEN_ACTIVE = bool(_LAST_SEARCH_CACHE)
+
+
+def open_cached_amazon_result(
+    idx_1based: int,
+    *,
+    open_url_fn: Callable[[str], Any] = webbrowser.open,
+) -> str:
+    """Open a checked https://www.amazon.in/dp/<ASIN> link in the user's normal browser."""
+    item, err = _resolve_cached_index(idx_1based)
+    if err or item is None:
+        return err
+    url = build_product_url(item["asin"])
+    open_url_fn(url)
+    title = str(item.get("title") or item["asin"])[:60]
+    return f"Opened #{idx_1based} ({title}) in your browser: {url}, Master."
+
+
+def _cart_add_disabled_reply() -> str:
+    return (
+        "Amazon automated cart-add is turned off by default, Master. "
+        "Say 'open <number>' (or 'amazon open <number>') to open the checked product link in your browser."
+    )
+
+
+def handle_shop_command(
+    command: str,
+    *args: Any,
+    allow_cart_add: bool | None = None,
+    open_url_fn: Callable[[str], Any] = webbrowser.open,
+    prefs_path: Path = smart.SHOP_PREFS_PATH,
+    **kwargs: Any,
+) -> str | None:
+    global _LAST_SEARCH_OPEN_ACTIVE
     raw = str(command or "").strip()
     if not raw:
         return None
 
+    m_like = _LIKE_BRAND_RE.match(raw)
+    if m_like:
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        prefs = smart.update_shop_prefs(like_brand=m_like.group(1), path=prefs_path)
+        return f"Saved liked brand '{m_like.group(1).strip()}'. Liked brands: {', '.join(prefs.liked_brands)}, Master."
+
+    m_block_b = _BLOCK_BRAND_RE.match(raw)
+    if m_block_b:
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        prefs = smart.update_shop_prefs(block_brand=m_block_b.group(1), path=prefs_path)
+        return f"Blocked brand '{m_block_b.group(1).strip()}'. Blocked brands: {', '.join(prefs.blocked_brands)}, Master."
+
+    m_block_s = _BLOCK_SELLER_RE.match(raw)
+    if m_block_s:
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        prefs = smart.update_shop_prefs(block_seller=m_block_s.group(1), path=prefs_path)
+        return f"Blocked seller '{m_block_s.group(1).strip()}'. Blocked sellers: {', '.join(prefs.blocked_sellers)}, Master."
+
+    if _SHOW_BRANDS_RE.match(raw):
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        prefs = smart.load_shop_prefs(prefs_path)
+        return (
+            f"Shop preferences | Liked brands: {', '.join(prefs.liked_brands) or 'none'} | "
+            f"Blocked brands: {', '.join(prefs.blocked_brands) or 'none'} | "
+            f"Blocked sellers: {', '.join(prefs.blocked_sellers) or 'none'}, Master."
+        )
+
+    m_open_amz = _OPEN_AMZ_IDX_RE.match(raw)
+    if m_open_amz:
+        return open_cached_amazon_result(int(m_open_amz.group(1)), open_url_fn=open_url_fn)
+
+    # Bare "open <number>" works ONLY immediately after a search
+    m_open_bare = _BARE_OPEN_IDX_RE.match(raw)
+    if m_open_bare:
+        if _LAST_SEARCH_OPEN_ACTIVE and _LAST_SEARCH_CACHE and (time.monotonic() - _LAST_SEARCH_TS) <= _SEARCH_CACHE_TTL_S:
+            return open_cached_amazon_result(int(m_open_bare.group(1)), open_url_fn=open_url_fn)
+        return None
+
+    cart_enabled = AMAZON_CART_ADD_ENABLED if allow_cart_add is None else bool(allow_cart_add)
     qty_m = _QTY_EXTRACT_RE.search(raw)
     qty_suffix = f" qty {int(qty_m.group(1))}" if qty_m else ""
 
-    # 1. Explicit "amazon add 4" / "amazon add number 4" / "amazon add #4"
     m_amz_idx = _AMAZON_ADD_IDX_RE.match(raw)
     if m_amz_idx:
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        if not cart_enabled:
+            return _cart_add_disabled_reply()
         item, err = _resolve_cached_index(int(m_amz_idx.group(1)))
         if err:
             return err
         return _handle_shop_command_base(f"amazon add {item['asin']}{qty_suffix}", *args, **kwargs)
 
-    # 2. Bare "add number 4 INR 2779" / "add item 4" when a recent Amazon search is cached
     m_bare_idx = _BARE_ADD_IDX_RE.match(raw)
     if m_bare_idx and _LAST_SEARCH_CACHE and (time.monotonic() - _LAST_SEARCH_TS) <= _SEARCH_CACHE_TTL_S:
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        if not cart_enabled:
+            return _cart_add_disabled_reply()
         item, err = _resolve_cached_index(int(m_bare_idx.group(1)))
         if err:
             return err
         return _handle_shop_command_base(f"amazon add {item['asin']}{qty_suffix}", *args, **kwargs)
 
-    # 3. "amazon add <brand/keyword>" (non-ASIN) resolved strictly against last search results
+    if _ADD_AMZ_RE.match(raw):
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        if not cart_enabled:
+            return _cart_add_disabled_reply()
+        return _handle_shop_command_base(command, *args, **kwargs)
+
     m_kw = _AMAZON_ADD_KW_RE.match(raw)
     if m_kw:
+        _LAST_SEARCH_OPEN_ACTIVE = False
+        if not cart_enabled:
+            return _cart_add_disabled_reply()
         body = _QTY_EXTRACT_RE.sub("", m_kw.group(1)).strip(" .?!")
         first_tok = body.split()[0] if body else ""
         if first_tok and not _ASIN_EXACT_RE.match(first_tok):
@@ -1213,7 +1319,12 @@ def handle_shop_command(command: str, *args: Any, **kwargs: Any) -> str | None:
                 "Say 'amazon add <number>' (1-5) or run a new 'amazon search', Master."
             )
 
-    return _handle_shop_command_base(command, *args, **kwargs)
+    res = _handle_shop_command_base(command, *args, **kwargs)
+    if _SEARCH_AMZ_RE.match(raw):
+        _LAST_SEARCH_OPEN_ACTIVE = bool(_LAST_SEARCH_CACHE)
+    elif res is not None:
+        _LAST_SEARCH_OPEN_ACTIVE = False
+    return res
 class _PreloadedPhase2Backend:
     """Reuses Phase 1 inspection data so confirmed voice/text add runs only Phase 2."""
 
@@ -1324,13 +1435,17 @@ def prepare_amazon_cart_add(
     limits_path: Path = SHOP_LIMITS_PATH,
     state_path: Path = SHOP_STATE_PATH,
     backend: Any | None = None,
+    allow_cart_add: bool | None = None,
 ) -> dict[str, Any] | None:
     """Inspect & validate an Amazon add command without blocking on terminal input (for voice/text confirmation)."""
     asin, qty, err = _resolve_shop_add_command(command)
+    if err is None and asin is None:
+        return None
+    cart_enabled = AMAZON_CART_ADD_ENABLED if allow_cart_add is None else bool(allow_cart_add)
+    if not cart_enabled:
+        return {"pending": None, "reply": _cart_add_disabled_reply()}
     if err is not None:
         return {"pending": None, "reply": err}
-    if asin is None:
-        return None
 
     captured: dict[str, Any] = {"ready": False, "preview": ""}
 

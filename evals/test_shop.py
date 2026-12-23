@@ -395,24 +395,24 @@ def test_handle_shop_command_resolves_cached_index_and_keyword_without_guessing(
     monkeypatch.setattr(shop, "_handle_shop_command_base", lambda cmd, *a, **kw: forwarded.append(cmd) or f"FORWARDED:{cmd}")
 
     # 1. Bare "add number 4 INR 2779" resolves to #4 ASIN
-    r1 = shop.handle_shop_command("add number 4 INR 2779")
+    r1 = shop.handle_shop_command("add number 4 INR 2779", allow_cart_add=True)
     assert r1 == "FORWARDED:amazon add B0DZTMMSY2"
 
     # 2. "amazon add 3" resolves to #3 ASIN
-    r2 = shop.handle_shop_command("amazon add 3")
+    r2 = shop.handle_shop_command("amazon add 3", allow_cart_add=True)
     assert r2 == "FORWARDED:amazon add B0GLPF5GBP"
 
     # 3. Unique keyword "amazon add casio" resolves to #5 ASIN
-    r3 = shop.handle_shop_command("amazon add casio")
+    r3 = shop.handle_shop_command("amazon add casio", allow_cart_add=True)
     assert r3 == "FORWARDED:amazon add B07YCTCMFK"
 
     # 4. Ambiguous keyword "amazon add ben sherman" refuses to guess
-    r4 = shop.handle_shop_command("amazon add ben sherman")
+    r4 = shop.handle_shop_command("amazon add ben sherman", allow_cart_add=True)
     assert "Multiple items match" in r4
     assert "B0H713S9H1" in r4 and "B0H715YS3C" in r4
 
     # 5. Unknown keyword never falls through (returns explicit message, not None)
-    r5 = shop.handle_shop_command("amazon add rolex")
+    r5 = shop.handle_shop_command("amazon add rolex", allow_cart_add=True)
     assert r5 is not None and "No item matching" in r5
     assert len(forwarded) == 3
 def test_prepare_and_execute_pending_cart_add_voice_flow_reuses_phase1(tmp_path):
@@ -470,7 +470,7 @@ def test_prepare_and_execute_pending_cart_add_voice_flow_reuses_phase1(tmp_path)
     be._wait_for_cart_count = lambda page, before, qty, timeout_s=8.0, poll_s=0.4: 1
 
     # Step 1: Prepare (1 browser launch, zero clicks, returns pending confirm)
-    prep = shop.prepare_amazon_cart_add("amazon add 1", limits_path=limits_p, state_path=state_p, backend=be)
+    prep = shop.prepare_amazon_cart_add("amazon add 1", limits_path=limits_p, state_path=state_p, backend=be, allow_cart_add=True)
     assert prep is not None
     assert prep["pending"] is not None
     assert prep["pending"]["asin"] == "B0DZTMMSY2"
@@ -505,7 +505,7 @@ def test_prepare_amazon_cart_add_blocks_overpriced_item_without_setting_pending(
             ok, reason = on_product_loaded(raw, True)
             return {"ok": ok, "added": False, "captcha": False, "reason": reason, "raw_product": raw}
 
-    prep = shop.prepare_amazon_cart_add("amazon add casio", limits_path=limits_p, state_path=state_p, backend=FakeBackend())
+    prep = shop.prepare_amazon_cart_add("amazon add casio", limits_path=limits_p, state_path=state_p, backend=FakeBackend(), allow_cart_add=True)
     assert prep is not None
     assert prep["pending"] is None
     assert "exceeds max_price_inr" in prep["reply"]
@@ -695,3 +695,309 @@ def test_search_amazon_deduplicates_sponsored_and_organic_asins():
     assert res["ok"] is True
     asins = [it.asin for it in res["items"]]
     assert asins == ["B0B9LDCX89", "B0CZDJM57P", "B0DSHZLRQB"]
+import ash_shop_smart as smart
+
+
+def test_amazon_add_is_disabled_by_default():
+    shop.set_last_search_results([{"asin": "B07XBK6TL4", "title": "Luxor Highlighter", "price_inr": 118.0}])
+    reply = shop.handle_shop_command("amazon add 1")
+    assert reply is not None
+    assert "turned off by default" in reply.lower()
+    assert "open <number>" in reply.lower()
+
+    prep = shop.prepare_amazon_cart_add("amazon add 1")
+    assert prep is not None
+    assert prep["pending"] is None
+    assert "turned off by default" in prep["reply"].lower()
+
+
+def test_saved_html_parser_strips_ads_and_builds_checked_asin_links():
+    sample_html = """
+    <html><body>
+      <div data-component-type="s-search-result" data-asin="B0SPONS001" class="s-result-item AdHolder">
+        <h2><span>Sponsored Highlighter Pen</span></h2>
+        <span class="a-price-whole">99</span>
+        <span class="a-icon-alt">4.5 out of 5 stars</span>
+        <span aria-label="400 ratings">400</span>
+      </div>
+      <div data-component-type="s-search-result" data-asin="B07XBK6TL4" class="s-result-item">
+        <h2><span>Luxor Highlighter Pen, 6 Shades (Pack of 6)</span></h2>
+        <span class="a-price-whole">120</span>
+        <span class="a-icon-alt">4.4 out of 5 stars</span>
+        <span class="a-size-base s-underline-text">1,250</span>
+      </div>
+      <div data-component-type="s-search-result" data-asin="B07XBK6TL4" class="s-result-item">
+        <h2><span>Luxor Highlighter Pen Duplicate</span></h2>
+        <span class="a-price-whole">120</span>
+      </div>
+      <div data-component-type="s-search-result" data-asin="B0MAKEUP01" class="s-result-item">
+        <h2><span>Maybelline Face Studio Metallic Highlighter Makeup</span></h2>
+        <span class="a-price-whole">550</span>
+        <span class="a-icon-alt">4.5 out of 5 stars</span>
+        <span class="a-size-base s-underline-text">2.4K</span>
+      </div>
+    </body></html>
+    """
+    cards = smart.parse_amazon_search_html(sample_html)
+    asins = [c["asin"] for c in cards]
+    assert asins == ["B07XBK6TL4", "B0MAKEUP01"]
+    assert all(c["url"] == f"https://www.amazon.in/dp/{c['asin']}" for c in cards)
+    assert smart.parse_review_count(cards[0]["review_count"]) == 1250
+    assert smart.parse_review_count(cards[1]["review_count"]) == 2400
+
+
+def test_stationery_makeup_filter_keeps_six_shades_blush_and_exempt_queries():
+    # Kept on stationery search
+    assert smart.is_wrong_category_item("highlighter pen", "Highlighter pen, 6 shades") is False
+    assert smart.is_wrong_category_item("highlighter pen", "Pastel Blush Pink Highlighter Pen Set") is False
+    assert smart.is_wrong_category_item("gel pen", "Glitter gel pen 10 ml ink set") is False
+    assert smart.is_wrong_category_item("highlighter pen", "Glitter highlighter pen 10 ml ink set") is False
+    assert smart.is_wrong_category_item("notebook", "Cute smiling face diary 200 pages") is False
+    # Rejected on stationery search
+    assert smart.is_wrong_category_item("highlighter pen", "Maybelline New York Face Studio Metallic Highlighter") is True
+    assert smart.is_wrong_category_item("highlighter pen", "Liquid Cosmetic Makeup Highlighter Palette") is True
+    # No makeup filter if search says makeup, face, or eyebrow
+    assert smart.is_wrong_category_item("eyebrow pencil", "Maybelline Makeup Eyebrow Pencil") is False
+    assert smart.is_wrong_category_item("face highlighter pen", "Maybelline Face Studio Metallic Highlighter") is False
+    assert smart.is_wrong_category_item("makeup brush pen", "Lakme Cosmetic Makeup Brush Pen") is False
+
+
+def test_requested_quantity_ignores_specs_and_parses_real_counts():
+    assert smart.parse_requested_quantity("highlighter pen qty 2") == 2
+    assert smart.parse_requested_quantity("2 pcs highlighter") == 2
+    assert smart.parse_requested_quantity("highlighter 2 pcs") == 2
+    assert smart.parse_requested_quantity("2 highlighter pens") == 2
+    # Must NEVER confuse specs with quantity
+    assert smart.parse_requested_quantity("200 page notebook") is None
+    assert smart.parse_requested_quantity("notebook 200 pages") is None
+    assert smart.parse_requested_quantity("32 gb pen drive") is None
+    assert smart.parse_requested_quantity("4 colour pen") is None
+    assert smart.parse_requested_quantity("6 shades highlighter pen") is None
+
+
+def test_delivery_parsing_stated_fee_first_and_threshold_free_rules():
+    rupee = "\u20b9"
+    # Stated fee comes FIRST even if conditional free delivery is also mentioned
+    assert smart.parse_delivery_inr(f"{rupee}40 delivery. FREE delivery on orders over {rupee}499", item_price_inr=120) == 40.0
+    assert smart.parse_delivery_inr(f"{rupee}40 delivery Friday", item_price_inr=120) == 40.0
+    # Conditional free delivery over X: free ONLY when price >= X, else unknown (None)
+    assert smart.parse_delivery_inr(f"FREE delivery on orders over {rupee}499", item_price_inr=120) is None
+    assert smart.parse_delivery_inr(f"FREE delivery on orders over {rupee}499", item_price_inr=499) == 0.0
+    assert smart.parse_delivery_inr(f"FREE delivery on orders over {rupee}499", item_price_inr=None) is None
+    # Unconditional free delivery
+    assert smart.parse_delivery_inr("FREE delivery Tomorrow", item_price_inr=120) == 0.0
+    # Unclear delivery -> None (unknown)
+    assert smart.parse_delivery_inr("Delivery by Friday", item_price_inr=120) is None
+
+
+def test_unknown_delivery_cannot_win_cheapest_good_when_known_delivery_exists():
+    raw_items = [
+        {"asin": "B0UNKD0001", "title": "Cheap Unknown Deliv Pen Pack of 5", "price_inr": 60, "delivery_inr": None, "rating": 4.4, "review_count": 300},
+        {"asin": "B0FREE0002", "title": "Known Free Deliv Pen Pack of 5", "price_inr": 100, "delivery_inr": 0.0, "rating": 4.3, "review_count": 400},
+        {"asin": "B0PAID0003", "title": "Known Paid Deliv Pen Pack of 5", "price_inr": 90, "delivery_inr": 40.0, "rating": 4.5, "review_count": 900},
+    ]
+    ranked = smart.rank_smart_products(raw_items, "gel pen")
+    cheapest = [p for p in ranked["picks"] if "CHEAPEST GOOD" in p.badges]
+    assert len(cheapest) == 1
+    assert cheapest[0].asin == "B0FREE0002"
+
+
+def test_bayesian_rating_formula_and_no_badges_under_20_reviews():
+    expected = (200 * 4.5 + 50 * 4.2) / (200 + 50)
+    assert abs(smart.bayesian_rating(4.5, 200) - expected) < 1e-9
+
+    raw_items = [
+        {"asin": "B0LOWREV01", "title": "Unknown Highlighter Pen Pack of 5", "price_inr": 50, "rating": 5.0, "review_count": 12},
+        {"asin": "B0LOWREV02", "title": "Another Highlighter Pen Pack of 5", "price_inr": 60, "rating": 4.9, "review_count": 19},
+    ]
+    ranked = smart.rank_smart_products(raw_items, "highlighter pen")
+    assert ranked["picks"] == []
+
+
+def test_low_data_fallback_and_show_fewer_when_less_than_3_good():
+    raw_items = [
+        {"asin": "B0GOOD0001", "title": "Kores Highlighter Pen Pack of 5", "price_inr": 100, "delivery_inr": 0.0, "rating": 4.4, "review_count": 300},
+        {"asin": "B0FALL0002", "title": "Camlin Highlighter Pen Pack of 5", "price_inr": 90, "delivery_inr": 0.0, "rating": 3.9, "review_count": 28},
+        {"asin": "B0JUNK0003", "title": "Sketchy Highlighter Pack of 5", "price_inr": 40, "delivery_inr": 0.0, "rating": 5.0, "review_count": 7},
+    ]
+    ranked = smart.rank_smart_products(raw_items, "highlighter pen")
+    assert len(ranked["picks"]) == 2
+    by_asin = {p.asin: p for p in ranked["picks"]}
+    assert by_asin["B0GOOD0001"].low_data is False
+    assert by_asin["B0FALL0002"].low_data is True
+    assert "LOW DATA" in by_asin["B0FALL0002"].badges
+
+
+def test_unit_price_respects_requested_qty_and_avoids_100_pack_trap():
+    raw_items = [
+        {"asin": "B0BULK0100", "title": "Bulk Highlighter Pen Pack of 100", "price_inr": 800, "delivery_inr": 0.0, "rating": 4.4, "review_count": 400},
+        {"asin": "B0PACK0002", "title": "Luxor Highlighter Pen Pack of 2", "price_inr": 50, "delivery_inr": 0.0, "rating": 4.3, "review_count": 500},
+        {"asin": "B0PACK0005", "title": "Kores Highlighter Pen Pack of 5", "price_inr": 110, "delivery_inr": 0.0, "rating": 4.5, "review_count": 1200},
+    ]
+    ranked = smart.rank_smart_products(raw_items, "2 highlighter pens")
+    cheapest = [p for p in ranked["picks"] if "CHEAPEST GOOD" in p.badges]
+    assert len(cheapest) == 1
+    assert cheapest[0].asin == "B0PACK0002"
+
+    unclear_items = [
+        {"asin": "B0UNCL0001", "title": "Classmate Desk Organizer Blue", "price_inr": 180, "delivery_inr": 0.0, "rating": 4.3, "review_count": 200},
+        {"asin": "B0UNCL0002", "title": "Ambrane Desk Organizer Black", "price_inr": 150, "delivery_inr": 0.0, "rating": 4.2, "review_count": 150},
+        {"asin": "B0UNCL0003", "title": "Zebronics Desk Organizer Metal", "price_inr": 250, "delivery_inr": 0.0, "rating": 4.5, "review_count": 900},
+    ]
+    ranked_unclear = smart.rank_smart_products(unclear_items, "desk organizer")
+    assert ranked_unclear["unit_mode"] is None
+    assert "total price" in ranked_unclear["compare_mode"]
+
+
+def test_unknown_delivery_is_reported_not_guessed_and_product_html_parses_seller():
+    rupee = "\u20b9"
+    html_free = '<div id="mir-layout-DELIVERY_BLOCK">FREE delivery Tomorrow</div><a id="sellerProfileTriggerId">RK World Infocom</a><span>Fulfilled by Amazon</span>'
+    html_fee = f'<div id="mir-layout-DELIVERY_BLOCK">{rupee}40 delivery Friday</div>Sold by <span>RetailEZ</span>'
+    html_unknown = '<div id="productTitle">Simple Notebook</div>'
+
+    p_free = smart.parse_amazon_product_html(html_free, "B0DELIV001", item_price_inr=120)
+    p_fee = smart.parse_amazon_product_html(html_fee, "B0DELIV002", item_price_inr=120)
+    p_unk = smart.parse_amazon_product_html(html_unknown, "B0DELIV003", item_price_inr=120)
+
+    assert p_free["delivery_inr"] == 0.0 and p_free["seller"] == "RK World Infocom" and p_free["fulfilled_by_amazon"] is True
+    assert p_fee["delivery_inr"] == 40.0 and "RetailEZ" in p_fee["seller"]
+    assert p_unk["delivery_inr"] is None
+
+    ranked = smart.rank_smart_products(
+        [{"asin": "B0DELIV003", "title": "Classmate Notebook 200 Pages", "price_inr": 120, "rating": 4.4, "review_count": 300}],
+        "notebook",
+        product_details={"B0DELIV003": p_unk},
+    )
+    rendered = smart.format_smart_results(ranked)
+    assert "delivery: unknown" in rendered
+    assert "INR 120" in rendered
+
+
+def test_inspection_candidates_cover_all_three_badges_and_liked_brand():
+    raw_items = [
+        {"asin": "B0CHEAP001", "title": "Budget Pen Pack of 5", "price_inr": 60, "rating": 4.0, "review_count": 80},
+        {"asin": "B0RATED002", "title": "Premium Pen Pack of 5", "price_inr": 250, "rating": 4.8, "review_count": 600},
+        {"asin": "B0REVWS003", "title": "Popular Pen Pack of 5", "price_inr": 180, "rating": 4.3, "review_count": 15000},
+        {"asin": "B0OTHER004", "title": "Mid Pen Pack of 5", "price_inr": 160, "rating": 4.2, "review_count": 200},
+        {"asin": "B0OTHER005", "title": "Mid2 Pen Pack of 5", "price_inr": 170, "rating": 4.2, "review_count": 210},
+        {"asin": "B0CLASS006", "title": "Classmate Pen Pack of 5", "price_inr": 190, "rating": 4.1, "review_count": 120},
+    ]
+    prefs = smart.ShopPrefs(liked_brands=("Classmate",))
+    shortlist = smart.select_inspection_candidates(raw_items, "pen", prefs=prefs, max_inspect=6)
+    asins = {it.asin for it in shortlist}
+    assert {"B0CHEAP001", "B0RATED002", "B0REVWS003", "B0CLASS006"}.issubset(asins)
+
+
+def test_liked_brand_is_badge_only_and_adds_your_brand_line_when_not_picked(tmp_path):
+    prefs_p = tmp_path / "shop_prefs.json"
+    reply = shop.handle_shop_command("like brand Classmate", prefs_path=prefs_p)
+    assert reply is not None and "Classmate" in reply
+    shop.handle_shop_command("block brand FakeBrand", prefs_path=prefs_p)
+    prefs = smart.load_shop_prefs(prefs_p)
+
+    raw_items = [
+        {"asin": "B0FAKE0001", "title": "FakeBrand Notebook 200 Pages", "price_inr": 50, "delivery_inr": 0.0, "rating": 4.9, "review_count": 5000},
+        {"asin": "B0PICK0001", "title": "Luxor Notebook 200 Pages", "price_inr": 80, "delivery_inr": 0.0, "rating": 4.3, "review_count": 400},
+        {"asin": "B0PICK0002", "title": "Navneet Notebook 200 Pages", "price_inr": 120, "delivery_inr": 0.0, "rating": 4.7, "review_count": 1200},
+        {"asin": "B0PICK0003", "title": "Camlin Notebook 200 Pages", "price_inr": 110, "delivery_inr": 0.0, "rating": 4.4, "review_count": 9000},
+        {"asin": "B0CLASS004", "title": "Classmate Notebook 200 Pages", "price_inr": 130, "delivery_inr": 0.0, "rating": 4.2, "review_count": 300},
+    ]
+    ranked = smart.rank_smart_products(raw_items, "notebook", prefs=prefs)
+    pick_asins = [p.asin for p in ranked["picks"]]
+    assert "B0FAKE0001" not in pick_asins
+    assert "B0CLASS004" not in pick_asins
+    assert ranked["your_brand_pick"] is not None
+    assert ranked["your_brand_pick"].asin == "B0CLASS004"
+    rendered = smart.format_smart_results(ranked)
+    assert "Your brand:" in rendered and "Classmate Notebook" in rendered
+
+
+def test_open_2_works_only_right_after_a_search():
+    opened: list[str] = []
+    shop.set_last_search_results([
+        {"asin": "B07JZN7RXD", "title": "Kores Highlighter", "price_inr": 104.0},
+        {"asin": "B07XBK6TL4", "title": "Luxor Highlighter, 6 Shades", "price_inr": 118.0},
+    ])
+    res = shop.handle_shop_command("open 2", open_url_fn=lambda u: opened.append(u))
+    assert res is not None
+    assert opened == ["https://www.amazon.in/dp/B07XBK6TL4"]
+
+    shop.mark_non_search_turn()
+    assert shop.handle_shop_command("open 2", open_url_fn=lambda u: opened.append(u)) is None
+    res_explicit = shop.handle_shop_command("amazon open 2", open_url_fn=lambda u: opened.append(u))
+    assert res_explicit is not None
+    assert len(opened) == 2
+def test_clean_text_strips_only_trailing_unclosed_html_tag():
+    rupee = "\u20b9"
+    assert smart._clean_text(f"FREE delivery over {rupee}499. Details <span data-csa-c-type=\"element\"") == f"FREE delivery over {rupee}499. Details"
+    assert smart._clean_text("Ends cleanly </div") == "Ends cleanly"
+    # Non-tag '<' comparisons must remain untouched
+    assert smart._clean_text("Price < 500") == "Price < 500"
+    assert smart._clean_text("Qty <5") == "Qty <5"
+
+    trunc_html = f'<div id="mir-layout-DELIVERY_BLOCK">FREE delivery over {rupee}499. Details <span data-csa-c-id="abc'
+    info = smart.parse_amazon_product_html(trunc_html, "B07XBK6TL4", item_price_inr=120)
+    assert "<span" not in info["delivery_text"]
+    assert info["delivery_inr"] is None
+def test_delivery_on_rs_499_of_items_threshold_and_display():
+    rupee = "\u20b9"
+    cond_txt = f"FREE delivery Fri, 25 Dec on {rupee}499 of items shipped by Amazon"
+    plain_txt = "FREE delivery Thu, 31 Dec"
+
+    assert smart.parse_delivery_inr(cond_txt, item_price_inr=100) is None
+    assert smart.parse_delivery_inr(cond_txt, item_price_inr=445) is None
+    assert smart.parse_delivery_inr(cond_txt, item_price_inr=499) == 0.0
+    assert smart.parse_delivery_free_threshold(cond_txt) == 499.0
+    assert smart.parse_delivery_inr(plain_txt, item_price_inr=100) == 0.0
+    assert smart.parse_delivery_free_threshold(plain_txt) is None
+
+    raw_items = [
+        {"asin": "B0COND0001", "title": "Faber-Castell Textliner Pack of 5", "price_inr": 108, "delivery_text": cond_txt, "rating": 4.4, "review_count": 1000},
+        {"asin": "B0PLAIN002", "title": "Luxor Highlighter Pack of 5", "price_inr": 150, "delivery_text": plain_txt, "rating": 4.3, "review_count": 500},
+    ]
+    ranked = smart.rank_smart_products(raw_items, "highlighter pen")
+    cheapest = [p for p in ranked["picks"] if "CHEAPEST GOOD" in p.badges]
+    assert cheapest and cheapest[0].asin == "B0PLAIN002"
+    rendered = smart.format_smart_results(ranked)
+    assert "free over Rs 499" in rendered
+    assert "FREE delivery" in rendered
+
+
+def test_highlighter_search_requires_highlighter_term_without_blocking_glitter():
+    # Must drop non-highlighters on highlighter searches
+    assert smart.is_wrong_category_item("highlighter pen", "Pentonic Glitz 1.0 mm Multicolor Glitter Gel Pen | Set Of 10 Pcs") is True
+    assert smart.is_wrong_category_item("highlighter pen", "Faber-Castell Stationery Kit") is True
+    assert smart.is_wrong_category_item("highlighter pen", "Flair Writemore Kit") is True
+    # Must keep highlighter/hi-lighter/hilighter/textliner and allow glitter
+    assert smart.is_wrong_category_item("highlighter pen", "FLAIR Pastel 5 Shades Hi-lighter") is False
+    assert smart.is_wrong_category_item("highlighter pen", "Glitter Highlighter Pen Set of 5") is False
+    assert smart.is_wrong_category_item("highlighter pen", "Camlin Hilighter Pack of 5") is False
+    assert smart.is_wrong_category_item("highlighter pen", "Faber-Castell Textliner Pack of 5") is False
+    # Skip for makeup / face / eyebrow searches
+    assert smart.is_wrong_category_item("makeup highlighter", "Lakme Cosmetic Illuminator") is False
+    assert smart.is_wrong_category_item("face highlighter", "Maybelline Face Studio Illuminator") is False
+    assert smart.is_wrong_category_item("eyebrow highlighter", "Swiss Beauty Brow Pencil") is False
+def test_parse_amazon_search_html_reads_all_organic_cards_and_drops_sponsored():
+    parts = ["<html><body>"]
+    for i in range(5):
+        asin = f"B0SPON{i:04d}"
+        parts.append(
+            f'<div data-component-type="s-search-result" data-asin="{asin}" class="s-result-item AdHolder">'
+            f'<h2><span>Sponsored Highlighter {i}</span></h2>'
+            f'<span class="a-price-whole">99</span></div>'
+        )
+    for i in range(35):
+        asin = f"B0ORGN{i:04d}"
+        parts.append(
+            f'<div data-component-type="s-search-result" data-asin="{asin}" class="s-result-item">'
+            f'<h2><span>Organic Highlighter Pen {i}</span></h2>'
+            f'<span class="a-price-whole">{100 + i}</span></div>'
+        )
+    parts.append("</body></html>")
+    html = "\n".join(parts)
+
+    cards = smart.parse_amazon_search_html(html)
+    assert len(cards) == 35
+    assert all(not c["is_sponsored"] for c in cards)
+    assert all(c["asin"].startswith("B0ORGN") for c in cards)
+    assert len(smart.parse_amazon_search_html(html, max_cards=10)) == 10
