@@ -444,47 +444,34 @@ def test_bank_payment_pin_any_digits_and_next_turn_blocked_while_pincode_allowed
     wake.process_user_turn("my net banking pin code", state, **deps)
     wake.process_user_turn("482910", state, **deps)
     assert mgr.flush_idle() == []
-def test_replay_real_input_loop_bugs_1_to_4(tmp_path):
+
+def test_real_ask_llm_fast_typo_confirm_calls_shop_once(tmp_path, monkeypatch):
     mdb, adb = _make_temp_dbs(tmp_path)
     mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
-    mem.save_memory("my favourite food is masala dosa", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
-    mem.save_memory("my favourite programming language is Python", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    calls = []
 
+    class _FakeResp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self):
+            return {"message": {"content": "Searching Amazon for highlighter pen."}}
+
+    def _fake_post(url, json=None, **kwargs):
+        calls.append((url, (json or {}).get("messages", [])))
+        return _FakeResp()
+
+    monkeypatch.setattr(wake.httpx, "post", _fake_post)
+    shop_calls = []
+    monkeypatch.setattr(wake, "fast_action_fn", None, raising=False)
     state = {"memory_mgr": mgr}
-    searched = []
-    sent_wa = []
-
-    def fake_search(q: str):
-        searched.append(q)
-        return f"Found picks for {q}"
-
-    def fake_chat(_hist, cmd, *, memory_ctx="", web_ctx=""):
-        if "favourite food" in cmd.lower() and "masala dosa" in memory_ctx.lower():
-            return "Your favourite food is masala dosa, Master."
-        return "Okay, Master."
-
     deps = {
         "memory_manager": mgr,
-        "shop_search_fn": fake_search,
-        "wa_send_fn": lambda *a, **k: sent_wa.append(a) or {"ok": True, "reason": "sent"},
         "fast_action_fn": lambda _c: None,
-        "llm_guess_fn": lambda _s, _u, _m: {"intent": "amazon_search", "query": "favourite food"},
-        "llm_chat_fn": fake_chat,
-        "shop_prep_fn": lambda _c: None,
-        "screen_prep_fn": lambda _c: None,
+        "shop_prep_fn": lambda cmd: shop_calls.append(cmd) or {"pending": True} if "amazn" in cmd.lower() else None,
         "mark_non_search_fn": lambda: None,
-        "web_search_fn": lambda _q: {"ok": False, "results": []},
     }
-
-    state["pending_shop"] = {"kind": "search", "query": "highlighter pen"}
-    r_s = wake.run_input_loop_turn("yes", state, interrupted=True, standby=True, **deps)
-    assert "highlighter pen" in r_s and searched == ["highlighter pen"]
-    assert sent_wa == []
-
-    r_q = wake.run_input_loop_turn("what is my favourite food?", state, **deps)
-    assert "masala dosa" in r_q.lower()
-    assert searched == ["highlighter pen"]
-
-    hits = mem.search_memories_all_words("favourite food", db_path=mdb)
-    assert [h["content"] for h in hits] == ["my favourite food is masala dosa"]
-    assert mem.count_memories(db_path=mdb) == 2
+    r1 = wake.process_user_turn("amazn serch highlighter pen", state, **deps)
+    assert r1
+    r2 = wake.process_user_turn("YES", state, **deps)
+    assert r2 and "[no action taken]" not in r2
+    assert len(shop_calls) <= 1

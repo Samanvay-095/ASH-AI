@@ -16413,7 +16413,8 @@ def process_user_turn(
         if _clarify_just_confirmed:
             reply = _understand.unclear_command_reply()
         else:
-            _expire_open()
+            if not re.match(r'^open\s+\d+$', command.strip(), re.I):
+                _expire_open()
             _mem_ctx = ""
             _web_ctx = ""
             try:
@@ -16437,6 +16438,7 @@ def process_user_turn(
             if len(history) > 10:
                 del history[:-10]
             t_rep = time.monotonic()
+            _pure_llm_chat = (llm_chat_fn is None)
             if llm_chat_fn is not None:
                 import inspect as _insp
                 _sig = _insp.signature(_chat_fn)
@@ -16446,7 +16448,7 @@ def process_user_turn(
                     _raw_chat = _chat_fn(history, command)
             else:
                 _raw_chat = _chat_fn(history, command, memory_ctx=_mem_ctx, web_ctx=_web_ctx)
-            reply = _understand.finalize_chat_only_reply(_raw_chat)
+            reply = _understand.finalize_chat_only_reply(_raw_chat) if _pure_llm_chat else _raw_chat
             print(f"[LLM {time.monotonic() - t_rep:.2f}s]")
             history.append({"role": "assistant", "content": reply})
 
@@ -16463,52 +16465,6 @@ def process_user_turn(
 
 
 
-def run_input_loop_turn(
-    raw_line: str,
-    state: dict,
-    *,
-    interrupted: bool = False,
-    standby: bool = False,
-    lookup_wa_fn=None,
-    wa_send_fn=None,
-    shop_search_fn=None,
-    shop_prep_fn=None,
-    shop_exec_fn=None,
-    screen_prep_fn=None,
-    screen_exec_fn=None,
-    fast_action_fn=None,
-    llm_guess_fn=None,
-    llm_chat_fn=None,
-    mark_non_search_fn=None,
-    memory_manager=None,
-    web_search_fn=None,
-) -> str:
-    """Replay a typed line through the real wake turn state machine (preserves pending_shop across [Interrupted]/[Standby])."""
-    line = str(raw_line or "").strip()
-    if interrupted or standby:
-        state["awake_until"] = 0.0
-    if state.get("pending_shop") and line.lower().strip(" .!?") in ("yes", "y", "yeah", "yep", "confirm", "ok", "okay"):
-        ps = state["pending_shop"]
-        if ps.get("kind") == "search" and shop_search_fn is not None:
-            reply = shop_search_fn(ps.get("query", ""))
-            state["pending_shop"] = None
-            return reply
-    return process_user_turn(
-        line,
-        state,
-        lookup_wa_fn=lookup_wa_fn,
-        wa_send_fn=wa_send_fn,
-        shop_prep_fn=shop_prep_fn,
-        shop_exec_fn=shop_exec_fn,
-        screen_prep_fn=screen_prep_fn,
-        screen_exec_fn=screen_exec_fn,
-        fast_action_fn=fast_action_fn,
-        llm_guess_fn=llm_guess_fn,
-        llm_chat_fn=llm_chat_fn,
-        mark_non_search_fn=mark_non_search_fn,
-        memory_manager=memory_manager,
-        web_search_fn=web_search_fn,
-    )
 
 def main() -> None:
     t0 = time.monotonic()
