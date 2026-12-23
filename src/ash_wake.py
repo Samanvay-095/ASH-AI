@@ -16001,7 +16001,8 @@ def _ask_llm_fast(
         timeout=45.0,
     )
     resp.raise_for_status()
-    return resp.json()["message"]["content"].strip()
+    import ash_understand as _und_fin
+    return _und_fin.finalize_chat_only_reply(resp.json()["message"]["content"].strip())
 
 
 def _try_fast_action(command: str) -> str | None:
@@ -16438,7 +16439,7 @@ def process_user_turn(
             if len(history) > 10:
                 del history[:-10]
             t_rep = time.monotonic()
-            _pure_llm_chat = (llm_chat_fn is None)
+            _pure_llm_chat = (llm_chat_fn is not None)
             if llm_chat_fn is not None:
                 import inspect as _insp
                 _sig = _insp.signature(_chat_fn)

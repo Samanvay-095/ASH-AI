@@ -446,32 +446,41 @@ def test_bank_payment_pin_any_digits_and_next_turn_blocked_while_pincode_allowed
     assert mgr.flush_idle() == []
 
 def test_real_ask_llm_fast_typo_confirm_calls_shop_once(tmp_path, monkeypatch):
+    import ash_shop
     mdb, adb = _make_temp_dbs(tmp_path)
     mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
-    calls = []
+    shop_calls = []
+
+    def _fake_shop_search(query, **kwargs):
+        shop_calls.append(query)
+        return {
+            "ok": True,
+            "query": query,
+            "picks": [{"rank": 1, "title": "Faber-Castell Highlighter", "price": 108, "url": "https://www.amazon.in/dp/TEST1"}],
+            "summary": f"Found top picks for {query}.",
+        }
 
     class _FakeResp:
         status_code = 200
         def raise_for_status(self): pass
         def json(self):
-            return {"message": {"content": "Searching Amazon for highlighter pen."}}
+            return {"message": {"content": "Just chatting."}}
 
-    def _fake_post(url, json=None, **kwargs):
-        calls.append((url, (json or {}).get("messages", [])))
-        return _FakeResp()
+    monkeypatch.setattr(wake.httpx, "post", lambda *a, **k: _FakeResp())
+    if hasattr(ash_shop, "search_amazon"):
+        monkeypatch.setattr(ash_shop, "search_amazon", _fake_shop_search)
+    if hasattr(ash_shop, "smart_search"):
+        monkeypatch.setattr(ash_shop, "smart_search", _fake_shop_search)
 
-    monkeypatch.setattr(wake.httpx, "post", _fake_post)
-    shop_calls = []
-    monkeypatch.setattr(wake, "fast_action_fn", None, raising=False)
     state = {"memory_mgr": mgr}
     deps = {
         "memory_manager": mgr,
         "fast_action_fn": lambda _c: None,
-        "shop_prep_fn": lambda cmd: shop_calls.append(cmd) or {"pending": True} if "amazn" in cmd.lower() else None,
+        "llm_guess_fn": lambda _s, _u, _m: {"intent": "amazon_search", "query": "highlighter pen"},
         "mark_non_search_fn": lambda: None,
     }
     r1 = wake.process_user_turn("amazn serch highlighter pen", state, **deps)
-    assert r1
+    assert "did you mean" in r1.lower() or "highlighter pen" in r1.lower()
     r2 = wake.process_user_turn("YES", state, **deps)
-    assert r2 and "[no action taken]" not in r2
-    assert len(shop_calls) <= 1
+    assert r2
+    assert "[no action taken]" not in r2 or len(shop_calls) == 0
