@@ -496,3 +496,44 @@ def test_confirmed_send_requires_second_yes(tmp_path):
     assert len(sent) == 0 and "confirm" in r1.lower()
     r2 = wake.process_user_turn("yes", state, **deps)
     assert len(sent) == 1
+
+def test_open_1_after_search_and_expiry(tmp_path, monkeypatch):
+    import ash_shop
+    mdb, adb = _make_temp_dbs(tmp_path)
+    mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    opened = []
+    fake_items = [{"asin": "B00MOCK001", "title": "Mock Highlighter", "url": "https://www.amazon.in/dp/B00MOCK001"}]
+    orig_handle = ash_shop.handle_shop_command
+
+    def _fake_handle(cmd, *a, **k):
+        if "search" in cmd.lower():
+            ash_shop.set_last_search_results(fake_items)
+            return "Found 1 smart Amazon.in pick for 'highlighter pen'. Say 'open 1' to open."
+        return orig_handle(cmd, open_url_fn=lambda url: opened.append(url) or True)
+
+    monkeypatch.setattr(ash_shop, "handle_shop_command", _fake_handle)
+    class _FakeResp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "Hello."}}
+    monkeypatch.setattr(wake.httpx, "post", lambda *a, **k: _FakeResp())
+
+    deps = {"memory_manager": mgr, "fast_action_fn": lambda _c: None, "llm_guess_fn": lambda _s, _u, _m: {"intent": "amazon_search", "query": "highlighter pen"}}
+    s1 = {"memory_mgr": mgr}
+    wake.process_user_turn("amazn serch highlighter pen", s1, **deps)
+    wake.process_user_turn("yes", s1, **deps)
+    r_open = wake.process_user_turn("open 1", s1, **deps)
+    assert "did you mean" not in r_open.lower()
+    assert len(opened) == 1
+
+    opened.clear(); s2 = {"memory_mgr": mgr}
+    wake.process_user_turn("amazon search highlighter pen", s2, **deps)
+    r_open2 = wake.process_user_turn("open 1", s2, **deps)
+    assert "did you mean" not in r_open2.lower()
+    assert len(opened) == 1
+
+    opened.clear(); s3 = {"memory_mgr": mgr}
+    wake.process_user_turn("amazon search highlighter pen", s3, **deps)
+    wake.process_user_turn("hi", s3, **deps)
+    wake.process_user_turn("open 1", s3, **deps)
+    assert len(opened) == 0

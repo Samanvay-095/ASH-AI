@@ -16301,7 +16301,8 @@ def process_user_turn(
         elif _c_act == "cancelled" and _c_val:
             reply = _c_val
 
-    if reply is None and not _clarify_just_confirmed:
+    _is_open_num = bool(re.match(r'^open\s+\d+$', command.strip(), re.I))
+    if reply is None and not _clarify_just_confirmed and not _is_open_num:
         _norm = _understand.normalize_command(command)
         if _norm.changed and _norm.needs_clarify:
             reply = clarifier.ask_once(
