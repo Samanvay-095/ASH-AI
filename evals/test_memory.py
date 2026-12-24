@@ -451,14 +451,9 @@ def test_real_ask_llm_fast_typo_confirm_calls_shop_once(tmp_path, monkeypatch):
     mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
     shop_calls = []
 
-    def _fake_shop_search(query, **kwargs):
-        shop_calls.append(query)
-        return {
-            "ok": True,
-            "query": query,
-            "picks": [{"rank": 1, "title": "Faber-Castell Highlighter", "price": 108, "url": "https://www.amazon.in/dp/TEST1"}],
-            "summary": f"Found top picks for {query}.",
-        }
+    def _fake_handle_shop(command, *args, **kwargs):
+        shop_calls.append(command)
+        return f"Found 1 smart Amazon.in pick for '{command}'. Say 'open 1' to open a product link, Master."
 
     class _FakeResp:
         status_code = 200
@@ -467,10 +462,7 @@ def test_real_ask_llm_fast_typo_confirm_calls_shop_once(tmp_path, monkeypatch):
             return {"message": {"content": "Just chatting."}}
 
     monkeypatch.setattr(wake.httpx, "post", lambda *a, **k: _FakeResp())
-    if hasattr(ash_shop, "search_amazon"):
-        monkeypatch.setattr(ash_shop, "search_amazon", _fake_shop_search)
-    if hasattr(ash_shop, "smart_search"):
-        monkeypatch.setattr(ash_shop, "smart_search", _fake_shop_search)
+    monkeypatch.setattr(ash_shop, "handle_shop_command", _fake_handle_shop)
 
     state = {"memory_mgr": mgr}
     deps = {
@@ -480,7 +472,27 @@ def test_real_ask_llm_fast_typo_confirm_calls_shop_once(tmp_path, monkeypatch):
         "mark_non_search_fn": lambda: None,
     }
     r1 = wake.process_user_turn("amazn serch highlighter pen", state, **deps)
-    assert "did you mean" in r1.lower() or "highlighter pen" in r1.lower()
+    assert "did you mean" in r1.lower()
     r2 = wake.process_user_turn("YES", state, **deps)
-    assert r2
-    assert "[no action taken]" not in r2 or len(shop_calls) == 0
+    assert shop_calls == ["amazon search highlighter pen"]
+    assert "[no action taken]" not in r2
+
+def test_confirmed_send_requires_second_yes(tmp_path):
+    import ash_understand as und
+    mdb, adb = _make_temp_dbs(tmp_path)
+    mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    sent = []
+    cl = und.ClarificationManager()
+    cl.ask_once("send Rahul on whatsapp: hi", intent="whatsapp_send", is_write=True, original="snd Rahul on whatsapp: hi")
+    state = {"clarifier": cl}
+    deps = {
+        "memory_manager": mgr,
+        "lookup_wa_fn": lambda x: (x, "+919999999999"),
+        "wa_send_fn": lambda *a, **k: sent.append(a) or {"ok": True, "reason": "sent"},
+        "fast_action_fn": lambda _c: None,
+        "mark_non_search_fn": lambda: None,
+    }
+    r1 = wake.process_user_turn("yes", state, **deps)
+    assert len(sent) == 0 and "confirm" in r1.lower()
+    r2 = wake.process_user_turn("yes", state, **deps)
+    assert len(sent) == 1

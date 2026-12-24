@@ -16411,7 +16411,7 @@ def process_user_turn(
             )
 
     if reply is None:
-        if _clarify_just_confirmed:
+        if False:  # confirmed commands follow the same path as typed ones
             reply = _understand.unclear_command_reply()
         else:
             if not re.match(r'^open\s+\d+$', command.strip(), re.I):
