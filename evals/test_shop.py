@@ -1081,3 +1081,167 @@ def test_smart_search_and_dispatch_expire_bare_open_after_non_search_message(tmp
 
     disp.handle_dispatch_command("hello there")
     assert shop.handle_shop_command("open 2", open_url_fn=lambda u: opened.append(u)) is None
+
+
+def _install_fake_playwright(monkeypatch, page_routes: dict[str, tuple[int, str, str]]):
+    """Install a mocked playwright.sync_api module recording launch/context/goto calls."""
+    import sys as _sys, types
+
+    rec = {
+        "launch_kwargs": [],
+        "persistent_calls": 0,
+        "context_kwargs": [],
+        "gotos": [],
+        "closed": [],
+    }
+
+    class _FakeResp:
+        def __init__(self, status: int):
+            self.status = status
+
+    class _FakePage:
+        def __init__(self):
+            self.url = ""
+            self._html = ""
+
+        def goto(self, url, **kwargs):
+            rec["gotos"].append(url)
+            status, final_url, html = page_routes[url]
+            self.url = final_url
+            self._html = html
+            return _FakeResp(status)
+
+        def wait_for_selector(self, selector, timeout=5000):
+            return None
+
+        def content(self):
+            return self._html
+
+    class _FakeContext:
+        def route(self, pattern, handler):
+            pass
+
+        def new_page(self):
+            return _FakePage()
+
+        def close(self):
+            rec["closed"].append("context")
+
+    class _FakeBrowser:
+        def new_context(self, **kwargs):
+            rec["context_kwargs"].append(kwargs)
+            return _FakeContext()
+
+        def close(self):
+            rec["closed"].append("browser")
+
+    class _FakeChromium:
+        def launch(self, **kwargs):
+            rec["launch_kwargs"].append(kwargs)
+            return _FakeBrowser()
+
+        def launch_persistent_context(self, **kwargs):
+            rec["persistent_calls"] += 1
+            raise AssertionError("Persistent/logged-in browser profile must never be used for Amazon search")
+
+    class _FakePW:
+        chromium = _FakeChromium()
+
+        def start(self):
+            return self
+
+        def stop(self):
+            rec["closed"].append("pw")
+
+    mod_pw = types.ModuleType("playwright")
+    mod_sync = types.ModuleType("playwright.sync_api")
+    mod_sync.sync_playwright = lambda: _FakePW()
+    monkeypatch.setitem(_sys.modules, "playwright", mod_pw)
+    monkeypatch.setitem(_sys.modules, "playwright.sync_api", mod_sync)
+    return rec
+
+
+def test_logged_out_backend_mocked_pages_normal_and_open_expiry(tmp_path, monkeypatch):
+    import ash_dispatch as disp
+
+    search_url = "https://www.amazon.in/s?k=highlighter+pen"
+    prod_url = "https://www.amazon.in/dp/B00ENBRBZ4"
+    search_html = (
+        '<div data-component-type="s-search-result" data-asin="B00ENBRBZ4">'
+        '<h2><span>Faber-Castell Textliner Pack of 5 Highlighters</span></h2>'
+        '<span class="a-price-whole">108</span>'
+        '<span class="a-icon-alt">4.4 out of 5 stars</span>'
+        '<span class="a-size-base s-underline-text">10,064</span>'
+        '<span>FREE delivery Tomorrow</span>'
+        '</div>'
+    )
+    prod_html = (
+        '<html><body><div id="merchantInfoFeature_feature_div">Sold by Cocoblu Retail and Fulfilled by Amazon</div>'
+        '<span>FREE delivery Tomorrow</span></body></html>'
+    )
+    rec = _install_fake_playwright(
+        monkeypatch,
+        {
+            search_url: (200, search_url, search_html),
+            prod_url: (200, prod_url, prod_html),
+        },
+    )
+    monkeypatch.setattr(shop.time, "sleep", lambda _s: (_ for _ in ()).throw(AssertionError("No delays allowed in search")))
+
+    opened = []
+    reply = shop.handle_shop_command(
+        "amazon search highlighter pen",
+        prefs_path=tmp_path / "prefs.json",
+        open_url_fn=lambda u: opened.append(u),
+    )
+    assert reply is not None and "smart amazon.in picks" in reply.lower()
+    assert rec["persistent_calls"] == 0
+    assert len(rec["launch_kwargs"]) == 1 and "args" not in rec["launch_kwargs"][0]
+    assert len(rec["context_kwargs"]) == 1 and "Agent/ASH" in rec["context_kwargs"][0]["user_agent"]
+    assert "storage_state" not in rec["context_kwargs"][0]
+    assert rec["gotos"] == [search_url, prod_url]
+    assert opened == []
+
+    # open 1 works right after search, then expires after next non-search message
+    r_open = shop.handle_shop_command("open 1", open_url_fn=lambda u: opened.append(u))
+    assert r_open is not None and opened == [prod_url]
+    disp.handle_dispatch_command("what time is it")
+    assert shop.handle_shop_command("open 1", open_url_fn=lambda u: opened.append(u)) is None
+
+
+def test_logged_out_backend_mocked_blocked_page_stops_with_zero_retries_and_opens_browser(tmp_path, monkeypatch):
+    search_url = "https://www.amazon.in/s?k=usb+cable"
+    captcha_html = (
+        '<html><head><title>Robot Check</title></head><body>'
+        '<form action="/errors/validateCaptcha"><input id="captchacharacters" />'
+        'Sorry, we just need to make sure you\'re not a robot</form></body></html>'
+    )
+    rec = _install_fake_playwright(
+        monkeypatch,
+        {search_url: (503, search_url, captcha_html)},
+    )
+    monkeypatch.setattr(shop.time, "sleep", lambda _s: (_ for _ in ()).throw(AssertionError("No delays/retries allowed")))
+
+    # Seed an old search cache to prove a blocked search also expires bare "open 1"
+    shop.set_last_search_results([{"asin": "B00ENBRBZ4", "title": "Old Item", "price_inr": 100.0}])
+
+    opened = []
+    reply = shop.handle_shop_command(
+        "amazon search usb cable",
+        prefs_path=tmp_path / "prefs.json",
+        open_url_fn=lambda u: opened.append(u),
+    )
+    assert reply is not None
+    assert "blocked" in reply.lower() and "zero retries" in reply.lower() and "browser" in reply.lower()
+    assert rec["persistent_calls"] == 0
+    assert len(rec["gotos"]) == 1  # exact 1 attempt, zero retries
+    assert "Agent/ASH" in rec["context_kwargs"][0]["user_agent"]
+    assert opened == [search_url]
+    assert shop.handle_shop_command("open 1", open_url_fn=lambda u: opened.append(u)) is None
+
+    # Direct search_amazon() also defaults to logged-out backend, stops with zero retries, and opens normal browser
+    opened2 = []
+    res2 = shop.search_amazon("usb cable", open_url_fn=lambda u: opened2.append(u))
+    assert res2["ok"] is False and res2["blocked"] is True and res2["opened_in_browser"] is True
+    assert len(rec["gotos"]) == 2  # +1 single attempt, zero retries
+    assert opened2 == [search_url]

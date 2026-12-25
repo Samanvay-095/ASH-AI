@@ -363,7 +363,12 @@ def is_blocked_page(status_code: int | None, url: str, html: str) -> bool:
         return True
     if is_captcha_page(url, html):
         return True
+    low_url = str(url or "").lower()
+    if "/ap/signin" in low_url:
+        return True
     low = str(html or "").lower()
+    if "robot check" in low:
+        return True
     return any(m in low for m in _BLOCK_MARKERS)
 
 
@@ -493,6 +498,80 @@ class AmazonLoggedOutBackend:
         return {
             "ok": False,
             "blocked": False,
+            "opened_in_browser": False,
+            "url": search_url,
+            "reason": "Amazon search failed.",
+        }
+
+    def search_products(
+        self,
+        query: str,
+        max_results: int = 5,
+        *,
+        open_url_fn: Callable[[str], Any] = webbrowser.open,
+        **_ignored: Any,
+    ) -> dict[str, Any]:
+        """Logged-out search with Agent/ASH UA, zero retries, no delays, no CAPTCHA solving."""
+        search_url = build_search_url(query)
+        pw = browser = context = page = None
+        blocked_reason = ""
+        blocked_captcha = False
+        try:
+            pw, browser, context, page = self._open_logged_out_context()
+            resp = page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+            status = resp.status if resp is not None else None
+            try:
+                page.wait_for_selector(
+                    "div[data-component-type='s-search-result'][data-asin], #captchacharacters",
+                    timeout=5000,
+                )
+            except Exception:
+                pass
+            search_html = page.content() or ""
+            if is_blocked_page(status, page.url, search_html):
+                blocked_captcha = is_captcha_page(page.url, search_html)
+                blocked_reason = (
+                    f"Amazon.in blocked automated search (status={status}, captcha={blocked_captcha}). "
+                    "Stopped with zero retries and opened the search page in your browser."
+                )
+            else:
+                raw_cards = smart.parse_amazon_search_html(search_html, include_sponsored=False)
+                raw_items = [
+                    {
+                        "asin": c["asin"],
+                        "title": c["title"],
+                        "price_inr": c.get("price_inr"),
+                        "rating": c.get("rating"),
+                        "url": build_product_url(c["asin"]),
+                        "is_one_time_purchase": True,
+                    }
+                    for c in raw_cards[:max_results]
+                ]
+                return {
+                    "ok": True,
+                    "blocked": False,
+                    "captcha": False,
+                    "opened_in_browser": False,
+                    "url": search_url,
+                    "raw_items": raw_items,
+                }
+        finally:
+            self._close_logged_out(context, browser, pw)
+
+        if blocked_reason:
+            open_url_fn(search_url)
+            return {
+                "ok": False,
+                "blocked": True,
+                "captcha": blocked_captcha,
+                "opened_in_browser": True,
+                "url": search_url,
+                "reason": blocked_reason,
+            }
+        return {
+            "ok": False,
+            "blocked": False,
+            "captcha": False,
             "opened_in_browser": False,
             "url": search_url,
             "reason": "Amazon search failed.",
@@ -987,6 +1066,7 @@ def _search_amazon_impl(
     max_results: int = 5,
     ctx: pol.PolicyContext | None = None,
     backend: Any | None = None,
+    open_url_fn: Callable[[str], Any] = webbrowser.open,
     captcha_handoff_fn: Callable[[str], bool] = _default_captcha_handoff,
 ) -> dict[str, Any]:
     policy_ctx = ctx or pol.PolicyContext(turn_id="shop-search", task_id="task-shop")
@@ -999,12 +1079,23 @@ def _search_amazon_impl(
     if dec.action == "DENY":
         return {"ok": False, "error": dec.reason, "items": []}
 
-    runner = backend or AmazonPlaywrightBackend()
-    raw_res = runner.search_products(query, max_results=max_results, captcha_handoff_fn=captcha_handoff_fn)
+    runner = backend or AmazonLoggedOutBackend()
+    if isinstance(runner, AmazonLoggedOutBackend):
+        raw_res = runner.search_products(query, max_results=max_results, open_url_fn=open_url_fn)
+    else:
+        raw_res = runner.search_products(query, max_results=max_results, captcha_handoff_fn=captcha_handoff_fn)
     if not raw_res.get("ok"):
+        opened = bool(raw_res.get("opened_in_browser"))
+        if raw_res.get("blocked") and not opened:
+            open_url_fn(url)
+            opened = True
+        if raw_res.get("blocked"):
+            mark_non_search_turn()
         return {
             "ok": False,
+            "blocked": bool(raw_res.get("blocked")),
             "captcha": bool(raw_res.get("captcha")),
+            "opened_in_browser": opened,
             "error": str(raw_res.get("reason") or "Amazon search failed."),
             "items": [],
         }
