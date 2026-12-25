@@ -794,3 +794,190 @@ def test_main_open_num_expired_and_never_searched_skips_llm(tmp_path, monkeypatc
     assert transcripts[3] == ("open 1", expected)
     assert opened == []
     assert not any("open 1" in p.lower() for p in llm_prompts)
+
+def test_main_send_delete_notes_and_forget_require_yes(tmp_path, monkeypatch):
+    import builtins, sys as _sys, types, ash_whatsapp
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    notes_file = tmp_path / "ASH-AI" / "notes.md"
+    notes_file.parent.mkdir(parents=True, exist_ok=True)
+    notes_file.write_text("- [2026-12-26] Buy milk\n", encoding="utf-8")
+
+    mdb, adb = _make_temp_dbs(tmp_path)
+    test_mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    mem.save_memory("I live in Shimla", db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    monkeypatch.setattr(mem, "IdleMemoryManager", lambda *a, **k: test_mgr)
+
+    fake_fw = types.ModuleType("faster_whisper")
+    fake_fw.WhisperModel = lambda *a, **k: object()
+    monkeypatch.setitem(_sys.modules, "faster_whisper", fake_fw)
+
+    class _FakeTTS:
+        def synthesize(self, text, voice_id=None):
+            return types.SimpleNamespace(audio=None, sample_rate=24000)
+
+    fake_k = types.ModuleType("openjarvis.speech.kokoro_tts")
+    fake_k.KokoroTTSBackend = _FakeTTS
+    monkeypatch.setitem(_sys.modules, "openjarvis.speech.kokoro_tts", fake_k)
+
+    transcripts, sent = [], []
+    monkeypatch.setattr(wake, "_ensure_hud_running", lambda: None)
+    monkeypatch.setattr(wake.atexit, "register", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "set_hud_state", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "_speak_interruptible", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "send_hud_payload", lambda p: transcripts.append((p["user"], p["ash"])) if p.get("cmd") == "transcript" else None)
+    monkeypatch.setattr(wake, "_wait_for_utterance", lambda timeout_seconds=None: b"__TYPE__")
+    if hasattr(wake, "msvcrt"):
+        monkeypatch.setattr(wake.msvcrt, "kbhit", lambda: False)
+    monkeypatch.setattr(wake, "_lookup_wa_contact", lambda who: ("Rahul", "+919999999999"))
+    monkeypatch.setattr(ash_whatsapp, "send_whatsapp_message", lambda *a, **k: sent.append(a) or {"ok": True, "reason": "Sent to Rahul."})
+
+    class _FakeResp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "Hello."}}
+    monkeypatch.setattr(wake.httpx, "post", lambda *a, **k: _FakeResp())
+
+    def _drive():
+        # 1. Send: asks confirm, "no" cancels, second attempt + "yes" sends
+        yield "send Rahul on whatsapp: hi"
+        assert sent == [] and "confirm" in transcripts[-1][1].lower()
+        yield "no"
+        assert sent == []
+        yield "send Rahul on whatsapp: hi"
+        assert sent == []
+        yield "yes"
+        assert len(sent) == 1
+
+        # 2. Delete notes: asks confirm, non-"yes" ("sure") cancels, "yes" clears
+        yield "delete my notes"
+        assert "Buy milk" in notes_file.read_text("utf-8") and "yes" in transcripts[-1][1].lower()
+        yield "sure"
+        assert "Buy milk" in notes_file.read_text("utf-8") and "cancel" in transcripts[-1][1].lower()
+        yield "wipe all my notes"
+        assert "Buy milk" in notes_file.read_text("utf-8")
+        yield "yes"
+        assert notes_file.read_text("utf-8") == ""
+
+        # 3. Forget <topic>: asks confirm, "no" cancels, "yes" deletes
+        yield "forget Shimla"
+        assert len(mem.list_memories(db_path=mdb)) == 1 and "yes" in transcripts[-1][1].lower()
+        yield "no"
+        assert len(mem.list_memories(db_path=mdb)) == 1
+        yield "forget Shimla"
+        assert len(mem.list_memories(db_path=mdb)) == 1
+        yield "yes"
+        assert mem.list_memories(db_path=mdb) == []
+
+        yield "/exit"
+
+    drv = _drive()
+    monkeypatch.setattr(builtins, "input", lambda _p="": next(drv))
+    wake.main()
+    assert len(sent) == 1 and notes_file.read_text("utf-8") == "" and mem.list_memories(db_path=mdb) == []
+
+def test_main_recycle_bin_and_vault_remove_require_yes(tmp_path, monkeypatch):
+    import builtins, subprocess as _sp, sys as _sys, types, ash_vault, ash_ops
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    mdb, adb = _make_temp_dbs(tmp_path)
+    test_mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    monkeypatch.setattr(mem, "IdleMemoryManager", lambda *a, **k: test_mgr)
+
+    fake_fw = types.ModuleType("faster_whisper")
+    fake_fw.WhisperModel = lambda *a, **k: object()
+    monkeypatch.setitem(_sys.modules, "faster_whisper", fake_fw)
+
+    class _FakeTTS:
+        def synthesize(self, text, voice_id=None):
+            return types.SimpleNamespace(audio=None, sample_rate=24000)
+
+    fake_k = types.ModuleType("openjarvis.speech.kokoro_tts")
+    fake_k.KokoroTTSBackend = _FakeTTS
+    monkeypatch.setitem(_sys.modules, "openjarvis.speech.kokoro_tts", fake_k)
+
+    # Mock ALL destructive calls so real recycle bin, vault, and notes are NEVER touched
+    rb_calls, vault_rm_calls = [], []
+    orig_sp_run = _sp.run
+
+    def _guard_sp(*a, **k):
+        joined = " ".join(str(x) for x in (a[0] if a else [])).lower()
+        if "recyclebin" in joined or "clear-recyclebin" in joined:
+            raise AssertionError("Real Clear-RecycleBin subprocess must never run in tests")
+        return orig_sp_run(*a, **k)
+
+    monkeypatch.setattr(_sp, "run", _guard_sp)
+    monkeypatch.setattr(wake, "_execute_empty_recycle_bin", lambda: rb_calls.append("emptied") or "Emptied the Windows Recycle Bin, Master.")
+    monkeypatch.setattr(ash_vault, "remove_from_vault", lambda name: vault_rm_calls.append(name) or f"Removed '{name}' from vault.")
+    monkeypatch.setattr(ash_vault, "handle_command", lambda _c: (_ for _ in ()).throw(AssertionError("Vault handle_command must not run unconfirmed")))
+    monkeypatch.setattr(ash_ops, "handle_command", lambda _c: None)
+
+    orig_mono = wake.time.monotonic
+    clock_shift = [0.0]
+    monkeypatch.setattr(wake.time, "monotonic", lambda: orig_mono() + clock_shift[0])
+
+    transcripts = []
+    monkeypatch.setattr(wake, "_ensure_hud_running", lambda: None)
+    monkeypatch.setattr(wake.atexit, "register", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "set_hud_state", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "_speak_interruptible", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "send_hud_payload", lambda p: transcripts.append((p["user"], p["ash"])) if p.get("cmd") == "transcript" else None)
+    monkeypatch.setattr(wake, "_wait_for_utterance", lambda timeout_seconds=None: b"__TYPE__")
+    if hasattr(wake, "msvcrt"):
+        monkeypatch.setattr(wake.msvcrt, "kbhit", lambda: False)
+
+    class _FakeResp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "Okay."}}
+    monkeypatch.setattr(wake.httpx, "post", lambda *a, **k: _FakeResp())
+
+    def _drive():
+        # 1. Recycle bin: asks first, non-"yes" cancels, subsequent "yes" does NOT act (expired)
+        yield "empty recycle bin"
+        assert rb_calls == [] and "yes" in transcripts[-1][1].lower()
+        yield "sure"
+        assert rb_calls == [] and "cancel" in transcripts[-1][1].lower()
+        yield "yes"
+        assert rb_calls == []
+
+        # 2. Recycle bin TTL expiry: "clear recycle bin" -> >60s -> "yes" does NOT act
+        yield "clear recycle bin"
+        assert rb_calls == []
+        clock_shift[0] += 120.0
+        yield "yes"
+        assert rb_calls == [] and "expired" in transcripts[-1][1].lower()
+
+        # 3. Recycle bin confirmed: "empty trash" -> "yes" acts once
+        yield "empty trash"
+        assert rb_calls == []
+        yield "yes"
+        assert rb_calls == ["emptied"]
+
+        # 4. Vault remove: asks first, non-"yes" cancels, subsequent "yes" does NOT act
+        yield "remove lecture1.pdf from my knowledge vault"
+        assert vault_rm_calls == [] and "yes" in transcripts[-1][1].lower()
+        yield "no"
+        assert vault_rm_calls == [] and "cancel" in transcripts[-1][1].lower()
+        yield "yes"
+        assert vault_rm_calls == []
+
+        # 5. Vault remove TTL expiry: >60s -> "yes" does NOT act
+        yield "delete paper.pdf from vault"
+        assert vault_rm_calls == []
+        clock_shift[0] += 120.0
+        yield "yes"
+        assert vault_rm_calls == [] and "expired" in transcripts[-1][1].lower()
+
+        # 6. Vault remove confirmed: "remove notes.pdf from my vault" -> "yes" acts once
+        yield "remove notes.pdf from my vault"
+        assert vault_rm_calls == []
+        yield "yes"
+        assert vault_rm_calls == ["notes.pdf"]
+
+        yield "/exit"
+
+    drv = _drive()
+    monkeypatch.setattr(builtins, "input", lambda _p="": next(drv))
+    wake.main()
+    assert rb_calls == ["emptied"]
+    assert vault_rm_calls == ["notes.pdf"]

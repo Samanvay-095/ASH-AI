@@ -1557,10 +1557,7 @@ def _ask_llm_fast(
         print("\n=== ASH NOTES (latest 10) ===\n" + "\n".join(_nlines[-10:]), flush=True)
         return f"You have {len(_nlines)} saved note(s), Master. Printed the latest in the terminal."
 
-    if re.search(r"\b(?:clear|delete|wipe)\s+(?:all\s+)?(?:my\s+)?notes\b", _low_nl):
-        if _notes_file.exists():
-            _notes_file.write_text("", encoding="utf-8")
-        return "Cleared your saved notes, Master."
+    # Clearing/deleting notes requires confirmation in process_user_turn().
 
     # Background Timers & Reminders ("set a timer for 10 sec", "remind me in 5 min to stretch", "cancel timers")
     if re.search(r"\b(?:cancel|clear|stop)\s+(?:all\s+)?(?:my\s+)?timers?\b", _low_nl):
@@ -14893,12 +14890,7 @@ def _ask_llm_fast(
             return f"Your Recycle Bin has {_rbout}, Master."
         return "Master, I couldn't inspect the Recycle Bin right now."
 
-    if re.search(r"\b(?:empty\s+recycle\s+bin|clear\s+recycle\s+bin|empty\s+trash)\b", _low_nl):
-        _rerb = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],
-            capture_output=True, text=True, timeout=8, creationflags=0x08000000,
-        )
-        return "Emptied the Windows Recycle Bin, Master." if _rerb.returncode == 0 else "Master, I couldn't empty the Recycle Bin."
+    # Emptying Recycle Bin requires confirmation in process_user_turn() via _execute_empty_recycle_bin().
 
     # Active Window & Audio Device Inspector ("active window", "audio device", "output device")
     if re.search(r"\b(?:active\s+window|what\s+window\s+is\s+open|current\s+window)\b", _low_nl):
@@ -16122,6 +16114,14 @@ def _try_fast_action(command: str) -> str | None:
     return None
 
 
+def _execute_empty_recycle_bin() -> str:
+    _rerb = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],
+        capture_output=True, text=True, timeout=8, creationflags=0x08000000,
+    )
+    return "Emptied the Windows Recycle Bin, Master." if _rerb.returncode == 0 else "Master, I couldn't empty the Recycle Bin."
+
+
 def process_user_turn(
     command: str,
     state: dict,
@@ -16152,6 +16152,9 @@ def process_user_turn(
     state.setdefault("pending_shop", None)
     state.setdefault("pending_screen", None)
     state.setdefault("pending_forget", None)
+    state.setdefault("pending_delete_notes", None)
+    state.setdefault("pending_empty_recycle_bin", None)
+    state.setdefault("pending_vault_remove", None)
     if memory_manager is not None:
         state["memory_mgr"] = memory_manager
     elif state.get("memory_mgr") is None:
@@ -16266,6 +16269,58 @@ def process_user_turn(
             reply = "Kept your saved memories unchanged, Master."
         else:
             state["pending_forget"] = None
+
+    if reply is None and state["pending_delete_notes"] is not None:
+        pn = state["pending_delete_notes"]
+        state["pending_delete_notes"] = None
+        if low_cmd == "yes":
+            _nf_del = Path(pn["path"])
+            if _nf_del.exists():
+                _nf_del.write_text("", encoding="utf-8")
+            reply = "Cleared your saved notes, Master."
+        else:
+            reply = "Cancelled clearing your saved notes, Master."
+
+    if reply is None and re.search(r"\b(?:clear|delete|wipe)\s+(?:all\s+)?(?:my\s+)?notes\b", low_cmd):
+        _nf_path = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ASH-AI" / "notes.md"
+        state["pending_delete_notes"] = {"path": str(_nf_path)}
+        reply = "Are you sure you want to delete your saved notes? Say yes to confirm."
+
+    if reply is None and state["pending_empty_recycle_bin"] is not None:
+        prb = state["pending_empty_recycle_bin"]
+        state["pending_empty_recycle_bin"] = None
+        _rb_expired = (time.monotonic() - float(prb.get("created_at", 0.0))) > 60.0
+        if low_cmd == "yes":
+            if _rb_expired:
+                reply = "That Recycle Bin confirmation expired. Please ask again if you still want to empty it, Master."
+            else:
+                reply = _execute_empty_recycle_bin()
+        else:
+            reply = "Cancelled emptying the Recycle Bin, Master."
+
+    if reply is None and state["pending_vault_remove"] is not None:
+        pvr = state["pending_vault_remove"]
+        state["pending_vault_remove"] = None
+        _vr_expired = (time.monotonic() - float(pvr.get("created_at", 0.0))) > 60.0
+        if low_cmd == "yes":
+            if _vr_expired:
+                reply = "That vault removal confirmation expired. Please ask again if you still want to remove it, Master."
+            else:
+                import ash_vault as _av_rm
+                reply = _av_rm.remove_from_vault(pvr["target"])
+        else:
+            reply = "Cancelled removing from your knowledge vault, Master."
+
+    if reply is None and re.search(r"\b(?:(?:empty|clear)\s+(?:the\s+|my\s+)?recycle\s+bin|empty\s+(?:the\s+|my\s+)?trash)\b", low_cmd):
+        state["pending_empty_recycle_bin"] = {"created_at": time.monotonic()}
+        reply = "Are you sure you want to permanently empty the Recycle Bin? Say yes to confirm."
+
+    if reply is None:
+        _m_vrm = re.match(r"^(?:remove|delete)\s+(.+?)\s+from\s+(?:my\s+)?(?:knowledge\s+)?vault$", command.strip(" .?!"), re.I)
+        if _m_vrm:
+            _vtarget = _m_vrm.group(1).strip()
+            state["pending_vault_remove"] = {"target": _vtarget, "created_at": time.monotonic()}
+            reply = f"Are you sure you want to remove '{_vtarget}' from your knowledge vault? Say yes to confirm."
 
     if reply is None:
         if low_cmd in ("forget that", "forget last memory", "forget that memory"):
