@@ -16301,9 +16301,12 @@ def process_user_turn(
         elif _c_act == "cancelled" and _c_val:
             reply = _c_val
 
+    _orig_command = command
     _is_open_num = bool(re.match(r'^open\s+\d+$', command.strip(), re.I))
+    _norm_safe_auto = False
     if reply is None and not _clarify_just_confirmed and not _is_open_num:
         _norm = _understand.normalize_command(command)
+        _norm_safe_auto = (not _norm.changed) and bool(_norm.safe_auto_run) and (not _norm.needs_clarify)
         if _norm.changed and _norm.needs_clarify:
             reply = clarifier.ask_once(
                 _norm.normalized,
@@ -16401,14 +16404,14 @@ def process_user_turn(
     if reply is None:
         reply = _fast_action(command)
 
-    if reply is None and not _clarify_just_confirmed:
+    if reply is None and not _clarify_just_confirmed and not _is_open_num and not _norm_safe_auto:
         _guess = _understand.guess_intent_with_llm(command, llm_fn=llm_guess_fn)
-        if _guess is not None:
+        if _guess is not None and _guess.canonical_command.strip().lower() != _orig_command.strip().lower():
             reply = clarifier.ask_once(
                 _guess.canonical_command,
                 intent=_guess.intent,
                 is_write=_guess.is_write,
-                original=command,
+                original=_orig_command,
             )
 
     if reply is None:
