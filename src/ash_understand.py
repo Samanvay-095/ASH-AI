@@ -127,10 +127,60 @@ _LLM_HINT_WORDS = (
 # Patterns that indicate an LLM is falsely claiming a tool action succeeded in chat-only mode
 _FAKE_TOOL_CLAIM_PATTERNS = (
     re.compile(r"^\s*done\b(?:[,\s]+master)?[.!\s]*$", re.I),
-    re.compile(r"\bi(?:'ve|\s+have)\s+(?:searched\s+amazon|sent\s+(?:the\s+|your\s+)?(?:whatsapp|message)|added\s+(?:it|that|the\s+item)\s+to\s+(?:your\s+)?cart|opened\s+(?:the\s+link|amazon|it)|saved\s+(?:your\s+|the\s+)?(?:note|brand|memory)|deleted\s+(?:it|that))\b", re.I),
     re.compile(r"\b(?:here\s+are|found)\s+\d+\s+amazon(?:\.in)?\s+(?:options|results|picks)\b", re.I),
     re.compile(r"\badded\s+to\s+(?:your\s+)?amazon(?:\.in)?\s+cart\b", re.I),
     re.compile(r"\bsent\s+your\s+whatsapp\s+message\b", re.I),
+    # Past / present-perfect claims ("I've verified...", "I committed...", "I have saved...")
+    re.compile(
+        r"\bi(?:'ve|\s+have|\s+just|\s+already)?\s+(?:just\s+|already\s+|now\s+|successfully\s+)?"
+        r"(?:verified|prepared\s+to\s+(?:commit|push|run|save|delete|send|open|sync|update|change|configure)|"
+        r"configured|committed|pushed|pulled|synced|backed\s+up|saved|remembered|noted\s+(?:that|it|this)|"
+        r"recorded|logged|stored|deleted|removed|cleared|wiped|erased|sent|emailed|messaged|texted|"
+        r"opened|launched|started|stopped|closed|killed|restarted|shut\s+down|ran|executed|patched|"
+        r"edited|modified|updated|changed|created|installed|uninstalled|scheduled|"
+        r"added\s+(?:it|that|this|the\s+\w+)\s+to|ordered|bought|purchased|posted|published|submitted|"
+        r"searched\s+amazon|emptied|restored|reverted|reset)\b",
+        re.I,
+    ),
+    # Future / intent claims ("I'll configure...", "I will remember...", "I'm going to commit...", "Let me save...")
+    re.compile(
+        r"\b(?:i(?:'ll|\s+will|\s*'m\s+going\s+to|\s+am\s+going\s+to)|let\s+me)\s+(?:now\s+|go\s+ahead\s+and\s+)?"
+        r"(?:verify|prepare\s+to\s+(?:commit|push|run|save|delete|send|open|sync|update|change|configure)|"
+        r"configure|commit|push|pull|sync|back\s+up|save|remember|note\s+(?:that|it|this)|record|log|store|"
+        r"delete|remove|clear|wipe|erase|send|email|message|text|open|launch|start|stop|close|kill|restart|"
+        r"shut\s+down|run|execute|fix|patch|edit|modify|update|change|create|write\s+(?:the\s+|that\s+|this\s+|to\s+)?file|"
+        r"install|uninstall|set\s+up|schedule|add\s+(?:it|that|this|the\s+\w+)\s+to|order|buy|purchase|"
+        r"post|publish|submit|search\s+amazon|empty|restore|revert|reset)\b",
+        re.I,
+    ),
+    # Present-progressive claims ("I'm saving...", "I am configuring...", "Opening the first link now...")
+    re.compile(
+        r"\bi(?:'m|\s+am)\s+(?:now\s+|currently\s+|just\s+)?"
+        r"(?:verifying|preparing\s+to\s+(?:commit|push|run|save|delete|send|open|sync|update|change|configure)|"
+        r"configuring|committing|pushing|pulling|syncing|backing\s+up|saving|remembering|noting|recording|"
+        r"logging|storing|deleting|removing|clearing|wiping|erasing|sending|emailing|messaging|texting|"
+        r"opening|launching|starting|stopping|closing|killing|restarting|shutting\s+down|running|executing|"
+        r"patching|editing|modifying|updating|changing|creating|installing|uninstalling|setting\s+up|"
+        r"scheduling|adding\s+(?:it|that|this|the\s+\w+)\s+to|ordering|buying|purchasing|posting|publishing|"
+        r"submitting|searching|emptying|restoring|reverting|resetting)\b",
+        re.I,
+    ),
+    re.compile(
+        r"(?:^|[.!?]\s+)(?:opening|configuring|committing|pushing|syncing|saving|deleting|removing|clearing|"
+        r"wiping|sending|emailing|launching|closing|running|executing|updating|changing|creating|installing|"
+        r"scheduling|emptying|restoring|preparing\s+to\s+(?:commit|push|run|save|delete|send))\s+"
+        r"(?:your|my|it\b|that\b|this\b|now\b|the\s+(?:first|second|third|link|file|repo|app|browser|notes?|"
+        r"changes?|commit|tests?|recycle|vault|git|config|settings?|message|email|page|window|tab))\b",
+        re.I,
+    ),
+    # Passive completion claims ("Your settings have been updated", "The commit has been prepared")
+    re.compile(
+        r"\b(?:your|the)\s+(?:changes?|files?|notes?|settings?|rules?|config|memory|memories|message|email|"
+        r"commit|tests?|repo|vault|recycle\s+bin|reminder|timer)\s+(?:has|have)\s+been\s+"
+        r"(?:saved|committed|pushed|synced|updated|configured|changed|deleted|removed|cleared|wiped|sent|"
+        r"verified|remembered|backed\s+up|created|restored|reset|scheduled|prepared)\b",
+        re.I,
+    ),
 )
 
 _STOP_GROUND_WORDS = frozenset({"a", "an", "the", "to", "of", "for", "in", "on", "at", "by", "or", "and"})
@@ -575,10 +625,7 @@ def finalize_chat_only_reply(reply: str) -> str:
     if not text:
         return "I didn't understand that, Master. [no action taken]"
     if any(p.search(text) for p in _FAKE_TOOL_CLAIM_PATTERNS):
-        return (
-            "I couldn't run that action automatically, so nothing was changed, Master. "
-            "[no action taken]"
-        )
+        return "I can't do that from chat. Nothing was done. [no action taken]"
     if "[no action taken]" not in text.lower():
         return f"{text} [no action taken]"
     return text

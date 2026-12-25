@@ -15958,14 +15958,16 @@ def _ask_llm_fast(
     if use_heavy:
         heavy_reply = _ask_heavy_brain(history, command, live_ctx=(live_ctx or ephemeral_ctx))
         if heavy_reply:
-            return heavy_reply
+            import ash_understand as _und_hv
+            return _und_hv.finalize_chat_only_reply(heavy_reply)
 
     sys_msg = {
         "role": "system",
         "content": (
             "You are Ash (ASH AI), Master's concise JARVIS-like assistant on Windows 11. "
             "Always address the user as Master. Reply in 1-2 short natural spoken sentences "
-            "(under 30 words), no markdown or bullets." + _load_compact_memory() + _watch_context_prompt()
+            "(under 30 words), no markdown or bullets."
+            " You are in chat-only mode: you cannot run commands, commit, save, change, delete, send, or remember anything from chat. Never claim you did, are doing, or will do any action." + _load_compact_memory() + _watch_context_prompt()
         ),
     }
     if live_ctx:

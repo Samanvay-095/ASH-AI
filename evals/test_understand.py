@@ -128,11 +128,11 @@ def test_chat_only_reply_adds_no_action_taken_and_blocks_fake_done():
 
     fake_done = und.finalize_chat_only_reply("Done, Master.")
     assert "[no action taken]" in fake_done
-    assert "nothing was changed" in fake_done.lower()
+    assert fake_done == "I can't do that from chat. Nothing was done. [no action taken]"
 
     fake_search = und.finalize_chat_only_reply("Here are 5 Amazon.in options for highlighter, Master.")
     assert "[no action taken]" in fake_search
-    assert "nothing was changed" in fake_search.lower()
+    assert fake_search == "I can't do that from chat. Nothing was done. [no action taken]"
 import ash_wake as wake
 
 
@@ -314,7 +314,7 @@ def test_wake_chat_only_reply_cannot_claim_done():
         **deps,
     )
     assert "[no action taken]" in rep
-    assert "nothing was changed" in rep.lower()
+    assert rep == "I can't do that from chat. Nothing was done. [no action taken]"
     assert not rep.lower().startswith("done")
 
 

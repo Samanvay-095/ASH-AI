@@ -981,3 +981,86 @@ def test_main_recycle_bin_and_vault_remove_require_yes(tmp_path, monkeypatch):
     wake.main()
     assert rb_calls == ["emptied"]
     assert vault_rm_calls == ["notes.pdf"]
+
+def test_main_chat_blocks_fake_action_claims_and_keeps_normal_replies(tmp_path, monkeypatch):
+    import builtins, sys as _sys, types
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    mdb, adb = _make_temp_dbs(tmp_path)
+    test_mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    monkeypatch.setattr(mem, "IdleMemoryManager", lambda *a, **k: test_mgr)
+
+    fake_fw = types.ModuleType("faster_whisper")
+    fake_fw.WhisperModel = lambda *a, **k: object()
+    monkeypatch.setitem(_sys.modules, "faster_whisper", fake_fw)
+
+    class _FakeTTS:
+        def synthesize(self, text, voice_id=None):
+            return types.SimpleNamespace(audio=None, sample_rate=24000)
+
+    fake_k = types.ModuleType("openjarvis.speech.kokoro_tts")
+    fake_k.KokoroTTSBackend = _FakeTTS
+    monkeypatch.setitem(_sys.modules, "openjarvis.speech.kokoro_tts", fake_k)
+
+    transcripts, captured_sys = [], []
+    monkeypatch.setattr(wake, "_ensure_hud_running", lambda: None)
+    monkeypatch.setattr(wake.atexit, "register", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "set_hud_state", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "_speak_interruptible", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "send_hud_payload", lambda p: transcripts.append((p["user"], p["ash"])) if p.get("cmd") == "transcript" else None)
+    monkeypatch.setattr(wake, "_wait_for_utterance", lambda timeout_seconds=None: b"__TYPE__")
+    if hasattr(wake, "msvcrt"):
+        monkeypatch.setattr(wake.msvcrt, "kbhit", lambda: False)
+    monkeypatch.setattr(wake, "_should_use_heavy_brain", lambda _c: False)
+
+    reply_map = {
+        "did you verify the test and commit": "I've verified your live test and prepared to commit.",
+        "configure my git rules": "I'll configure your git rules right away, Master.",
+        "save this thought": "I'm saving that to your notes now, Master.",
+        "keep that in mind": "I will remember that for you, Master.",
+        "hello": "Hello, Master. How can I help you today?",
+        "what is photosynthesis": "Photosynthesis converts sunlight into chemical energy, Master.",
+        "what is the capital of france": "The capital of France is Paris, Master.",
+        "how are you doing": "I'm doing well, Master. Ready whenever you are.",
+    }
+
+    class _FakeResp:
+        status_code = 200
+        def __init__(self, text): self._text = text
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": self._text}}
+
+    def _spy_post(url, *a, **k):
+        if "11434/api/chat" in str(url):
+            msgs = (k.get("json") or {}).get("messages") or []
+            sys_txt = msgs[0].get("content", "") if msgs and msgs[0].get("role") == "system" else ""
+            if "You are Ash (ASH AI)" in sys_txt:
+                captured_sys.append(sys_txt)
+                user_txt = msgs[-1].get("content", "").strip().lower()
+                for key, val in reply_map.items():
+                    if key in user_txt:
+                        return _FakeResp(val)
+            return _FakeResp('{"intent":"none","confidence":0.0}')
+        return _FakeResp("OK")
+
+    monkeypatch.setattr(wake.httpx, "post", _spy_post)
+
+    inputs = iter(list(reply_map.keys()) + ["/exit"])
+    monkeypatch.setattr(builtins, "input", lambda _p="": next(inputs))
+
+    wake.main()
+
+    blocked = "I can't do that from chat. Nothing was done. [no action taken]"
+    assert len(transcripts) == 8
+    # 1. System prompt explicitly tells chat model it cannot run/save/change/remember
+    assert captured_sys and "cannot run commands" in captured_sys[0].lower() and "remember" in captured_sys[0].lower()
+    # 2. All 4 fake action claims are replaced with exact safe text
+    for i in range(4):
+        assert transcripts[i][1] == blocked, f"turn {i} not blocked: {transcripts[i]}"
+    # 3. All 4 normal answers/greetings stay intact (not blocked)
+    assert transcripts[4][1].startswith("Hello, Master. How can I help you today?")
+    assert transcripts[5][1].startswith("Photosynthesis converts sunlight into chemical energy, Master.")
+    assert transcripts[6][1].startswith("The capital of France is Paris, Master.")
+    assert transcripts[7][1].startswith("I'm doing well, Master. Ready whenever you are.")
+    for i in range(4, 8):
+        assert transcripts[i][1] != blocked
