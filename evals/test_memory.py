@@ -721,3 +721,76 @@ def test_exact_send_delete_forget_still_require_confirm(tmp_path):
     assert target.exists()
     ok, msg = pol.safe_delete(target, ctx=pol.PolicyContext(allowed_roots=(tmp_path,)), approved=False)
     assert ok is False and "confirmation required" in msg.lower() and target.exists()
+
+def test_main_open_num_expired_and_never_searched_skips_llm(tmp_path, monkeypatch):
+    import builtins, sys as _sys, types, ash_shop
+    mdb, adb = _make_temp_dbs(tmp_path)
+    test_mgr = mem.IdleMemoryManager(db_path=mdb, audit_db=adb, embed_fn=_fake_embed)
+    monkeypatch.setattr(mem, "IdleMemoryManager", lambda *a, **k: test_mgr)
+
+    fake_fw = types.ModuleType("faster_whisper")
+    fake_fw.WhisperModel = lambda *a, **k: object()
+    monkeypatch.setitem(_sys.modules, "faster_whisper", fake_fw)
+
+    class _FakeTTS:
+        def synthesize(self, text, voice_id=None):
+            return types.SimpleNamespace(audio=None, sample_rate=24000)
+
+    fake_k = types.ModuleType("openjarvis.speech.kokoro_tts")
+    fake_k.KokoroTTSBackend = _FakeTTS
+    monkeypatch.setitem(_sys.modules, "openjarvis.speech.kokoro_tts", fake_k)
+
+    transcripts = []
+    monkeypatch.setattr(wake, "_ensure_hud_running", lambda: None)
+    monkeypatch.setattr(wake.atexit, "register", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "set_hud_state", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "_speak_interruptible", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "send_hud_payload", lambda p: transcripts.append((p["user"], p["ash"])) if p.get("cmd") == "transcript" else None)
+    monkeypatch.setattr(wake, "_wait_for_utterance", lambda timeout_seconds=None: b"__TYPE__")
+    if hasattr(wake, "msvcrt"):
+        monkeypatch.setattr(wake.msvcrt, "kbhit", lambda: False)
+
+    # Simulate fresh boot with no prior search
+    ash_shop._LAST_SEARCH_CACHE = []
+    ash_shop._LAST_SEARCH_OPEN_ACTIVE = False
+    ash_shop._LAST_SEARCH_TS = 0.0
+
+    opened = []
+    fake_items = [{"asin": "B00PENS001", "title": "Blue Gel Pens", "url": "https://www.amazon.in/dp/B00PENS001"}]
+    orig_handle = ash_shop.handle_shop_command
+
+    def _fake_handle(cmd, *a, **k):
+        if "search" in cmd.lower():
+            ash_shop.set_last_search_results(fake_items)
+            return "Found 1 smart Amazon.in pick for 'pens'. Say 'open 1' to open."
+        return orig_handle(cmd, open_url_fn=lambda url: opened.append(url) or True)
+
+    monkeypatch.setattr(ash_shop, "handle_shop_command", _fake_handle)
+
+    llm_prompts = []
+    class _FakeResp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "Hello."}}
+
+    def _spy_post(*a, **k):
+        msgs = (k.get("json") or {}).get("messages") or []
+        if msgs:
+            llm_prompts.append(msgs[-1].get("content", ""))
+        return _FakeResp()
+
+    monkeypatch.setattr(wake.httpx, "post", _spy_post)
+
+    inputs = iter(["open 1", "amazon search pens", "hi", "open 1", "/exit"])
+    monkeypatch.setattr(builtins, "input", lambda _p="": next(inputs))
+
+    wake.main()
+
+    expected = "That search has expired. Please search again. [no action taken]"
+    assert len(transcripts) == 4
+    # Case 1: never searched -> fixed text, no open, no LLM call
+    assert transcripts[0] == ("open 1", expected)
+    # Case 2: search -> "hi" -> "open 1" -> fixed text, no open, no LLM call
+    assert transcripts[3] == ("open 1", expected)
+    assert opened == []
+    assert not any("open 1" in p.lower() for p in llm_prompts)

@@ -16414,6 +16414,17 @@ def process_user_turn(
                 original=_orig_command,
             )
 
+    if reply is None and _is_open_num:
+        import ash_shop as _shop_chk
+        _has_active_search = bool(
+            getattr(_shop_chk, "_LAST_SEARCH_OPEN_ACTIVE", False)
+            and getattr(_shop_chk, "_LAST_SEARCH_CACHE", None)
+            and (time.monotonic() - float(getattr(_shop_chk, "_LAST_SEARCH_TS", 0.0)))
+            <= float(getattr(_shop_chk, "_SEARCH_CACHE_TTL_S", 1800.0))
+        )
+        if not _has_active_search:
+            reply = "That search has expired. Please search again. [no action taken]"
+
     if reply is None:
         if False:  # confirmed commands follow the same path as typed ones
             reply = _understand.unclear_command_reply()
