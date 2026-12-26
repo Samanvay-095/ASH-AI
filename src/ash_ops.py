@@ -1519,6 +1519,11 @@ def handle_command(command: str) -> str | None:
     m_note = re.match(r"^(?:take\s+a\s+note|add\s+(?:to\s+)?notes?|quick\s+note|note\s+down|save\s+note)\s*[:,-]?\s+(.+)$", command.strip(), re.IGNORECASE)
     if m_note:
         note_body = m_note.group(1).strip()
+        try:
+            import ash_memory as _am_ops
+            note_body = _am_ops.scrub_secrets(note_body)
+        except Exception:
+            pass
         NOTES_FILE.parent.mkdir(parents=True, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         with NOTES_FILE.open("a", encoding="utf-8") as f:

@@ -230,6 +230,14 @@ def _upsert_source_chunks(
     if row:
         _delete_source(conn, row[0])
 
+    try:
+        import ash_memory as _am_v
+        title = _am_v.scrub_secrets(str(title))
+        path_or_url = _am_v.scrub_secrets(str(path_or_url))
+        chunks = [(loc, _am_v.scrub_secrets(str(content))) for loc, content in chunks]
+    except Exception:
+        pass
+
     now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur = conn.execute(
         "INSERT INTO sources (source_key, title, kind, path_or_url, mtime, size_bytes, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",

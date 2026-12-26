@@ -104,12 +104,21 @@ def _row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     }
 
 
+
+def _scrub_task_text(text: str) -> str:
+    try:
+        import ash_memory as _am_t
+        return _am_t.scrub_secrets(str(text))
+    except Exception:
+        return str(text)
+
 def create_task(
     goal: str,
     plan: list[str] | None = None,
     workspace: str | Path | None = None,
     db_path: Path | None = None,
 ) -> dict[str, Any]:
+    goal = _scrub_task_text(goal)
     task_id = f"task-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
     now = _utc_now()
     ws = str(pol.canonicalize_path(workspace)) if workspace else str(pol.REPO_ROOT)

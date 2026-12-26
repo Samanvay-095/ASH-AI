@@ -647,6 +647,15 @@ class IdleMemoryManager:
     def pending_count(self) -> int:
         return len(self._queue)
 
+    def drop_last_pending(self) -> str | None:
+        """Drop only the newest queued fact waiting to be saved; return what was dropped or None."""
+        for idx in range(len(self._queue) - 1, -1, -1):
+            cands = extract_user_memory_candidates(self._queue[idx])
+            if cands:
+                self._queue.pop(idx)
+                return cands[-1]
+        return None
+
     def enqueue_user_turn(self, text: str, *, source: str = "user", ash_reply: str = "") -> bool:
         """Accept ONLY user's own words; skip next reply if user or ASH just mentioned OTP/PIN/password."""
         if source != "user" or _is_untrusted_text(text):

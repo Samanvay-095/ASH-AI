@@ -244,14 +244,30 @@ def record_confidence_mistake(
     """Append a real-world wrong-confidence case for regression testing."""
     target = log_path or (Path(r"C:\Users\krish\ASH-AI\evals") / "confidence_mistakes.jsonl")
     target.parent.mkdir(parents=True, exist_ok=True)
+    def _scrub_obj(val: Any) -> Any:
+        try:
+            import ash_memory as _am_c
+            _sc = _am_c.scrub_secrets
+        except Exception:
+            return val
+        if isinstance(val, str):
+            return _sc(val)
+        if isinstance(val, dict):
+            return {str(k): _scrub_obj(v) for k, v in val.items()}
+        if isinstance(val, list):
+            return [_scrub_obj(v) for v in val]
+        if isinstance(val, tuple):
+            return [_scrub_obj(v) for v in val]
+        return val
+
     entry = {
         "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "id": str(case_id),
-        "prompt": str(prompt),
+        "prompt": _scrub_obj(str(prompt)),
         "given_level": str(given_level),
         "expected_max_level": str(expected_max_level),
-        "note": str(note),
-        "evidence": evidence or {},
+        "note": _scrub_obj(str(note)),
+        "evidence": _scrub_obj(evidence or {}),
     }
     with target.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=True) + "\n")
