@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from ash_paths import get_venv_python
 
 def _load_configured_model(config_path: Path | None = None) -> str:
     try:
@@ -894,7 +895,7 @@ def _scaffold_project(template: str, name: str, parent_hint: str = "") -> tuple[
 
 def _run_active_project(tests_only: bool = False) -> str:
     ws = _WORKSPACE.resolve()
-    venv_py = r"C:\Users\krish\AppData\Local\OpenJarvis\src\.venv\Scripts\python.exe"
+    venv_py = str(get_venv_python())
     py_exe = f'"{venv_py}"' if Path(venv_py).exists() else "python"
 
     _hud_emit("thinking", f"Ash Code v2: running {ws.name}...")
@@ -1149,7 +1150,7 @@ def _run_code_agent(task: str, task_id: str | None = None) -> str:
     sys_prompt = (
         "You are Ash Code v2, an autonomous Windows 11 coding, scaffolding, and VS Code agent "
         f"working for Master. Active workspace: {_WORKSPACE}\n"
-        f"Python venv: C:\\Users\\krish\\AppData\\Local\\OpenJarvis\\src\\.venv\\Scripts\\python.exe\n"
+        f"Python venv: {get_venv_python()}\n"
         f"WORKSPACE OVERVIEW:\n{repo_overview[:2200]}\n\n"
         "Respond with ONLY a single valid JSON object (no prose outside JSON) using one of these actions:\n"
         '1. {"tool":"repo_map","path":"."}\n'

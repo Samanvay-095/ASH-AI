@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from ash_paths import get_repo_root
 from typing import Any, Callable
 
 import ash_council
 
-SKILLS_DIR = Path(r"C:\Users\krish\ASH-AI\skills")
+SKILLS_DIR = get_repo_root() / "skills"
 _SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 _LIST_RE = re.compile(r"^(?:list|show)\s+skills$|^what\s+skills\s+do\s+you\s+have\??$", re.I)

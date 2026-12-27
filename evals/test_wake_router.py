@@ -16,6 +16,13 @@ def test_wake_syntax_and_runtime_sync():
     if WAKE_RT.exists():
         rt_text = WAKE_RT.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         assert src_text == rt_text, "src/ash_wake.py and ~/.openjarvis/ash_wake.py are out of sync"
+        paths_src = WAKE_SRC.parent / "ash_paths.py"
+        paths_rt = WAKE_RT.parent / "ash_paths.py"
+        assert paths_rt.exists(), "~/.openjarvis/ash_paths.py is missing"
+        p_src_txt = paths_src.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        p_rt_txt = paths_rt.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        ast.parse(p_src_txt)
+        assert p_src_txt == p_rt_txt, "src/ash_paths.py and ~/.openjarvis/ash_paths.py are out of sync"
 
 
 def test_asus_tuf_utilities_protected_in_skip_list():

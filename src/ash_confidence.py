@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 import datetime
 import json
 from pathlib import Path
+from ash_paths import get_repo_root
 import re
 from typing import Any
 import urllib.parse
@@ -242,7 +243,7 @@ def record_confidence_mistake(
     log_path: Path | None = None,
 ) -> Path:
     """Append a real-world wrong-confidence case for regression testing."""
-    target = log_path or (Path(r"C:\Users\krish\ASH-AI\evals") / "confidence_mistakes.jsonl")
+    target = log_path or ((get_repo_root() / "evals") / "confidence_mistakes.jsonl")
     target.parent.mkdir(parents=True, exist_ok=True)
     def _scrub_obj(val: Any) -> Any:
         try:

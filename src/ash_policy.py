@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from ash_paths import get_policy_repo_root
 
 def _load_configured_model(config_path: Path | None = None) -> str:
     try:
@@ -25,7 +26,7 @@ def _load_configured_model(config_path: Path | None = None) -> str:
 
 from typing import Any
 
-REPO_ROOT = Path(r"C:\Users\krish\ASH-AI")
+REPO_ROOT = get_policy_repo_root()
 REPO_SRC = REPO_ROOT / "src"
 RUNTIME_DIR = Path.home() / ".openjarvis"
 VAULT_DIR = Path.home() / "Documents" / "Ash_Vault"

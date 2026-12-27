@@ -8,11 +8,12 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from ash_paths import get_policy_repo_root, get_venv_python
 from typing import Any, Callable
 
-REPO_ROOT = Path(r"C:\Users\krish\ASH-AI")
+REPO_ROOT = get_policy_repo_root()
 REPORTS_DIR = REPO_ROOT / "reports"
-DEFAULT_VENV_PY = Path(r"C:\Users\krish\AppData\Local\OpenJarvis\src\.venv\Scripts\python.exe")
+DEFAULT_VENV_PY = get_venv_python()
 
 _STATUS_RE = re.compile(r"^(?:show\s+)?ash\s+status$", re.I)
 _TESTS_RE = re.compile(r"^run\s+(?:ash\s+)?tests$", re.I)

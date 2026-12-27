@@ -109,6 +109,7 @@ def _ensure_hud_running() -> None:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 from pathlib import Path
+from ash_paths import get_repo_root as _get_repo_root, get_venv_python as _get_venv_python
 from urllib.parse import quote
 
 import httpx
@@ -1763,7 +1764,7 @@ def _ask_llm_fast(
             pass
         try:
             _g = subprocess.run(
-                ["git", "-C", r"C:\Users\krish\ASH-AI", "status", "-sb"],
+                ["git", "-C", str(_get_repo_root()), "status", "-sb"],
                 capture_output=True, text=True, timeout=4, creationflags=0x08000000,
             )
             if _g.returncode == 0:
@@ -14147,7 +14148,7 @@ def _ask_llm_fast(
 
     # ASH Repo Quick Summary ("ash summary", "project stats")
     if re.search(r"\b(?:ash\s+summary|project\s+stats|repo\s+stats)\b", _low_nl):
-        _repo = Path(r"C:\Users\krish\ASH-AI")
+        _repo = _get_repo_root()
         _py_files = list(_repo.rglob("*.py")) if _repo.exists() else []
         _rcnt = subprocess.run(
             ["git", "-C", str(_repo), "rev-list", "--count", "HEAD"],
@@ -14178,7 +14179,7 @@ def _ask_llm_fast(
     if re.search(r"\b(?:ash\s+runtime|openjarvis\s+status|ash\s+logs|runtime\s+status)\b", _low_nl):
         _rt_dir = Path.home() / ".openjarvis"
         _rt_wake = _rt_dir / "ash_wake.py"
-        _src_wake = Path(r"C:\Users\krish\ASH-AI\src\ash_wake.py")
+        _src_wake = (_get_repo_root() / "src" / "ash_wake.py")
         _synced = _rt_wake.exists() and _src_wake.exists() and (_rt_wake.read_text(encoding="utf-8", errors="ignore") == _src_wake.read_text(encoding="utf-8", errors="ignore"))
         _rt_files = sorted(p.name for p in _rt_dir.iterdir() if p.is_file()) if _rt_dir.exists() else []
         print(f"\n=== ASH RUNTIME ===\n  - Dir: {_rt_dir}\n  - Wake synced: {_synced}\n  - Files ({len(_rt_files)}): {', '.join(_rt_files[:12])}", flush=True)
@@ -14660,11 +14661,11 @@ def _ask_llm_fast(
     # ASH Git Repo Inspector ("ash git status", "repo status", "latest ash commit")
     if re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status\s+ash|latest\s+ash\s+commit)\b", _low_nl):
         _rgs = subprocess.run(
-            ["git", "-C", r"C:\Users\krish\ASH-AI", "status", "-sb"],
+            ["git", "-C", str(_get_repo_root()), "status", "-sb"],
             capture_output=True, text=True, timeout=5, creationflags=0x08000000,
         )
         _rgl = subprocess.run(
-            ["git", "-C", r"C:\Users\krish\ASH-AI", "log", "-1", "--oneline"],
+            ["git", "-C", str(_get_repo_root()), "log", "-1", "--oneline"],
             capture_output=True, text=True, timeout=5, creationflags=0x08000000,
         )
         _st_lines = [ln.strip() for ln in (_rgs.stdout or "").splitlines() if ln.strip()]
@@ -14854,7 +14855,7 @@ def _ask_llm_fast(
             "desktop": Path.home() / "Desktop",
             "documents": Path.home() / "Documents",
             "temp": Path(os.environ.get("TEMP", str(Path.home()))),
-            "ash repo": Path(r"C:\Users\krish\ASH-AI"),
+            "ash repo": _get_repo_root(),
         }
         _tdir = _fmap[_fkey]
         if not _tdir.exists():
@@ -15331,7 +15332,7 @@ def _ask_llm_fast(
             Path.home() / "Desktop",
             Path.home() / "Downloads",
             Path.home() / "Documents",
-            Path(r"C:\Users\krish\ASH-AI"),
+            _get_repo_root(),
         ]
         _hits = []
         for _root in _roots:
@@ -15638,11 +15639,11 @@ def _ask_llm_fast(
     # Built-in Dev & Self-Test Commands ("ash git status", "run ash tests", "sync ash")
     if re.search(r"\b(?:ash\s+git\s+status|repo\s+status|git\s+status)\b", _low_nl):
         _gs = subprocess.run(
-            ["git", "-C", r"C:\Users\krish\ASH-AI", "status", "-sb"],
+            ["git", "-C", str(_get_repo_root()), "status", "-sb"],
             capture_output=True, text=True, timeout=6, creationflags=0x08000000,
         )
         _gl = subprocess.run(
-            ["git", "-C", r"C:\Users\krish\ASH-AI", "log", "-1", "--oneline"],
+            ["git", "-C", str(_get_repo_root()), "log", "-1", "--oneline"],
             capture_output=True, text=True, timeout=6, creationflags=0x08000000,
         )
         _st_lines = [ln for ln in (_gs.stdout or "").splitlines() if ln.strip()]
@@ -15653,8 +15654,8 @@ def _ask_llm_fast(
         return f"Master, ASH-AI has {_dirty} uncommitted changes. Latest commit: {_last[:60]}."
 
     if re.search(r"\b(?:run\s+ash\s+tests|run\s+pytest|test\s+ash)\b", _low_nl):
-        _py = r"C:\Users\krish\AppData\Local\OpenJarvis\src\.venv\Scripts\python.exe"
-        _eval_dir = Path(r"C:\Users\krish\ASH-AI\evals")
+        _py = str(_get_venv_python())
+        _eval_dir = (_get_repo_root() / "evals")
         _test_files = [
             str(_eval_dir / name)
             for name in ("test_policy.py", "test_context.py", "test_tasks.py", "test_wake_router.py")
@@ -15670,7 +15671,7 @@ def _ask_llm_fast(
         return f"Master, tests {'passed' if _rp.returncode == 0 else 'failed'}: {_summary}."
 
     if re.search(r"\b(?:sync\s+ash|sync\s+runtime)\b", _low_nl):
-        _src_dir = Path(r"C:\Users\krish\ASH-AI\src")
+        _src_dir = (_get_repo_root() / "src")
         _rt_dir = Path.home() / ".openjarvis"
         _synced = []
         for _f in _src_dir.glob("ash_*.py"):
@@ -15926,7 +15927,7 @@ def _ask_llm_fast(
         )
         subprocess.run(["powershell", "-NoProfile", "-Command", _ps_code], capture_output=True, timeout=6, creationflags=0x08000000)
         try:
-            subprocess.Popen(["cmd", "/c", "code", r"C:\Users\krish\ASH-AI"], creationflags=0x08000000)
+            subprocess.Popen(["cmd", "/c", "code", str(_get_repo_root())], creationflags=0x08000000)
         except Exception:
             pass
         return "Coding mode active, Master. Closed game launchers and opened VS Code on ASH-AI."
@@ -15977,7 +15978,7 @@ def _ask_llm_fast(
     if re.search(r"\b(?:what\s+am\s*i\s+doing|what\s+ami\s+doing|what'?s\s+on\s+my\s+screen\s+rn|what\s+am\s+i\s+working\s+on)\b", _low_nl):
         try:
             import ash_context as _ac
-            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=_get_repo_root())
             print("\n" + _ac.format_for_prompt(_snap) + f"\n[Context {_snap.capture_ms:.1f} ms]")
             _parts = [f"you're in {_snap.process_name or 'an app'} ({_snap.window_title[:60]})"]
             if _snap.vscode_file:
@@ -15998,7 +15999,7 @@ def _ask_llm_fast(
         if _ri == "context_snapshot":
             try:
                 import ash_context as _ac
-                _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+                _snap = _ac.capture_snapshot(include_git=True, fallback_repo=_get_repo_root())
                 print("\n" + _ac.format_for_prompt(_snap) + f"\n[Context {_snap.capture_ms:.1f} ms]")
                 return f"Master, right now you're in {_snap.process_name or 'an app'} ({_snap.window_title[:60]})."
             except Exception:
@@ -16030,7 +16031,7 @@ def _ask_llm_fast(
         import ash_context as _ac
         _low_ctx = command.strip().lower().strip(" .!?")
         if re.search(r"\b(?:context\s+snapshot|desktop\s+context|what\s+am\s+i\s+looking\s+at|what\s+window\s+is\s+open)\b", _low_ctx):
-            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=_get_repo_root())
             print("\n" + _ac.format_for_prompt(_snap) + f"\n[Context {_snap.capture_ms:.1f} ms]")
             _parts = [f"Active window is {_snap.process_name or 'unknown'}"]
             if _snap.vscode_folder or _snap.vscode_file:
@@ -16040,7 +16041,7 @@ def _ask_llm_fast(
                 _parts.append(f"Git has {_dirty} changed entries" if _dirty else "Git working tree is clean")
             return "Master, " + ", ".join(_parts) + "."
         if re.search(r"\b(?:this\s+error|this\s+file|this\s+code|this\s+repo|my\s+clipboard|clipboard|this\s+window|what\s+i'?m\s+working\s+on|review\s+my\s+changes|my\s+changes|explain\s+this)\b", _low_ctx):
-            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+            _snap = _ac.capture_snapshot(include_git=True, fallback_repo=_get_repo_root())
             ephemeral_ctx = _ac.format_for_prompt(_snap)
     except Exception as exc:
         print(f"[AshContext error: {exc}]")

@@ -8,6 +8,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from ash_paths import get_repo_root
 
 if os.name == "nt":
     from ctypes import wintypes
@@ -153,7 +154,7 @@ def resolve_workspace_folder(folder_name: str, fallback_repo: Path | None = None
         home / "Documents" / folder_name,
         home / "Desktop" / folder_name,
         home / "Projects" / folder_name,
-        Path(r"C:\Users\krish\ASH-AI") if folder_name.lower() == "ash-ai" else home / folder_name,
+        get_repo_root() if folder_name.lower() == "ash-ai" else home / folder_name,
     ]
     for cand in candidates:
         try:
@@ -378,6 +379,6 @@ def format_for_prompt(snap: ContextSnapshot) -> str:
 
 
 if __name__ == "__main__":
-    snap = capture_snapshot(include_git=True, fallback_repo=Path(r"C:\Users\krish\ASH-AI"))
+    snap = capture_snapshot(include_git=True, fallback_repo=get_repo_root())
     print(format_for_prompt(snap))
     print(f"\n[Metrics] fast_capture={snap.capture_ms:.2f} ms | git_cached={snap.git_cached} | untrusted={snap.has_untrusted_input}")

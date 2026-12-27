@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from ash_paths import get_repo_root
 import re
 import sys
 from typing import Any, Callable
@@ -13,7 +14,7 @@ import ash_policy as pol
 import ash_self_mod
 import ash_tasks
 
-ROLES_DIR = Path(r"C:\Users\krish\ASH-AI\roles")
+ROLES_DIR = get_repo_root() / "roles"
 CORE_ROLES = ("architect", "coder", "reviewer", "debugger")
 MAX_RETRIES = 2
 
