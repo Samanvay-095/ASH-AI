@@ -11,6 +11,14 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+def _load_configured_model(config_path: Path | None = None) -> str:
+    try:
+        import ash_understand as _au_cfg
+        return _au_cfg.get_configured_model(config_path or _au_cfg.CONFIG_PATH)
+    except Exception:
+        return "qwen3.5:4b"
+
 from typing import Any
 
 OPENROUTER_CONFIG = Path.home() / ".openjarvis" / "openrouter.json"
@@ -512,7 +520,7 @@ def _call_agent_llm(messages: list[dict[str, str]]) -> str:
     # Local Ollama fallback
     r = httpx.post(
         "http://127.0.0.1:11434/api/chat",
-        json={"model": "qwen3.5:4b", "messages": messages, "stream": False, "options": {"temperature": 0.15, "num_predict": 1000}},
+        json={"model": _load_configured_model(), "messages": messages, "stream": False, "options": {"temperature": 0.15, "num_predict": 1000}},
         timeout=45.0,
     )
     r.raise_for_status()

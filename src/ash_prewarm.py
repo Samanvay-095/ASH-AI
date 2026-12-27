@@ -1,5 +1,13 @@
-﻿import os, sys, time
+import os, sys, time
 from pathlib import Path
+
+def _load_configured_model(config_path: Path | None = None) -> str:
+    try:
+        import ash_understand as _au_cfg
+        return _au_cfg.get_configured_model(config_path or _au_cfg.CONFIG_PATH)
+    except Exception:
+        return "qwen3.5:4b"
+
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
@@ -30,7 +38,7 @@ if cache_dir.exists():
 try:
     httpx.post(
         "http://127.0.0.1:11434/api/chat",
-        json={"model": "qwen3.5:4b", "messages": [], "keep_alive": "30m"},
+        json={"model": _load_configured_model(), "messages": [], "keep_alive": "30m"},
         timeout=30.0,
     )
 except Exception:

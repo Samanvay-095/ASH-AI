@@ -9,6 +9,14 @@ import shutil
 import socket
 import time
 from pathlib import Path
+
+def _load_configured_model(config_path: Path | None = None) -> str:
+    try:
+        import ash_understand as _au_cfg
+        return _au_cfg.get_configured_model(config_path or _au_cfg.CONFIG_PATH)
+    except Exception:
+        return "qwen3.5:4b"
+
 from typing import Any
 
 MCP_CONFIG = Path.home() / ".openjarvis" / "mcp_servers.json"
@@ -115,7 +123,7 @@ def _call_mcp_llm(messages: list[dict[str, str]], max_tokens: int = 900) -> str:
     r = httpx.post(
         "http://127.0.0.1:11434/api/chat",
         json={
-            "model": "qwen3.5:4b",
+            "model": _load_configured_model(),
             "messages": messages,
             "stream": False,
             "think": False,

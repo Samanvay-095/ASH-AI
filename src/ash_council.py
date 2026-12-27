@@ -18,7 +18,14 @@ OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 # Matches the prewarmed model in VRAM (qwen3.5:4b) to prevent VRAM swapping
-DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
+def _load_configured_model(config_path: Path | None = None) -> str:
+    try:
+        import ash_understand as _au_cfg
+        return _au_cfg.get_configured_model(config_path or _au_cfg.CONFIG_PATH)
+    except Exception:
+        return "qwen3.5:4b"
+
+DEFAULT_LOCAL_MODEL = _load_configured_model()
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen")
 GEMINI_FAST_MODEL = "gemini-3.5-flash-lite"
@@ -88,11 +95,12 @@ def _default_post_json(
 
 def ask_ollama(
     prompt: str,
-    model: str = DEFAULT_LOCAL_MODEL,
+    model: str | None = None,
     post_fn: Callable[..., dict[str, Any]] = _default_post_json,
 ) -> tuple[bool, str]:
+    resolved_model = model or _load_configured_model()
     payload = {
-        "model": model,
+        "model": resolved_model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
         "think": False,

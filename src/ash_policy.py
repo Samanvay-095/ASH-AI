@@ -15,6 +15,14 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+def _load_configured_model(config_path: Path | None = None) -> str:
+    try:
+        import ash_understand as _au_cfg
+        return _au_cfg.get_configured_model(config_path or _au_cfg.CONFIG_PATH)
+    except Exception:
+        return "qwen3.5:4b"
+
 from typing import Any
 
 REPO_ROOT = Path(r"C:\Users\krish\ASH-AI")
@@ -786,7 +794,7 @@ def run_doctor(verbose: bool = True) -> tuple[bool, list[tuple[str, str, str]]]:
             tags = json.loads(r.read().decode("utf-8"))
         names = {m.get("name", "") for m in tags.get("models", [])}
         checks.append(("PASS", "Ollama API", "reachable on 127.0.0.1:11434"))
-        for req in ("qwen3.5:4b", "nomic-embed-text:latest"):
+        for req in (_load_configured_model(), "nomic-embed-text:latest"):
             base = req.split(":")[0]
             present = req in names or any(n.startswith(base + ":") for n in names)
             checks.append(("PASS" if present else "FAIL", f"Model {req}", "installed" if present else "missing"))
