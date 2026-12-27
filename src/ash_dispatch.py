@@ -272,7 +272,7 @@ def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str
         return f"Nothing appears to be listening on port {port}, Master."
 
     m = re.match(
-        r"^(wave\s*-?hedges|motyka|ruzicka|clark|pearson)(?:\s+-?(?:dist(?:ance)?|sim(?:ilarity)?|corr(?:elation)?))?\s+(.+)$",
+        r"^(?:copy\s+)?(wave\s*-?hedges|motyka|ruzicka|clark|pearson)(?:\s+-?(?:dist(?:ance)?|sim(?:ilarity)?|corr(?:elation)?))?\s+(.+)$",
         cmd,
         re.I | re.DOTALL,
     )
@@ -285,12 +285,15 @@ def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str
         label, fn = METRIC_DISPATCH[key]
         val = fn(va, vb)
         out = f"{val:.6f}".rstrip("0").rstrip(".") or "0"
-        run_fn(
-            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", out],
-            capture_output=True, timeout=4, creationflags=0x08000000,
-        )
-        print(f"\n[{label} ({len(va)}D)] {out} (copied to clipboard)", flush=True)
-        return f"{label} ({len(va)}D): {out} (copied to your clipboard), Master."
+        if re.search(r"\bcopy\b", low):
+            run_fn(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $args[0]", out],
+                capture_output=True, timeout=4, creationflags=0x08000000,
+            )
+            print(f"\n[{label} ({len(va)}D)] {out} (copied to clipboard)", flush=True)
+            return f"{label} ({len(va)}D): {out} — copied '{out}' to your clipboard, Master."
+        print(f"\n[{label} ({len(va)}D)] {out}", flush=True)
+        return f"{label} ({len(va)}D): {out}, Master. Say copy if you want it on your clipboard."
 
     for pattern, title, ps_cmd in INSPECTOR_DISPATCH:
         if re.search(pattern, low):

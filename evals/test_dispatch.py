@@ -29,7 +29,7 @@ def test_dispatch_metrics_end_to_end(cmd, expected):
     runner, calls = _fake_run()
     out = handle_dispatch_command(cmd, run_fn=runner)
     assert out is not None and expected in out
-    assert len(calls) == 1
+    assert len(calls) == 0
 
 
 @pytest.mark.parametrize(

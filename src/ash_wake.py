@@ -818,6 +818,28 @@ def _describe_screen(command: str) -> str:
     return r.json()["message"]["content"].strip()
 
 
+OLLAMA_OFFLINE_REPLY = "My local brain is not responding, Master. Check that Ollama is running."
+
+
+def _execute_clear_clipboard(run_fn=None) -> str:
+    _run = run_fn or subprocess.run
+    _run(
+        ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $null"],
+        capture_output=True, timeout=4, creationflags=0x08000000 if os.name == "nt" else 0,
+    )
+    return "Cleared your clipboard, Master."
+
+
+def _safe_clip_preview(text: str, max_len: int = 60) -> str:
+    try:
+        import ash_memory as _am_cp
+        cleaned = _am_cp.scrub_secrets(str(text or "")).strip()
+    except Exception:
+        cleaned = str(text or "").strip()
+    cleaned = " ".join(cleaned.split())
+    return (cleaned[:max_len] + "...") if len(cleaned) > max_len else cleaned
+
+
 def _handle_clipboard(command: str) -> str:
     try:
         res = subprocess.run(
@@ -832,31 +854,34 @@ def _handle_clipboard(command: str) -> str:
     if not clip:
         return "Master, your clipboard is currently empty."
     clip = clip[:3000]
-    r = httpx.post(
-        "http://127.0.0.1:11434/api/chat",
-        json={
-            "model": MODEL,
-            "stream": False,
-            "think": False,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "You are Ash speaking aloud to Master. Reply in 1-3 short spoken sentences "
-                        "(under 55 words) with no markdown or bullet lists."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": f"Master asked: {command}\n\nClipboard text:\n{clip}",
-                },
-            ],
-            "options": {"num_predict": 140},
-        },
-        timeout=45.0,
-    )
-    r.raise_for_status()
-    return r.json()["message"]["content"].strip()
+    try:
+        r = httpx.post(
+            "http://127.0.0.1:11434/api/chat",
+            json={
+                "model": MODEL,
+                "stream": False,
+                "think": False,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are Ash speaking aloud to Master. Reply in 1-3 short spoken sentences "
+                            "(under 55 words) with no markdown or bullet lists."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Master asked: {command}\n\nClipboard text:\n{clip}",
+                    },
+                ],
+                "options": {"num_predict": 140},
+            },
+            timeout=45.0,
+        )
+        r.raise_for_status()
+        return r.json()["message"]["content"].strip()
+    except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError, OSError):
+        return OLLAMA_OFFLINE_REPLY
 
 
 def _schedule_timer(amount: int, unit: str, label: str) -> str:
@@ -1340,21 +1365,24 @@ def _call_local_chat_llm(
         }]
     else:
         _ollama_msgs = [sys_msg] + history[-6:]
-    resp = httpx.post(
-        "http://127.0.0.1:11434/api/chat",
-        json={
-            "model": MODEL,
-            "stream": False,
-            "think": False,
-            "keep_alive": "30m",
-            "messages": _ollama_msgs,
-            "options": {"num_predict": 70, "temperature": 0.6, "num_ctx": 4096},
-        },
-        timeout=45.0,
-    )
-    resp.raise_for_status()
-    import ash_understand as _und_fin
-    return _und_fin.finalize_chat_only_reply(resp.json()["message"]["content"].strip())
+    try:
+        resp = httpx.post(
+            "http://127.0.0.1:11434/api/chat",
+            json={
+                "model": MODEL,
+                "stream": False,
+                "think": False,
+                "keep_alive": "30m",
+                "messages": _ollama_msgs,
+                "options": {"num_predict": 70, "temperature": 0.6, "num_ctx": 4096},
+            },
+            timeout=45.0,
+        )
+        resp.raise_for_status()
+        import ash_understand as _und_fin
+        return _und_fin.finalize_chat_only_reply(resp.json()["message"]["content"].strip())
+    except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError, OSError):
+        return OLLAMA_OFFLINE_REPLY
 
 
 def _ask_llm_fast(
@@ -15552,12 +15580,7 @@ def _ask_llm_fast(
         print(f"\n[Clipboard]\n{_ctext[:500]}", flush=True)
         return f"Your clipboard has {len(_ctext)} characters, Master: {_ctext[:80]}."
 
-    if re.search(r"\b(?:clear|empty|wipe)\s+(?:my\s+)?clipboard\b", _low_nl):
-        subprocess.run(
-            ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $null"],
-            capture_output=True, timeout=4, creationflags=0x08000000,
-        )
-        return "Cleared your clipboard, Master."
+    # Clearing clipboard requires confirmation in process_user_turn().
 
     # Offline Safe Calculator ("calc 25 * 48", "calculate (1200 + 350) / 5")
     _m_calc = re.match(r"^(?:calc|calculate|compute|math)\s+([0-9\s+\-*/().%^]+)$", command.strip(), re.I)
@@ -16208,6 +16231,7 @@ def process_user_turn(
     state.setdefault("pending_screen", None)
     state.setdefault("pending_forget", None)
     state.setdefault("pending_delete_notes", None)
+    state.setdefault("pending_clear_clipboard", None)
     state.setdefault("pending_empty_recycle_bin", None)
     state.setdefault("pending_vault_remove", None)
     if memory_manager is not None:
@@ -16350,6 +16374,17 @@ def process_user_turn(
         state["pending_delete_notes"] = {"path": str(_nf_path)}
         reply = "Are you sure you want to delete your saved notes? Say yes to confirm."
 
+    if reply is None and state["pending_clear_clipboard"] is not None:
+        state["pending_clear_clipboard"] = None
+        if low_cmd == "yes":
+            reply = _execute_clear_clipboard()
+        else:
+            reply = "Cancelled clearing your clipboard, Master."
+
+    if reply is None and re.search(r"\b(?:clear|empty|wipe)\s+(?:my\s+)?clipboard\b", low_cmd):
+        state["pending_clear_clipboard"] = {"created_at": time.monotonic()}
+        reply = "Are you sure you want to clear your clipboard? Say yes to confirm."
+
     if reply is None and state["pending_empty_recycle_bin"] is not None:
         prb = state["pending_empty_recycle_bin"]
         state["pending_empty_recycle_bin"] = None
@@ -16460,23 +16495,27 @@ def process_user_turn(
             else:
                 label, phone = found
                 ctx = f" Their last message was: {_LAST_WA_MSG}" if _LAST_WA_MSG else ""
-                draft_resp = httpx.post(
-                    "http://127.0.0.1:11434/api/chat",
-                    json={
-                        "model": MODEL,
-                        "stream": False,
-                        "think": False,
-                        "messages": [
-                            {"role": "system", "content": "Output ONLY the raw WhatsApp message text (1-2 casual sentences). No intro, no labels, no quotes, no explanations."},
-                            {"role": "user", "content": f"Write a short friendly WhatsApp message to {label}. Request: {command}.{ctx}"},
-                        ],
-                        "options": {"num_predict": 80, "temperature": 0.7},
-                    },
-                    timeout=30.0,
-                )
-                draft_text = draft_resp.json()["message"]["content"].strip().strip('"')
-                state["pending_wa"] = {"name": label, "phone": phone, "text": draft_text}
-                reply = f"I drafted: {draft_text} Should I send it to {label} on WhatsApp? Say yes to confirm."
+                try:
+                    draft_resp = httpx.post(
+                        "http://127.0.0.1:11434/api/chat",
+                        json={
+                            "model": MODEL,
+                            "stream": False,
+                            "think": False,
+                            "messages": [
+                                {"role": "system", "content": "Output ONLY the raw WhatsApp message text (1-2 casual sentences). No intro, no labels, no quotes, no explanations."},
+                                {"role": "user", "content": f"Write a short friendly WhatsApp message to {label}. Request: {command}.{ctx}"},
+                            ],
+                            "options": {"num_predict": 80, "temperature": 0.7},
+                        },
+                        timeout=30.0,
+                    )
+                    draft_resp.raise_for_status()
+                    draft_text = draft_resp.json()["message"]["content"].strip().strip('"')
+                    state["pending_wa"] = {"name": label, "phone": phone, "text": draft_text}
+                    reply = f"I drafted: {draft_text} Should I send it to {label} on WhatsApp? Say yes to confirm."
+                except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError, OSError):
+                    reply = OLLAMA_OFFLINE_REPLY
 
     if reply is None and _LAST_WA_SENDER:
         rm = WA_REPLY_RE.search(command)
@@ -16830,6 +16869,9 @@ def main() -> None:
         except KeyboardInterrupt:
             print("\nStopped.")
             break
+        except (httpx.TimeoutException, httpx.ConnectError) as _ol_exc:
+            set_hud_state("idle")
+            print(f"Ash: {OLLAMA_OFFLINE_REPLY}")
         except Exception as exc:
             set_hud_state("idle")
             print(f"[Error] {exc}", file=sys.stderr)

@@ -213,7 +213,14 @@ def copy_prompt_for_manual_ai(
         timeout=4,
         creationflags=0x08000000 if os.name == "nt" else 0,
     )
-    return True, f"Copied prompt to clipboard for {target}. Paste it there and bring the reply back, Master."
+    try:
+        import ash_memory as _am_c
+        _prev = _am_c.scrub_secrets(clean)
+    except Exception:
+        _prev = clean
+    _prev = " ".join(_prev.split())
+    _prev = (_prev[:60] + "...") if len(_prev) > 60 else _prev
+    return True, f"Copied prompt '{_prev}' to clipboard for {target}. Paste it there and bring the reply back, Master."
 
 
 def merge_council_answers(answers: dict[str, str]) -> str:
