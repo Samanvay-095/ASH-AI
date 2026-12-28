@@ -400,7 +400,7 @@ def _transcribe(stt: WhisperModel, wav_bytes: bytes, wake_mode: bool = False) ->
 
 
 def _speak_interruptible(wav_bytes: bytes, sample_rate: int = 24000) -> bool:
-    """Play WAV audio; press Space or Esc in PowerShell to stop immediately."""
+    """Play WAV audio; press Space or lone Esc in PowerShell to stop immediately."""
     data, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
     while msvcrt.kbhit():
         msvcrt.getch()
@@ -412,9 +412,24 @@ def _speak_interruptible(wav_bytes: bytes, sample_rate: int = 24000) -> bool:
                 return False
             if msvcrt.kbhit():
                 ch = msvcrt.getch()
-                if ch in (b" ", b"\x1b", b"\r"):
+                if ch in (b"\x00", b"\xe0"):
+                    if msvcrt.kbhit():
+                        msvcrt.getch()
+                    continue
+                if ch == b"\x1b":
+                    if not msvcrt.kbhit():
+                        time.sleep(0.02)
+                    if msvcrt.kbhit():
+                        nxt = msvcrt.getch()
+                        if nxt in (b"[", b"O"):
+                            while msvcrt.kbhit():
+                                seq_b = msvcrt.getch()
+                                if seq_b and 0x40 <= seq_b[0] <= 0x7E:
+                                    break
+                        continue
+                if ch in (b" ", b"\x1b"):
                     sd.stop()
-                    print("[Interrupted - listening...]")
+                    print(f"[Interrupted ({ch!r}) - listening...]")
                     return True
             time.sleep(0.05)
     finally:
