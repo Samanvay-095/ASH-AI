@@ -110,6 +110,13 @@ def _ensure_hud_running() -> None:
         )
 from pathlib import Path
 from ash_paths import get_repo_root as _get_repo_root, get_venv_python as _get_venv_python
+from ash_persona import (
+    build_chat_only_prompt as _build_chat_only_prompt,
+    build_email_draft_prompt as _build_email_draft_prompt,
+    build_fast_voice_prompt as _build_fast_voice_prompt,
+    build_heavy_coding_prompt as _build_heavy_coding_prompt,
+    build_heavy_voice_prompt as _build_heavy_voice_prompt,
+)
 from urllib.parse import quote
 
 import httpx
@@ -1054,10 +1061,7 @@ def _draft_email(raw_text: str) -> str:
             "messages": [
                 {
                     "role": "system",
-                    "content": (
-                        "Draft a concise, natural email from Samanvay Singh Thakur. Return ONLY JSON with keys "
-                        "'subject' and 'body' (plain text, no markdown, no placeholders like [Name] unless unknown)."
-                    ),
+                    "content": _build_email_draft_prompt(),
                 },
                 {"role": "user", "content": raw_text},
             ],
@@ -1254,18 +1258,10 @@ def _ask_heavy_brain(history: list[dict[str, str]], command: str, live_ctx: str 
 
     wants_code = bool(CODE_REQ_RE.search(command))
     if wants_code:
-        sys_prompt = (
-            "You are Ash (ASH AI), Master's expert coding and reasoning engine. "
-            "Always address the user as Master. Provide clean, accurate code inside a single fenced code block "
-            "followed by a 1-2 sentence plain-English summary." + _system_date_prompt() + _load_compact_memory()
-        )
+        sys_prompt = _build_heavy_coding_prompt(_system_date_prompt() + _load_compact_memory())
         max_tok = 1400
     else:
-        sys_prompt = (
-            "You are Ash (ASH AI) speaking aloud to Master in Heavy Brain mode. "
-            "Always address the user as Master. Give a sharp, accurate answer in 2-4 concise spoken sentences "
-            "(under 75 words) with no markdown or bullet lists." + _system_date_prompt() + _load_compact_memory()
-        )
+        sys_prompt = _build_heavy_voice_prompt(_system_date_prompt() + _load_compact_memory())
         max_tok = 900
 
     headers = {
@@ -1343,15 +1339,8 @@ def _call_local_chat_llm(
     """Pure chat-only local LLM call: system-clock date, no tools, fenced data-only context."""
     sys_msg = {
         "role": "system",
-        "content": (
-            "You are Ash (ASH AI), Master's concise JARVIS-like assistant on Windows 11. "
-            "Always address the user as Master. Reply in 1-2 short natural spoken sentences "
-            "(under 30 words), no markdown or bullets."
-            " You are in chat-only mode: you cannot run commands, commit, save, change, delete, send, "
-            "or remember anything from chat. Never claim you did, are doing, or will do any action."
-            + _system_date_prompt()
-            + _load_compact_memory()
-            + _watch_context_prompt()
+        "content": _build_chat_only_prompt(
+            _system_date_prompt() + _load_compact_memory() + _watch_context_prompt()
         ),
     }
     if live_ctx and not web_ctx:
@@ -1404,11 +1393,7 @@ def _ask_llm_fast(
     if TOOL_HINT_RE.search(command):
         voice_sys = {
             "role": "system",
-            "content": (
-                "You are Ash speaking aloud to Master. Reply in 1-2 short spoken sentences (under 35 words). "
-                "No markdown. Never invent or guess file sizes, disk space, or folder contents."
-                + _system_date_prompt()
-            ),
+            "content": _build_fast_voice_prompt(_system_date_prompt()),
         }
         resp = httpx.post(
             SERVER_URL,

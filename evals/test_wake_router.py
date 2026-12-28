@@ -23,6 +23,13 @@ def test_wake_syntax_and_runtime_sync():
         p_rt_txt = paths_rt.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         ast.parse(p_src_txt)
         assert p_src_txt == p_rt_txt, "src/ash_paths.py and ~/.openjarvis/ash_paths.py are out of sync"
+        persona_src = WAKE_SRC.parent / "ash_persona.py"
+        persona_rt = WAKE_RT.parent / "ash_persona.py"
+        assert persona_rt.exists(), "~/.openjarvis/ash_persona.py is missing"
+        pe_src_txt = persona_src.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        pe_rt_txt = persona_rt.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        ast.parse(pe_src_txt)
+        assert pe_src_txt == pe_rt_txt, "src/ash_persona.py and ~/.openjarvis/ash_persona.py are out of sync"
 
 
 def test_asus_tuf_utilities_protected_in_skip_list():

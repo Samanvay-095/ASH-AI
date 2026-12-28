@@ -19,7 +19,7 @@ DB_PATH = Path.home() / ".openjarvis" / "knowledge_vault.db"
 OPENROUTER_CONFIG = Path.home() / ".openjarvis" / "openrouter.json"
 HUD_UDP_PORT = 50555
 EMBED_MODEL = "nomic-embed-text"
-CONFIG_PATH = Path.home() / ".openjarvis" / "config.toml"
+from ash_paths import CONFIG_PATH
 
 def _get_vault_model(config_path: Path = CONFIG_PATH, default: str = "qwen3.5:4b") -> str:
     try:

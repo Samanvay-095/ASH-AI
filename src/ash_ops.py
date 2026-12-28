@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 from ash_paths import get_venv_python
+from ash_persona import build_code_agent_persona
 
 def _load_configured_model(config_path: Path | None = None) -> str:
     try:
@@ -1148,9 +1149,8 @@ def _run_code_agent(task: str, task_id: str | None = None) -> str:
         print(f'[AshTasks init error: {_texc}]')
     repo_overview = _build_repo_map(_WORKSPACE, max_files=30)
     sys_prompt = (
-        "You are Ash Code v2, an autonomous Windows 11 coding, scaffolding, and VS Code agent "
-        f"working for Master. Active workspace: {_WORKSPACE}\n"
-        f"Python venv: {get_venv_python()}\n"
+        build_code_agent_persona(_WORKSPACE, get_venv_python())
+        +
         f"WORKSPACE OVERVIEW:\n{repo_overview[:2200]}\n\n"
         "Respond with ONLY a single valid JSON object (no prose outside JSON) using one of these actions:\n"
         '1. {"tool":"repo_map","path":"."}\n'

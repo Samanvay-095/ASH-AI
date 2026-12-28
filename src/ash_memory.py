@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 MEMORY_DB_PATH = Path.home() / ".openjarvis" / "memory.db"
 AUDIT_DB_PATH = Path.home() / ".openjarvis" / "audit.db"
-CONFIG_PATH = Path.home() / ".openjarvis" / "config.toml"
+from ash_paths import CONFIG_PATH
 EMBED_MODEL = "nomic-embed-text"
 
 # ---------------------------------------------------------------------------

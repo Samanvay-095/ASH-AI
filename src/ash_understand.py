@@ -11,7 +11,7 @@ import re
 import tomllib
 from typing import Any, Callable
 
-CONFIG_PATH = Path.home() / ".openjarvis" / "config.toml"
+from ash_paths import CONFIG_PATH
 DEFAULT_FALLBACK_MODEL = "qwen3.5:4b"
 
 _CONFIRM_WORDS = frozenset({"yes", "y", "yeah", "yep", "yup", "confirm", "sure", "ok", "okay", "correct", "right"})
