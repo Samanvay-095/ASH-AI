@@ -212,7 +212,48 @@ WEATHER_RE = re.compile(
 )
 PLAY_RE = re.compile(r"\bplay\s+(.+?)(?:\s+(?:on|in)\s+spotify)?$", re.IGNORECASE)
 DISMISS_PHRASES = ("that's all", "thats all", "never mind", "nevermind", "thank you ash", "thanks ash", "stand by")
-EXIT_PHRASES = ("stop listening", "go to sleep", "exit wake")
+STANDBY_PHRASES = ("stop listening", "go to sleep", "go into standby", "enter standby", "standby", "stand by")
+EXIT_PHRASES = (
+    "quit ash",
+    "exit ash",
+    "close ash",
+    "shut down ash",
+    "shutdown ash",
+    "turn off ash",
+    "stop ash",
+    "exit wake",
+)
+_POWER_NEG_OR_META_RX = re.compile(
+    r"\b(?:don'?t|do\s+not|never|not|stop\s+saying|didn'?t|won'?t|can'?t|cannot|"
+    r"should\s+i|how\s+(?:do|to|can)|what\s+(?:does|is|if)|why\s+(?:did|do|would)|"
+    r"if\s+i|when\s+(?:i|you|he|she|they)|telling\s+me\s+to|said\s+to|mean(?:s|ing)?)\b",
+    re.I,
+)
+_QUIT_VOICE_RX = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+ash[,\s]+)?(?:please\s+)?"
+    r"(?:(?:quit|exit|close|shut\s*d[ow]+n|turn\s+off|stop)\s+(?:ash|yourself|this\s+app)|"
+    r"ash[,\s]+(?:quit|exit)|exit\s+wake)"
+    r"(?:(?:,\s*|\s+)(?:now|please)){0,2}$",
+    re.I,
+)
+_STANDBY_VOICE_RX = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+ash[,\s]+)?(?:please\s+)?"
+    r"(?:stop\s+listening|go\s+to\s+sleep|go\s+(?:into|to)\s+standby|enter\s+standby|stand\s*by)"
+    r"(?:(?:,\s*|\s+)(?:now|please|ash)){0,2}$",
+    re.I,
+)
+
+
+def classify_voice_power_command(command: str) -> str | None:
+    """Return 'quit', 'standby', or None without firing on ordinary sentences."""
+    clean = re.sub(r"\s+", " ", str(command or "").strip()).strip(" .!?,")
+    if not clean or _POWER_NEG_OR_META_RX.search(clean):
+        return None
+    if _QUIT_VOICE_RX.match(clean):
+        return "quit"
+    if _STANDBY_VOICE_RX.match(clean):
+        return "standby"
+    return None
 
 APP_TARGETS = {
     "spotify": ("Spotify", "spotify:"),
@@ -1469,8 +1510,24 @@ def _ask_llm_fast(
 
     # Natural-language actions: close open apps/windows (with "except <name>") & self-shutdown
     _low_nl = command.strip().lower().strip(" .!?")
-    _want_close_tabs = bool(re.search(r"\bclose\s+(?:all\s+)?(?:open\s+)?(?:browser\s+)?(?:tabs?|browsers?|windows?|apps?)\b", _low_nl))
-    _want_self_shutdown = bool(re.search(r"\b(?:shut\s*d[ow]+n|close|exit|turn\s+off|stop)\s+(?:yourself|ash|this\s+app)\b", _low_nl))
+    _want_tab_refuse = bool(re.search(
+        r"\bclose\s+(?:(?:all|the|this|current|active|my|open|other|these|those)\s+)*(?:browser\s+)?tabs?\b",
+        _low_nl,
+    ))
+    if _want_tab_refuse:
+        return (
+            "Master, closing browser tabs is disabled because I cannot safely target "
+            "tabs without risking the wrong window or closing an entire app. "
+            "I did not close any tab or app."
+        )
+    _want_close_tabs = bool(re.search(
+        r"\bclose\s+(?:all\s+)?(?:open\s+)?(?:browsers?|windows?|apps?)\b",
+        _low_nl,
+    ))
+    _want_self_shutdown = bool(
+        not _POWER_NEG_OR_META_RX.search(_low_nl)
+        and re.search(r"\b(?:shut\s*d[ow]+n|close|exit|quit|turn\s+off|stop)\s+(?:yourself|ash|this\s+app)\b", _low_nl)
+    )
     if _want_close_tabs or _want_self_shutdown:
         _acts = []
         if _want_close_tabs:
@@ -1511,7 +1568,12 @@ def _ask_llm_fast(
         return "Master, I " + " and ".join(_acts) + "."
 
     # Built-in Command Cheat Sheet ("ash help", "list commands", "what can you do")
-    if re.search(r"\b(?:ash\s+help|list\s+commands|show\s+commands|what\s+can\s+you\s+do)\b", _low_nl):
+    if re.search(
+        r"\b(?:ash\s+help|list\s+commands|show\s+commands|what\s+can\s+you\s+do|what\s+do\s+you\s+do|"
+        r"what\s+are\s+your\s+(?:features|capabilities|commands)|(?:your|ash(?:'s)?)\s+(?:features|capabilities)|"
+        r"list\s+ash\s+features|(?:list|show|tell\s+me)\s+(?:all\s+)?(?:your|ash(?:'s)?)\s+(?:features|capabilities|commands))\b",
+        _low_nl,
+    ):
         _help_txt = (
             "\n=== ASH AI COMMANDS ===\n"
             "  Context & Watch : 'what am i doing rn' | 'watch my screen for 10 sec' | 'what did you see'\n"
@@ -16081,7 +16143,30 @@ def _ask_llm_fast(
 
 def _try_fast_action(command: str) -> str | None:
     low = command.lower().strip(" .?!")
-    if low in ("mute", "mute mic", "mic off", "mute microphone", "stop listening"):
+    import ash_understand as _und_fast_guard
+    if not _und_fast_guard.is_untrusted_web_payload(command):
+        if re.search(
+            r"\b(?:what\s+can\s+you\s+do|what\s+do\s+you\s+do|"
+            r"what\s+are\s+your\s+(?:features|capabilities|commands)|"
+            r"(?:your|ash(?:'s)?)\s+(?:features|capabilities)|list\s+ash\s+features|"
+            r"(?:list|show|tell\s+me)\s+(?:all\s+)?(?:your|ash(?:'s)?)\s+(?:features|capabilities|commands))\b",
+            low,
+        ):
+            import ash_registry as _reg_fast
+            return _reg_fast.format_capabilities()
+
+        try:
+            import ash_sys as _sys_fast
+            if _sys_fast._extract_size_target(command):
+                _sz_res = _sys_fast.handle_laptop_query(command)
+                if _sz_res and _sz_res.get("direct_reply"):
+                    if _sz_res.get("console_report"):
+                        print(_sz_res["console_report"], flush=True)
+                    return _sz_res["direct_reply"]
+        except Exception as _sz_exc:
+            print(f"[AshSys size lookup error: {_sz_exc}]")
+
+    if low in ("mute", "mute mic", "mic off", "mute microphone"):
         global _MIC_MUTED
         _MIC_MUTED = True
         return "Microphone muted, Master. Press Enter to type, or type unmute to re-enable voice."
@@ -16857,11 +16942,21 @@ def main() -> None:
                 print(f"Master: {_am_pl.scrub_secrets(command)}")
             except Exception:
                 print(f"Master: {command}")
-            if any(p in command.lower() for p in EXIT_PHRASES):
+            _power_cmd = classify_voice_power_command(command)
+            if _power_cmd == "quit":
                 set_hud_state("speaking")
-                bye = _get_tts().synthesize("Standing by, Master.", voice_id=VOICE_ID)
+                bye = _get_tts().synthesize("Shutting down, Master. Goodbye.", voice_id=VOICE_ID)
                 play_wav(bye.audio, sample_rate=bye.sample_rate)
+                set_hud_state("quit")
                 break
+            if _power_cmd == "standby":
+                awake_until = 0.0
+                set_hud_state("speaking")
+                sb = _get_tts().synthesize("Standing by, Master.", voice_id=VOICE_ID)
+                play_wav(sb.audio, sample_rate=sb.sample_rate)
+                set_hud_state("idle")
+                print("[Standby] Say 'Hey Ash' / 'Jarvis' or press Enter to type.")
+                continue
 
             set_hud_state("thinking")
             reply = process_user_turn(command, turn_state)

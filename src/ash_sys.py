@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import ctypes
 import datetime
@@ -824,6 +824,257 @@ def _try_open_folder(command: str) -> dict[str, str] | None:
     return None
 
 
+def _norm_lookup_name(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def _name_match_score(target_norm: str, candidate_norm: str) -> float:
+    if not target_norm or not candidate_norm:
+        return 0.0
+    if target_norm == candidate_norm:
+        return 1.0
+    if len(target_norm) >= 4 and target_norm in candidate_norm:
+        return 0.92
+    if len(candidate_norm) >= 4 and candidate_norm in target_norm:
+        return 0.88
+    if len(target_norm) >= 4 and abs(len(target_norm) - len(candidate_norm)) <= 6:
+        ratio = difflib.SequenceMatcher(None, target_norm, candidate_norm).ratio()
+        if ratio >= 0.80:
+            return ratio
+    return 0.0
+
+
+def parse_steam_library_dirs(steam_roots: list[Path] | None = None) -> list[Path]:
+    """Read-only Steam library discovery via steamapps/libraryfolders.vdf."""
+    if steam_roots is None:
+        candidates = [
+            Path(r"C:\Program Files (x86)\Steam"),
+            Path(r"C:\Program Files\Steam"),
+        ]
+        for drv in _get_fixed_drives():
+            candidates.append(Path(drv) / "SteamLibrary")
+            candidates.append(Path(drv) / "Steam")
+    else:
+        candidates = list(steam_roots)
+
+    steamapps_dirs: list[Path] = []
+    seen: set[str] = set()
+
+    def _add_sa(sa: Path) -> None:
+        key = str(sa).lower().rstrip("\\/")
+        if key in seen:
+            return
+        try:
+            if sa.is_dir():
+                seen.add(key)
+                steamapps_dirs.append(sa)
+        except OSError:
+            return
+
+    for root in candidates:
+        sa = root if root.name.lower() == "steamapps" else (root / "steamapps")
+        _add_sa(sa)
+        vdf = sa / "libraryfolders.vdf"
+        try:
+            if vdf.is_file():
+                txt = vdf.read_text(encoding="utf-8-sig", errors="replace")
+                for raw_p in re.findall(r'"path"\s+"([^"]+)"', txt, re.I):
+                    lib = Path(raw_p.replace("\\\\", "\\"))
+                    _add_sa(lib / "steamapps")
+        except OSError:
+            continue
+    return steamapps_dirs
+
+
+def _extract_size_target(command: str) -> str | None:
+    raw = re.sub(r"\s+", " ", str(command or "").strip()).strip(" .?!,")
+    patterns = (
+        r"\b(?:folder|game|app)\s+size\s+(?:of|for)\s+(.+)$",
+        r"\bsize\s+of\s+(.+)$",
+        r"\bhow\s+big\s+is\s+(.+)$",
+        r"\bhow\s+much\s+space\s+(?:does|is)\s+(.+?)\s+(?:take|taking|using|use)\b",
+        r"^(?:(?:what(?:'s|\s+is)|tell\s+me|check|show(?:\s+me)?|get)\s+)?(?:the\s+)?(?:current\s+|total\s+)?(.+?)\s+(?:(?:folder|game|app)\s+)?size(?:\s+(?:in|on)\s+(?:my\s+)?(?:pc|laptop|computer|disk|drive|steam))?(?:\s+right\s+now)?$",
+    )
+    target = ""
+    for pat in patterns:
+        m = re.search(pat, raw, re.I)
+        if m:
+            target = m.group(1).strip(" .?!,'\"")
+            break
+    if not target:
+        return None
+    for _ in range(3):
+        target = re.sub(
+            r"^(?:the|my|a|an|current|total|game|folder|app)\s+",
+            "",
+            target,
+            flags=re.I,
+        ).strip(" .?!,'\"")
+    for _ in range(3):
+        target = re.sub(
+            r"\s+(?:take|taking(?:\s+up)?|use|using|(?:in|on)\s+(?:my\s+)?(?:pc|laptop|disk|drive|computer)|"
+            r"in\s+steam|right\s+now|please|folder|game|app)\s*$",
+            "",
+            target,
+            flags=re.I,
+        ).strip(" .?!,'\"")
+    low_t = target.lower()
+    if not low_t or re.fullmatch(
+        r"(?:disk|disks|drive|drives|[a-z](?:\s*:|\s+drive)?|storage|my\s+pc|pc|laptop|"
+        r"hard\s+drive|ssd|hdd|space|free\s+space|available\s+space|it|this|that|"
+        r"font|screen|window|paper|shoe|shirt|team|sample|batch|array|matrix|page|text|image|video|screen)",
+        low_t,
+    ):
+        return None
+    return target
+
+
+def find_game_or_folder_size(
+    target: str,
+    steam_roots: list[Path] | None = None,
+    game_roots: list[Path] | None = None,
+    user_roots: list[Path] | None = None,
+) -> tuple[str, str, str] | None:
+    """Strictly read-only size lookup across Steam libraries, game folders, and user folders."""
+    t_norm = _norm_lookup_name(target)
+    if not t_norm:
+        return None
+
+    if game_roots is None:
+        g_roots: list[Path] = [
+            Path(r"C:\Games"),
+            Path(r"C:\XboxGames"),
+            Path(r"C:\Riot Games"),
+            Path(r"C:\Program Files\Epic Games"),
+            Path(r"C:\Program Files\HoYoPlay\games"),
+            Path(r"C:\Program Files (x86)\Steam\steamapps\common"),
+        ]
+        for drv in _get_fixed_drives():
+            if drv.upper() != "C:\\":
+                for sub in ("Games", "XboxGames", "Riot Games", "Epic Games", r"HoYoPlay\games"):
+                    g_roots.append(Path(drv) / sub)
+    else:
+        g_roots = list(game_roots)
+
+    if user_roots is None:
+        home = Path.home()
+        u_roots: list[Path] = [home / n for n in ("Downloads", "Desktop", "Documents", "Videos", "Music", "Pictures")]
+    else:
+        u_roots = list(user_roots)
+
+    candidates: list[tuple[float, str, Path | None, int, str]] = []
+    seen_paths: set[str] = set()
+
+    def _add_candidate(score: float, label: str, path: Path | None, fallback_bytes: int, source: str) -> None:
+        if score < 0.80:
+            return
+        if path is not None:
+            key = str(path).lower().rstrip("\\/")
+            if key in seen_paths:
+                return
+            seen_paths.add(key)
+        candidates.append((score, label, path, fallback_bytes, source))
+
+    # 1. Steam libraries (.acf manifests + steamapps/common subdirs)
+    for sa in parse_steam_library_dirs(steam_roots):
+        try:
+            for acf in sa.glob("appmanifest_*.acf"):
+                try:
+                    txt = acf.read_text(encoding="utf-8-sig", errors="replace")
+                except OSError:
+                    continue
+                m_name = re.search(r'"name"\s+"([^"]+)"', txt, re.I)
+                m_dir = re.search(r'"installdir"\s+"([^"]+)"', txt, re.I)
+                m_sz = re.search(r'"SizeOnDisk"\s+"(\d+)"', txt, re.I)
+                g_name = m_name.group(1).strip() if m_name else ""
+                inst_dir = m_dir.group(1).strip() if m_dir else ""
+                acf_bytes = int(m_sz.group(1)) if m_sz else 0
+                score = max(_name_match_score(t_norm, _norm_lookup_name(g_name)), _name_match_score(t_norm, _norm_lookup_name(inst_dir)))
+                if score >= 0.80:
+                    game_path = (sa / "common" / inst_dir) if inst_dir else None
+                    if game_path is not None and (not game_path.exists() or game_path.is_symlink()):
+                        game_path = None
+                    _add_candidate(score, g_name or inst_dir, game_path, acf_bytes, "Steam")
+        except OSError:
+            pass
+        common_dir = sa / "common"
+        try:
+            if common_dir.is_dir():
+                with os.scandir(common_dir) as it:
+                    for entry in it:
+                        try:
+                            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                                continue
+                            sc = _name_match_score(t_norm, _norm_lookup_name(entry.name))
+                            if sc >= 0.80:
+                                _add_candidate(sc, entry.name, Path(entry.path), 0, "Steam")
+                        except OSError:
+                            continue
+        except OSError:
+            continue
+
+    # 2. Normal game folders (direct child folders only, read-only)
+    for groot in g_roots:
+        try:
+            if not groot.is_dir() or groot.is_symlink():
+                continue
+            with os.scandir(groot) as it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                            continue
+                        sc = _name_match_score(t_norm, _norm_lookup_name(entry.name))
+                        if sc >= 0.80:
+                            _add_candidate(sc, entry.name, Path(entry.path), 0, str(groot.name))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+    # 3. Normal user folders (exact folder match or direct child folder, read-only)
+    for uroot in u_roots:
+        try:
+            if not uroot.is_dir() or uroot.is_symlink():
+                continue
+            sc_self = _name_match_score(t_norm, _norm_lookup_name(uroot.name))
+            if sc_self >= 0.80:
+                _add_candidate(sc_self, uroot.name, uroot, 0, "User folder")
+            with os.scandir(uroot) as it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                            continue
+                        sc = _name_match_score(t_norm, _norm_lookup_name(entry.name))
+                        if sc >= 0.80:
+                            _add_candidate(sc, entry.name, Path(entry.path), 0, uroot.name)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda c: (c[0], 1 if c[2] is not None else 0, c[3]), reverse=True)
+    _, label, path, fallback_bytes, source = candidates[0]
+    if path is not None:
+        sz, trunc = _dir_size(path, time.monotonic() + 2.5)
+        if trunc and fallback_bytes > sz:
+            sz, trunc = fallback_bytes, False
+        size_txt = f"{'~' if trunc else ''}{_fmt_bytes(sz)}"
+        spoken_sz = _fmt_spoken_bytes(sz)
+        line = f"- {label} ({source}): {size_txt} | Path: {path}"
+    else:
+        size_txt = f"~{_fmt_bytes(fallback_bytes)} (Steam manifest)"
+        spoken_sz = _fmt_spoken_bytes(fallback_bytes)
+        line = f"- {label} ({source}): {size_txt}"
+
+    summary = "GAME / FOLDER SIZE LOOKUP (READ-ONLY):\n" + line
+    console = "\n--- Live Game / Folder Size Lookup ---\n" + line + "\n--------------------------------------"
+    spoken = f"Master, {label} ({source}) takes {spoken_sz}."
+    return summary, console, spoken
+
+
 def handle_laptop_query(command: str) -> dict[str, str] | None:
     low = command.lower()
 
@@ -840,10 +1091,14 @@ def handle_laptop_query(command: str) -> dict[str, str] | None:
     needs_llm = False
 
     wants_read = bool(re.search(r"\b(?:read|summarize|inspect|explain|check)\b.*?\b[a-z0-9_-]+\.[a-z0-9]{1,5}\b", low))
-    wants_app_size = bool(re.search(
-        r"\b(?:how\s+much\s+space|how\s+muc\w*\s+sp\w*|how\s+big|size\s+of|space\s+does|has\s+taken|taking\s+up)\b",
-        low,
-    ))
+    explicit_size_target = _extract_size_target(command)
+    wants_app_size = bool(
+        explicit_size_target
+        or re.search(
+            r"\b(?:how\s+much\s+space|how\s+muc\w*\s+sp\w*|how\s+big|size\s+of|space\s+does|has\s+taken|taking\s+up)\b",
+            low,
+        )
+    )
     wants_general_disk = bool(re.search(
         r"\b(?:disk|drive|storage|storge|available\s+space|free\s+space|distribution|"
         r"most\s+of\s+the\s+space|mospt\s+of\s+the\s+space|largest\s+(?:app|apps|file|files|folder|folders)|"
@@ -869,11 +1124,30 @@ def handle_laptop_query(command: str) -> dict[str, str] | None:
 
     matched_named = False
     if wants_app_size:
-        res = inspect_named_targets(command)
-        if res:
-            contexts.append(res[0])
-            consoles.append(res[1])
-            spoken_parts.append(res[2])
+        if explicit_size_target:
+            res_gf = find_game_or_folder_size(explicit_size_target)
+            if res_gf:
+                contexts.append(res_gf[0])
+                consoles.append(res_gf[1])
+                spoken_parts.append(res_gf[2])
+                matched_named = True
+        if not matched_named:
+            res = inspect_named_targets(command)
+            if res:
+                contexts.append(res[0])
+                consoles.append(res[1])
+                spoken_parts.append(res[2])
+                matched_named = True
+        if not matched_named and explicit_size_target and not wants_general_disk:
+            nf_msg = (
+                f"Master, I couldn't find a game or folder matching '{explicit_size_target}' "
+                "in your Steam libraries or normal game folders."
+            )
+            contexts.append(f"GAME / FOLDER SIZE LOOKUP: NOT FOUND ({explicit_size_target})")
+            consoles.append(
+                f"\n--- Live Game / Folder Size Lookup ---\nNot found: {explicit_size_target}\n--------------------------------------"
+            )
+            spoken_parts.append(nf_msg)
             matched_named = True
 
     if wants_general_disk or (wants_app_size and not matched_named):

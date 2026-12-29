@@ -192,7 +192,13 @@ def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str
             return report
         return f"Found {len(out['results'])} sources ({out['mode']} mode) for '{out['query']}', Master."
 
-    if re.search(r"\b(?:what\s+can\s+you\s+do|your\s+capabilities|list\s+ash\s+features)\b", low):
+    if re.search(
+        r"\b(?:what\s+can\s+you\s+do|what\s+do\s+you\s+do|"
+        r"what\s+are\s+your\s+(?:features|capabilities|commands)|"
+        r"(?:your|ash(?:'s)?)\s+(?:features|capabilities)|list\s+ash\s+features|"
+        r"(?:list|show|tell\s+me)\s+(?:all\s+)?(?:your|ash(?:'s)?)\s+(?:features|capabilities|commands))\b",
+        low,
+    ):
         import ash_registry
         return ash_registry.format_capabilities()
 
