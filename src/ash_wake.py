@@ -16181,6 +16181,14 @@ def _try_fast_action(command: str) -> str | None:
             except Exception as _ce_fast:
                 print(f"[AshContext error: {_ce_fast}]")
 
+        try:
+            import ash_screen_agent as _sa_hl
+            _hl_reply = _sa_hl.handle_highlight_command(command)
+            if _hl_reply:
+                return _hl_reply
+        except Exception as _hl_exc:
+            print(f"[AshScreenHighlight error: {_hl_exc}]")
+
     if low in ("mute", "mute mic", "mic off", "mute microphone"):
         global _MIC_MUTED
         _MIC_MUTED = True
