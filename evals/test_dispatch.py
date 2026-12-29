@@ -159,7 +159,8 @@ def test_natural_phrasing_and_self_knowledge():
     assert res_ram and "Top memory processes" in res_ram
 
     res_caps = ash_dispatch.handle_dispatch_command("what can you do", run_fn=fake_run)
-    assert res_caps and "ASH capabilities:" in res_caps
+    assert res_caps and len(res_caps.splitlines()) <= 6
+    assert "amazon" in res_caps.lower() and "GREEN" not in res_caps and ".py" not in res_caps
 
     res_files = ash_dispatch.handle_dispatch_command("list ash files", run_fn=fake_run)
     assert res_files and "src/ash_policy.py" in res_files

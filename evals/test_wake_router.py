@@ -11,25 +11,27 @@ def _read_wake() -> str:
 
 
 def test_wake_syntax_and_runtime_sync():
-    src_text = _read_wake()
-    ast.parse(src_text)
+    src_dir = WAKE_SRC.parent
+    rt_dir = WAKE_RT.parent
+    src_files = sorted(src_dir.glob("ash_*.py"))
+    assert src_files, f"No src/ash_*.py files found in {src_dir}"
+    for src_file in src_files:
+        src_text = src_file.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        ast.parse(src_text, filename=str(src_file))
     if WAKE_RT.exists():
-        rt_text = WAKE_RT.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
-        assert src_text == rt_text, "src/ash_wake.py and ~/.openjarvis/ash_wake.py are out of sync"
-        paths_src = WAKE_SRC.parent / "ash_paths.py"
-        paths_rt = WAKE_RT.parent / "ash_paths.py"
-        assert paths_rt.exists(), "~/.openjarvis/ash_paths.py is missing"
-        p_src_txt = paths_src.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
-        p_rt_txt = paths_rt.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
-        ast.parse(p_src_txt)
-        assert p_src_txt == p_rt_txt, "src/ash_paths.py and ~/.openjarvis/ash_paths.py are out of sync"
-        persona_src = WAKE_SRC.parent / "ash_persona.py"
-        persona_rt = WAKE_RT.parent / "ash_persona.py"
-        assert persona_rt.exists(), "~/.openjarvis/ash_persona.py is missing"
-        pe_src_txt = persona_src.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
-        pe_rt_txt = persona_rt.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
-        ast.parse(pe_src_txt)
-        assert pe_src_txt == pe_rt_txt, "src/ash_persona.py and ~/.openjarvis/ash_persona.py are out of sync"
+        missing: list[str] = []
+        drifted: list[str] = []
+        for src_file in src_files:
+            rt_file = rt_dir / src_file.name
+            if not rt_file.exists():
+                missing.append(src_file.name)
+                continue
+            src_text = src_file.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+            rt_text = rt_file.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+            if src_text != rt_text:
+                drifted.append(src_file.name)
+        assert not missing, f"Missing runtime files in {rt_dir}: {', '.join(missing)}"
+        assert not drifted, f"Out-of-sync src/ vs {rt_dir}: {', '.join(drifted)}"
 
 
 def test_asus_tuf_utilities_protected_in_skip_list():

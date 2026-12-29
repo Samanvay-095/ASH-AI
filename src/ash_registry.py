@@ -94,9 +94,18 @@ def get_registry() -> list[dict[str, Any]]:
     ]
 
 
+SPOKEN_CAPABILITY_LINES: tuple[str, ...] = (
+    'On your PC, I check health, battery, disk, game and folder sizes, ports, brightness, apps, cleanups, stopwatch, and daily briefings. Try "size of Downloads".',
+    'For messages and media, I check email, calendar, weather, and WhatsApp alerts, send WhatsApp after your okay, and play music. Try "check my email".',
+    'For notes and memory, I save and search notes, remember or forget facts, and index vault folders or YouTube videos. Try "save note buy pens".',
+    'For shopping, I search Amazon India, open items from results, and save liked or blocked brands. Try "search amazon for USB hub".',
+    'For web and screen help, I research the web and Reddit, compare AIs, read web pages, and check or watch your screen. Try "what am I doing".',
+    'For extras and safety, I do quick math, clipboard stats, status, tests, skills, and my files, or pause all actions. Try "show ash status".',
+)
+
+
 def format_capabilities() -> str:
-    parts = [f"{f.name} [{f.safety}] (e.g. '{f.examples[0]}')" for f in REGISTRY]
-    return "ASH capabilities: " + "; ".join(parts) + ", Master."
+    return "\n".join(SPOKEN_CAPABILITY_LINES)
 
 
 def list_ash_files() -> list[str]:

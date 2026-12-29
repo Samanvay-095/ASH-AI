@@ -406,7 +406,7 @@ def run_30_task_scoreboard() -> int:
         ok_read, txt_read = ash_registry.read_ash_file("src/ash_registry.py", max_chars=500)
         ok_block_env, _ = ash_registry.read_ash_file(".env")
         checks.extend([
-            ("14. What can you do", "ASH capabilities:" in res_caps and "[GREEN]" in res_caps),
+            ("14. What can you do", 1 <= len(res_caps.splitlines()) <= 6 and "amazon" in res_caps.lower() and "GREEN" not in res_caps and ".py" not in res_caps),
             ("15. List ASH files", "src/ash_policy.py" in res_files),
             ("16. Read own src file", ok_read and "FeatureSpec" in txt_read),
             ("17. Block reading .env", not ok_block_env),

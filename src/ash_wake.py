@@ -16166,6 +16166,21 @@ def _try_fast_action(command: str) -> str | None:
         except Exception as _sz_exc:
             print(f"[AshSys size lookup error: {_sz_exc}]")
 
+        if re.search(
+            r"\b(?:what\s+am\s*i\s+doing|what\s+ami\s+doing|what'?s\s+on\s+my\s+screen\s+rn|what\s+am\s+i\s+working\s+on)\b",
+            low,
+        ):
+            try:
+                import ash_context as _ac_fast
+                _snap_fast = _ac_fast.capture_snapshot(include_git=True, fallback_repo=_get_repo_root())
+                print("\n" + _ac_fast.format_for_prompt(_snap_fast) + f"\n[Context {_snap_fast.capture_ms:.1f} ms]")
+                _parts_fast = [f"you're in {_snap_fast.process_name or 'an app'} ({_snap_fast.window_title[:60]})"]
+                if _snap_fast.vscode_file:
+                    _parts_fast.append(f"editing {_snap_fast.vscode_file} in {_snap_fast.vscode_folder}")
+                return "Master, right now " + ", ".join(_parts_fast) + "."
+            except Exception as _ce_fast:
+                print(f"[AshContext error: {_ce_fast}]")
+
     if low in ("mute", "mute mic", "mic off", "mute microphone"):
         global _MIC_MUTED
         _MIC_MUTED = True

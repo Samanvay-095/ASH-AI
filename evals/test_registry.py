@@ -7,8 +7,12 @@ import ash_registry
 
 def test_registry_format_and_list():
     caps = ash_registry.format_capabilities()
-    assert "ASH capabilities:" in caps
-    assert "[GREEN]" in caps
+    lines = [ln for ln in caps.splitlines() if ln.strip()]
+    assert 1 <= len(lines) <= 6
+    assert "amazon" in caps.lower()
+    assert "GREEN" not in caps and "YELLOW" not in caps and "RED" not in caps
+    assert "[" not in caps and "]" not in caps
+    assert ".py" not in caps and "ash_" not in caps.lower()
     files = ash_registry.list_ash_files()
     assert "src/ash_policy.py" in files
     assert "src/ash_registry.py" in files
