@@ -433,6 +433,13 @@ def _payload_grounded_in_user_text(user_text: str, payload: str) -> bool:
     return all(tok in u_tokens for tok in p_tokens)
 
 
+_EXPLICIT_SHOP_INTENT_RE = re.compile(
+    r"\b(?:amazon|amazn|amzon|amazin|amazo|amzn|amz|shop|shopping|buy|purchase|order|cart|checkout|price|brand|seller|store|flipkart|blinkit)\b",
+    re.I,
+)
+_SHOP_INTENTS = frozenset({"amazon_search", "amazon_open", "shop_limits", "shop_brands", "like_brand", "block_brand", "block_seller"})
+
+
 def validate_llm_guess(original_text: str, raw_guess: dict[str, Any] | None) -> ValidatedGuess | None:
     """Validate an LLM intent guess purely in Python code (NEVER trusts model confidence)."""
     if not isinstance(raw_guess, dict):
@@ -446,6 +453,8 @@ def validate_llm_guess(original_text: str, raw_guess: dict[str, Any] | None) -> 
     if not user_orig:
         return None
     u_low = user_orig.lower()
+    if intent in _SHOP_INTENTS and not _EXPLICIT_SHOP_INTENT_RE.search(user_orig):
+        return None
 
     if intent == "amazon_search":
         q = str(raw_guess.get("query") or "").strip()

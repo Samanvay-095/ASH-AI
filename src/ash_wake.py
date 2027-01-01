@@ -39,6 +39,11 @@ def set_hud_state(state: str) -> None:
         _hud_sock.sendto(state.encode("utf-8"), ("127.0.0.1", _HUD_PORT))
     except OSError:
         pass
+    try:
+        import ash_jarvis_screen as _ajs
+        _ajs.notify_state(state)
+    except Exception:
+        pass
 
 
 def send_hud_payload(payload: dict) -> None:
@@ -16182,6 +16187,14 @@ def _try_fast_action(command: str) -> str | None:
                 print(f"[AshContext error: {_ce_fast}]")
 
         try:
+            import ash_jarvis_screen as _ajs_cmd
+            _js_reply = _ajs_cmd.handle_jarvis_screen_command(command)
+            if _js_reply:
+                return _js_reply
+        except Exception as _js_exc:
+            print(f"[AshJarvisScreen error: {_js_exc}]")
+
+        try:
             import ash_screen_agent as _sa_hl
             _hl_reply = _sa_hl.handle_highlight_command(command)
             if _hl_reply:
@@ -16992,6 +17005,11 @@ def main() -> None:
             try:
                 import ash_memory as _am_pl2
                 print(f"Ash: {_am_pl2.scrub_secrets(reply)}")
+                try:
+                    import ash_jarvis_screen as _ajs_tr
+                    _ajs_tr.notify_transcript(_am_pl2.scrub_secrets(command), _am_pl2.scrub_secrets(reply))
+                except Exception:
+                    pass
             except Exception:
                 print(f"Ash: {reply}")
             try:
