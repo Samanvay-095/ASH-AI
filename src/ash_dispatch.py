@@ -205,7 +205,7 @@ def handle_dispatch_command(command: str, run_fn=subprocess.run) -> Optional[str
     if re.search(r"\b(?:list\s+ash\s+files|show\s+ash\s+files)\b", low):
         import ash_registry
         files = ash_registry.list_ash_files()
-        return f"ASH files ({len(files)}): " + ", ".join(files[:15]) + ", Master."
+        return f"ASH files ({len(files)}): " + ", ".join(files[:25]) + ", Master."
 
     m_save = re.match(r"^(?:save|add|take)\s+(?:a\s+)?note\s+(.+)$", cmd, re.I)
     if m_save:
