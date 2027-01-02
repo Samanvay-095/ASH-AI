@@ -1,15 +1,20 @@
-"""ASH Chat Window — PyQt6 desktop interface (Part 1).
+"""ASH Chat Window — PyQt6 desktop interface (Part 2).
 
 - Reuses LivingEmberRenderer and states from ash_jarvis_screen.py (zero GPU VRAM).
-- All typed, spoken, and Yes/No inputs route through ash_wake.process_user_turn()
+- All typed, spoken, wake-word, and Yes/No inputs route through ash_wake.process_user_turn()
   with every safety gate intact.
+- Built-in "Hey Ash" wake word listener with a Mic On/Off button:
+  * Self-voice mute guard: never listens while ASH is speaking (+ cooldown window).
+  * Single-ASH mic lock: refuses mic capture if terminal ASH (ash_wake.py) or another
+    ASH chat window already owns the microphone.
+- System tray icon (ASH icon) with Open, Mute/Unmute Mic, and Quit. Closing the window
+  hides it to the tray and notifies once.
+- Strips "[no action taken]" from displayed replies in the window.
 - Each Yes/No confirmation pair is bound to a single-use token for the exact pending
   question it was shown for; stale or reused clicks are ignored.
 - All chat text (including web, email, or screen content) is rendered strictly as
   Qt.TextFormat.PlainText — never executed, no auto-loaded links or images.
-- Fits cleanly above the taskbar under Windows DPI scaling, resizing, and maximise.
-- Blocks mic capture if terminal ASH (ash_wake.py) is already running.
-- Zero open network ports, zero chat history saved to disk, background worker thread
+- Zero open network ports, zero chat history saved to disk, background worker threads
   so the UI never freezes while ASH thinks.
 """
 from __future__ import annotations
@@ -18,9 +23,11 @@ import ctypes
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
+import time
 from typing import Any, Callable
 import urllib.request
 
@@ -53,6 +60,42 @@ PENDING_STATE_KEYS: tuple[str, ...] = (
     "pending_empty_recycle_bin",
     "pending_vault_remove",
 )
+
+_NO_ACTION_TAG_RE = re.compile(r"\s*\[\s*no\s+action\s+taken\s*\]\s*", re.IGNORECASE)
+_SELF_VOICE_COOLDOWN_S = 0.65
+_MIC_MUTEX_NAME = "Local\\ASH_AI_Chat_Mic_Lock"
+_INSTANCE_MUTEX_NAME = "Local\\ASH_AI_Chat_Single_Instance"
+_RAISE_EVENT_NAME = "Local\\ASH_AI_Chat_Raise_Event"
+
+
+def format_reply_for_display(text: str) -> str:
+    """Remove '[no action taken]' tags from replies shown in the chat window."""
+    raw = str(text or "")
+    cleaned = _NO_ACTION_TAG_RE.sub(" ", raw)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", cleaned)
+    return cleaned.strip()
+
+
+_WAKE_PHRASE_RE = re.compile(
+    r"\b(?:(?:hey|he|here|ok|okay|yo|hi|hello|listen|wake\s+up)\s+)?(?:ash(?:\s+ai)?|ashe|hash|jarvis)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_wake_command(transcript: str) -> tuple[bool, str]:
+    """Check if transcript contains the 'Hey Ash' wake phrase.
+
+    Returns (woke, remaining_command).
+    """
+    raw = str(transcript or "").strip()
+    if not raw:
+        return False, ""
+    m = _WAKE_PHRASE_RE.search(raw)
+    if not m:
+        return False, ""
+    tail = raw[m.end():].strip(" ,.!?:;-")
+    return True, tail
 
 
 def _active_pending_fingerprint(state: dict[str, Any]) -> str | None:
@@ -110,27 +153,199 @@ def compute_chat_window_geometry(
     return x, y, w, h
 
 
-def is_terminal_ash_running() -> bool:
-    """Return True if another Python process is running terminal ASH (ash_wake.py)."""
+def has_other_ash_process(
+    proc_records: list[dict[str, Any]],
+    my_pid: int,
+    script_names: tuple[str, ...],
+) -> bool:
+    """Return True if any unrelated Python process runs one of script_names.
+
+    Excludes my_pid, its ancestor chain (e.g., venv pythonw.exe launcher shim),
+    and its direct child processes so a single ASH launch never flags itself.
+    """
+    ppid_by_pid: dict[int, int] = {}
+    children_of_me: set[int] = set()
+    for rec in proc_records:
+        pid = rec.get("pid")
+        ppid = rec.get("ppid")
+        if isinstance(pid, int) and isinstance(ppid, int):
+            ppid_by_pid[pid] = ppid
+            if ppid == my_pid:
+                children_of_me.add(pid)
+
+    ignored_pids: set[int] = {my_pid} | children_of_me
+    cur = my_pid
+    for _ in range(16):
+        par = ppid_by_pid.get(cur)
+        if not par or par in ignored_pids or par <= 0:
+            break
+        ignored_pids.add(par)
+        cur = par
+
+    for rec in proc_records:
+        pid = rec.get("pid")
+        if not isinstance(pid, int) or pid in ignored_pids:
+            continue
+        name = str(rec.get("name") or "").lower()
+        if "python" not in name:
+            continue
+        cmdline = rec.get("cmdline") or []
+        for arg in cmdline:
+            low = str(arg or "").replace("/", "\\").lower()
+            for target in script_names:
+                if low.endswith("\\" + target) or low == target:
+                    return True
+    return False
+
+
+def _find_other_ash_script(script_names: tuple[str, ...]) -> bool:
     my_pid = os.getpid()
+    records: list[dict[str, Any]] = []
     try:
-        for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+        for proc in psutil.process_iter(["pid", "ppid", "name", "cmdline"]):
             try:
-                if proc.info.get("pid") == my_pid:
-                    continue
-                name = str(proc.info.get("name") or "").lower()
-                if "python" not in name:
-                    continue
-                cmdline = proc.info.get("cmdline") or []
-                for arg in cmdline:
-                    low = str(arg or "").replace("/", "\\").lower()
-                    if low.endswith("\\ash_wake.py") or low == "ash_wake.py":
-                        return True
+                records.append(dict(proc.info))
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 continue
     except Exception:
         return False
-    return False
+    return has_other_ash_process(records, my_pid, script_names)
+
+
+class SingleInstanceGuard:
+    """OS-level single-instance guard + wake-to-front signal (no network ports or disk writes)."""
+
+    def __init__(
+        self,
+        mutex_name: str = _INSTANCE_MUTEX_NAME,
+        event_name: str = _RAISE_EVENT_NAME,
+    ) -> None:
+        self._mutex = SingleMicMutex(name=mutex_name)
+        self._event_name = event_name
+        self._event_handle: int | None = None
+        self._stop_ev = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def acquire(self) -> bool:
+        if not self._mutex.acquire():
+            return False
+        if os.name == "nt":
+            try:
+                k32 = ctypes.windll.kernel32
+                h = k32.CreateEventW(None, False, False, self._event_name)
+                if h:
+                    self._event_handle = int(h)
+            except Exception:
+                self._event_handle = None
+        return True
+
+    def signal_existing(self) -> bool:
+        if os.name != "nt":
+            return False
+        signaled = False
+        try:
+            k32 = ctypes.windll.kernel32
+            h = k32.OpenEventW(0x0002, False, self._event_name)  # EVENT_MODIFY_STATE
+            if h:
+                k32.SetEvent(h)
+                k32.CloseHandle(h)
+                signaled = True
+        except Exception:
+            pass
+        try:
+            u32 = ctypes.windll.user32
+            hwnd = u32.FindWindowW(None, "ASH")
+            if hwnd:
+                u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                u32.SetForegroundWindow(hwnd)
+                signaled = True
+        except Exception:
+            pass
+        return signaled
+
+    def start_raise_listener(self, on_raise: Callable[[], None]) -> None:
+        if os.name != "nt" or not self._event_handle:
+            return
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_ev.clear()
+        ev_h = self._event_handle
+
+        def _waiter() -> None:
+            k32 = ctypes.windll.kernel32
+            while not self._stop_ev.is_set():
+                res = k32.WaitForSingleObject(ev_h, 250)
+                if res == 0 and not self._stop_ev.is_set():
+                    try:
+                        on_raise()
+                    except Exception:
+                        pass
+
+        self._thread = threading.Thread(target=_waiter, name="ash-chat-raise", daemon=True)
+        self._thread.start()
+
+    def release(self) -> None:
+        self._stop_ev.set()
+        if self._event_handle is not None and os.name == "nt":
+            h = self._event_handle
+            self._event_handle = None
+            try:
+                ctypes.windll.kernel32.SetEvent(h)
+                ctypes.windll.kernel32.CloseHandle(h)
+            except Exception:
+                pass
+        self._mutex.release()
+
+
+def is_terminal_ash_running() -> bool:
+    """Return True if another Python process is running terminal ASH (ash_wake.py)."""
+    return _find_other_ash_script(("ash_wake.py",))
+
+
+def is_other_ash_running() -> bool:
+    """Return True if terminal ASH (ash_wake.py) or another ASH chat window is running."""
+    return _find_other_ash_script(("ash_wake.py", "ash_chat_window.py"))
+
+
+class SingleMicMutex:
+    """OS-level named mutex (zero disk writes) ensuring only one ASH chat window holds the mic."""
+
+    def __init__(self, name: str = _MIC_MUTEX_NAME) -> None:
+        self._name = name
+        self._handle: int | None = None
+
+    def acquire(self) -> bool:
+        if self._handle is not None:
+            return True
+        if os.name != "nt":
+            self._handle = 1
+            return True
+        try:
+            k32 = ctypes.windll.kernel32
+            h = k32.CreateMutexW(None, True, self._name)
+            if not h:
+                return False
+            err = k32.GetLastError()
+            if err == 183:  # ERROR_ALREADY_EXISTS
+                k32.CloseHandle(h)
+                return False
+            self._handle = int(h)
+            return True
+        except Exception:
+            return True
+
+    def release(self) -> None:
+        if self._handle is None:
+            return
+        h = self._handle
+        self._handle = None
+        if os.name == "nt":
+            try:
+                k32 = ctypes.windll.kernel32
+                k32.ReleaseMutex(h)
+                k32.CloseHandle(h)
+            except Exception:
+                pass
 
 
 def check_ollama_online(timeout_s: float = 0.8) -> bool:
@@ -151,6 +366,186 @@ def check_mic_available() -> bool:
         return any(int(d.get("max_input_channels", 0)) > 0 for d in devs)
     except Exception:
         return False
+
+
+# Lazy-loaded local Whisper model shared by Speak and Hey Ash wake listener
+_STT_LOCK = threading.Lock()
+_STT_MODEL: Any = None
+
+
+def _get_stt_model() -> Any:
+    global _STT_MODEL
+    if _STT_MODEL is not None:
+        return _STT_MODEL
+    with _STT_LOCK:
+        if _STT_MODEL is None:
+            from faster_whisper import WhisperModel
+            _STT_MODEL = WhisperModel("small.en", device="cpu", compute_type="int8", local_files_only=True)
+    return _STT_MODEL
+
+
+def _capture_voice_once(wake_mode: bool = False, startup_silence_seconds: float = 6.0) -> str:
+    """Record one utterance using ash_wake's local microphone + faster-whisper."""
+    try:
+        wav_bytes = ash_wake.record_until_silence(startup_silence_seconds=startup_silence_seconds)
+        if not wav_bytes:
+            return ""
+        stt = _get_stt_model()
+        return str(ash_wake._transcribe(stt, wav_bytes, wake_mode=wake_mode) or "").strip()
+    except Exception:
+        return ""
+
+
+class WakeWordEngine:
+    """Background 'Hey Ash' wake-word listener with self-voice mute and single-ASH mic lock."""
+
+    def __init__(
+        self,
+        *,
+        on_wake_command: Callable[[str], None],
+        on_wake_only: Callable[[], None] | None = None,
+        on_conflict: Callable[[], None] | None = None,
+        listen_fn: Callable[[bool], str] | None = None,
+        other_ash_running_fn: Callable[[], bool] | None = None,
+        mic_mutex: SingleMicMutex | None = None,
+        cooldown_s: float = _SELF_VOICE_COOLDOWN_S,
+        auto_start_thread: bool = True,
+    ) -> None:
+        self._on_wake_command = on_wake_command
+        self._on_wake_only = on_wake_only
+        self._on_conflict = on_conflict
+        self._listen_fn = listen_fn or (
+            lambda wake_mode: _capture_voice_once(
+                wake_mode=wake_mode,
+                startup_silence_seconds=1.6 if wake_mode else 5.5,
+            )
+        )
+        self._other_ash_fn = other_ash_running_fn or is_other_ash_running
+        self._mutex = mic_mutex or SingleMicMutex()
+        self._cooldown_s = float(cooldown_s)
+        self._auto_start_thread = bool(auto_start_thread)
+
+        self._stop_ev = threading.Event()
+        self._enabled_ev = threading.Event()
+        self._speaking_ev = threading.Event()
+        self._busy_ev = threading.Event()
+        self._last_spoke_end = 0.0
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled_ev.is_set()
+
+    @property
+    def is_speaking(self) -> bool:
+        return self._speaking_ev.is_set()
+
+    def in_self_voice_guard(self, now: float | None = None) -> bool:
+        """True while ASH is speaking or inside the post-speech echo cooldown."""
+        if self._speaking_ev.is_set():
+            return True
+        t = time.monotonic() if now is None else now
+        return (t - self._last_spoke_end) < self._cooldown_s
+
+    def set_speaking(self, speaking: bool) -> None:
+        if speaking:
+            self._speaking_ev.set()
+        else:
+            self._last_spoke_end = time.monotonic()
+            self._speaking_ev.clear()
+
+    def set_busy(self, busy: bool) -> None:
+        if busy:
+            self._busy_ev.set()
+        else:
+            self._busy_ev.clear()
+
+    def set_enabled(self, on: bool) -> tuple[bool, str]:
+        """Enable or disable wake-word listening. Enforces single-ASH mic ownership."""
+        with self._lock:
+            if not on:
+                self._enabled_ev.clear()
+                self._mutex.release()
+                return False, "muted"
+            if self._other_ash_fn():
+                self._enabled_ev.clear()
+                self._mutex.release()
+                return False, "conflict"
+            if not self._mutex.acquire():
+                self._enabled_ev.clear()
+                return False, "conflict"
+            self._enabled_ev.set()
+            if self._auto_start_thread and (self._thread is None or not self._thread.is_alive()):
+                self._stop_ev.clear()
+                self._thread = threading.Thread(target=self._loop, name="ash-chat-wake", daemon=True)
+                self._thread.start()
+            return True, "listening"
+
+    def stop(self) -> None:
+        self._stop_ev.set()
+        self._enabled_ev.clear()
+        self._mutex.release()
+
+    def poll_once(self) -> str | None:
+        """Run one guarded wake-word listen cycle (also directly testable).
+
+        Returns the extracted command if triggered, or None if skipped/no wake word.
+        """
+        if not self._enabled_ev.is_set() or self._stop_ev.is_set():
+            return None
+        if self._busy_ev.is_set() or self.in_self_voice_guard():
+            return None
+        if self._other_ash_fn():
+            self._enabled_ev.clear()
+            self._mutex.release()
+            if self._on_conflict:
+                self._on_conflict()
+            return None
+
+        started_at = time.monotonic()
+        heard = str(self._listen_fn(True) or "").strip()
+
+        # Discard anything captured if ASH spoke during recording or mic was muted mid-capture
+        if (
+            not heard
+            or not self._enabled_ev.is_set()
+            or self._stop_ev.is_set()
+            or self.in_self_voice_guard()
+            or self._last_spoke_end >= started_at
+        ):
+            return None
+
+        woke, cmd = extract_wake_command(heard)
+        if not woke:
+            return None
+
+        if not cmd:
+            if self._on_wake_only:
+                self._on_wake_only()
+            # Record the follow-up command immediately after "Hey Ash"
+            cmd_start = time.monotonic()
+            cmd = str(self._listen_fn(False) or "").strip()
+            if (
+                not cmd
+                or not self._enabled_ev.is_set()
+                or self.in_self_voice_guard()
+                or self._last_spoke_end >= cmd_start
+            ):
+                return None
+
+        self._on_wake_command(cmd)
+        return cmd
+
+    def _loop(self) -> None:
+        while not self._stop_ev.is_set():
+            if not self._enabled_ev.is_set() or self._busy_ev.is_set() or self.in_self_voice_guard():
+                self._stop_ev.wait(0.15)
+                continue
+            try:
+                self.poll_once()
+            except Exception:
+                self._stop_ev.wait(0.4)
 
 
 class ChatSessionController:
@@ -292,20 +687,6 @@ class ChatSessionController:
         return True
 
 
-def _capture_voice_once() -> str:
-    """Record one utterance using ash_wake's local microphone + faster-whisper if available."""
-    try:
-        audio = ash_wake.record_until_silence()
-        if audio is None or len(audio) == 0:
-            return ""
-        stt_fn = getattr(ash_wake, "transcribe_audio", None) or getattr(ash_wake, "_transcribe_audio", None)
-        if callable(stt_fn):
-            return str(stt_fn(audio) or "").strip()
-    except Exception:
-        pass
-    return ""
-
-
 # ==============================================================================
 # PyQt6 UI Widgets (pure software raster, plain-text-only chat bubbles)
 # ==============================================================================
@@ -314,14 +695,18 @@ def create_chat_window(
     controller: ChatSessionController | None = None,
     *,
     voice_fn: Callable[[], str] | None = None,
+    wake_listen_fn: Callable[[bool], str] | None = None,
     ollama_check_fn: Callable[[], bool] | None = None,
     mic_check_fn: Callable[[], bool] | None = None,
     terminal_ash_running_fn: Callable[[], bool] | None = None,
+    enable_tray: bool = True,
+    auto_enable_wake: bool = False,
     demo_mode: bool = False,
 ) -> Any:
     """Build and return the ASH PyQt6 MainWindow (caller owns QApplication)."""
     from PyQt6.QtCore import QObject, QRectF, Qt, QTimer, pyqtSignal
     from PyQt6.QtGui import (
+        QAction,
         QColor,
         QFont,
         QFontDatabase,
@@ -338,24 +723,30 @@ def create_chat_window(
         QLabel,
         QLineEdit,
         QMainWindow,
+        QMenu,
         QPushButton,
         QScrollArea,
         QSizePolicy,
+        QSystemTrayIcon,
         QVBoxLayout,
         QWidget,
     )
 
     text_font_name, cjk_font_name = ember_mod._pick_qt_fonts(QFontDatabase)
     ctrl = controller or ChatSessionController()
-    _voice = voice_fn or _capture_voice_once
+    _voice = voice_fn or (lambda: _capture_voice_once(wake_mode=False))
     _check_ollama = ollama_check_fn or check_ollama_online
     _check_mic = mic_check_fn or check_mic_available
-    _check_term = terminal_ash_running_fn or is_terminal_ash_running
+    _check_other_ash = terminal_ash_running_fn or is_other_ash_running
 
     class _Bridge(QObject):
         turn_finished = pyqtSignal(str, str, object, object)
         voice_finished = pyqtSignal(str, object)
+        wake_command = pyqtSignal(str)
+        wake_only = pyqtSignal()
+        wake_conflict = pyqtSignal()
         status_updated = pyqtSignal(bool, bool, bool, dict)
+        raise_requested = pyqtSignal()
 
     class _EmberCanvas(QWidget):
         """Left-panel widget rendering LivingEmberRenderer + red 灰 hanko seal."""
@@ -455,11 +846,12 @@ def create_chat_window(
             self.controller = ctrl
             self.setWindowTitle("ASH")
 
-            # Apply user's ASH icon to title bar & taskbar
             icon_path = find_ash_icon_path()
+            self._app_icon: QIcon | None = None
             if icon_path is not None:
                 ic = QIcon(str(icon_path))
                 if not ic.isNull():
+                    self._app_icon = ic
                     self.setWindowIcon(ic)
 
             self.setMinimumSize(760, 480)
@@ -476,15 +868,30 @@ def create_chat_window(
             self._bridge = _Bridge()
             self._bridge.turn_finished.connect(self._on_turn_finished)
             self._bridge.voice_finished.connect(self._on_voice_finished)
+            self._bridge.wake_command.connect(self._on_wake_command)
+            self._bridge.wake_only.connect(self._on_wake_only)
+            self._bridge.wake_conflict.connect(self._on_wake_conflict)
             self._bridge.status_updated.connect(self._on_status_updated)
+            self._bridge.raise_requested.connect(self.open_from_tray)
 
             self._confirm_rows: dict[str, tuple[QPushButton, QPushButton, QLabel]] = {}
             self._message_labels: list[QLabel] = []
             self._ollama_online = True
             self._mic_ready = True
-            self._terminal_ash_active = bool(_check_term())
+            self._other_ash_active = bool(_check_other_ash())
             self._term_warn_shown = False
             self._listening = False
+            self._quitting = False
+            self._tray_notice_shown = False
+            self.tray_notice_count = 0
+
+            self.wake_engine = WakeWordEngine(
+                on_wake_command=lambda cmd: self._bridge.wake_command.emit(cmd),
+                on_wake_only=lambda: self._bridge.wake_only.emit(),
+                on_conflict=lambda: self._bridge.wake_conflict.emit(),
+                listen_fn=wake_listen_fn,
+                other_ash_running_fn=_check_other_ash,
+            )
 
             self.setStyleSheet(
                 f"QMainWindow, QWidget#root {{ background-color: {COL_BG}; color: {COL_TEXT}; }}"
@@ -509,6 +916,13 @@ def create_chat_window(
                 f"}}"
                 f"QPushButton#speakBtn:hover {{ background-color: #2E282C; }}"
                 f"QPushButton#speakBtn:disabled {{ background-color: #221A1E; color: #7C726C; border-color: #44373D; }}"
+                f"QPushButton#micToggleBtn {{"
+                f"  background-color: #241B20; color: {COL_TEXT}; border: 1px solid {COL_BORDER};"
+                f"  border-radius: 7px; padding: 7px 12px; font-family: '{text_font_name}'; font-size: 9pt;"
+                f"}}"
+                f"QPushButton#micToggleBtn[active='true'] {{"
+                f"  background-color: #1F2A2A; color: {COL_TEAL}; border: 1px solid {COL_TEAL};"
+                f"}}"
                 f"QPushButton#yesBtn {{"
                 f"  background-color: {COL_BTN_RED}; color: {COL_TEXT}; border: none;"
                 f"  border-radius: 6px; padding: 6px 18px; font-family: '{text_font_name}'; font-size: 10pt; font-weight: bold;"
@@ -531,7 +945,7 @@ def create_chat_window(
             main_lay.setContentsMargins(0, 0, 0, 0)
             main_lay.setSpacing(0)
 
-            # ---- Left Side Panel (compact enough to never clip footer on scaled displays) ----
+            # ---- Left Side Panel ----
             side = QFrame()
             side.setObjectName("sidePanel")
             side.setFixedWidth(276)
@@ -556,9 +970,15 @@ def create_chat_window(
             self.state_lbl.setStyleSheet(f"color: {COL_EMBER}; margin-top: 1px;")
             side_lay.addWidget(self.state_lbl)
 
+            self.mic_toggle_btn = QPushButton("Mic: Off (Hey Ash)")
+            self.mic_toggle_btn.setObjectName("micToggleBtn")
+            self.mic_toggle_btn.setProperty("active", "false")
+            self.mic_toggle_btn.clicked.connect(self.toggle_mic_wake)
+            side_lay.addWidget(self.mic_toggle_btn)
+
             sep = QFrame()
             sep.setFrameShape(QFrame.Shape.HLine)
-            sep.setStyleSheet(f"background-color: {COL_BORDER}; max-height: 1px; margin: 6px 0px;")
+            sep.setStyleSheet(f"background-color: {COL_BORDER}; max-height: 1px; margin: 5px 0px;")
             side_lay.addWidget(sep)
 
             def _status_row(caption: str, initial: str, col: str) -> QLabel:
@@ -577,8 +997,11 @@ def create_chat_window(
                 return v
 
             self.ollama_lbl = _status_row("Ollama", "Checking...", COL_EMBER)
-            self.mic_lbl = _status_row("Mic", "Busy (terminal ASH)" if self._terminal_ash_active else "Ready",
-                                       COL_MAPLE if self._terminal_ash_active else COL_TEAL)
+            self.mic_lbl = _status_row(
+                "Mic",
+                "Busy (other ASH)" if self._other_ash_active else "Muted",
+                COL_MAPLE if self._other_ash_active else COL_MUTED,
+            )
             self.ram_lbl = _status_row("Memory", "—", COL_TEXT)
             self.vram_lbl = _status_row("GPU VRAM", "—", COL_TEXT)
 
@@ -609,12 +1032,12 @@ def create_chat_window(
             self.scroll.setWidget(self.chat_body)
             right_lay.addWidget(self.scroll, 1)
 
-            # Input bar pinned cleanly at bottom
+            # Input bar
             input_row = QHBoxLayout()
             input_row.setSpacing(10)
             self.input_box = QLineEdit()
             self.input_box.setObjectName("inputBox")
-            self.input_box.setPlaceholderText("Ask ASH anything, or type a command...")
+            self.input_box.setPlaceholderText("Ask ASH anything, or say \"Hey Ash\"...")
             self.input_box.returnPressed.connect(self.on_send_clicked)
 
             self.speak_btn = QPushButton("Speak")
@@ -632,28 +1055,139 @@ def create_chat_window(
 
             main_lay.addWidget(right, 1)
 
+            # ---- System Tray Icon (Open, Mute/Unmute Mic, Quit) ----
+            self.tray_icon: QSystemTrayIcon | None = None
+            self.tray_open_action: QAction | None = None
+            self.tray_mute_action: QAction | None = None
+            self.tray_quit_action: QAction | None = None
+            if enable_tray and QSystemTrayIcon.isSystemTrayAvailable():
+                tray = QSystemTrayIcon(self)
+                if self._app_icon is not None:
+                    tray.setIcon(self._app_icon)
+                tray.setToolTip("ASH AI")
+                menu = QMenu()
+                self.tray_open_action = QAction("Open", self)
+                self.tray_open_action.triggered.connect(self.open_from_tray)
+                self.tray_mute_action = QAction("Unmute Mic (Hey Ash)", self)
+                self.tray_mute_action.triggered.connect(self.toggle_mic_wake)
+                self.tray_quit_action = QAction("Quit", self)
+                self.tray_quit_action.triggered.connect(self.quit_app)
+                menu.addAction(self.tray_open_action)
+                menu.addAction(self.tray_mute_action)
+                menu.addSeparator()
+                menu.addAction(self.tray_quit_action)
+                tray.setContextMenu(menu)
+                tray.activated.connect(self._on_tray_activated)
+                tray.show()
+                self.tray_icon = tray
+
             if demo_mode:
                 self._populate_demo()
             else:
                 self.append_ash_message(
-                    "Embers are warm, Master. Type below or press Speak whenever you are ready."
+                    "Embers are warm, Master. Type below, press Speak, or turn on the mic for \"Hey Ash\"."
                 )
-                if self._terminal_ash_active:
-                    self._notify_terminal_mic_lock()
+                if self._other_ash_active:
+                    self._notify_other_ash_mic_lock()
+                elif auto_enable_wake:
+                    self.set_mic_wake_enabled(True)
 
             threading.Thread(target=self._status_loop, name="ash-chat-status", daemon=True).start()
 
-        def _notify_terminal_mic_lock(self) -> None:
-            self.mic_lbl.setText("Busy (terminal ASH)")
+        def _sync_mic_ui(self) -> None:
+            on = self.wake_engine.enabled
+            if on:
+                self.mic_toggle_btn.setText("Mic: On (Hey Ash)")
+                self.mic_toggle_btn.setProperty("active", "true")
+                if self.tray_mute_action is not None:
+                    self.tray_mute_action.setText("Mute Mic")
+                if not self._listening:
+                    self.mic_lbl.setText("Hey Ash On")
+                    self.mic_lbl.setStyleSheet(f"color: {COL_TEAL};")
+            else:
+                self.mic_toggle_btn.setText("Mic: Off (Hey Ash)")
+                self.mic_toggle_btn.setProperty("active", "false")
+                if self.tray_mute_action is not None:
+                    self.tray_mute_action.setText("Unmute Mic")
+                if self._other_ash_active:
+                    self.mic_lbl.setText("Busy (other ASH)")
+                    self.mic_lbl.setStyleSheet(f"color: {COL_MAPLE};")
+                elif self._mic_ready:
+                    self.mic_lbl.setText("Muted")
+                    self.mic_lbl.setStyleSheet(f"color: {COL_MUTED};")
+                else:
+                    self.mic_lbl.setText("Unavailable")
+                    self.mic_lbl.setStyleSheet(f"color: {COL_MUTED};")
+            self.mic_toggle_btn.style().unpolish(self.mic_toggle_btn)
+            self.mic_toggle_btn.style().polish(self.mic_toggle_btn)
+
+        def set_mic_wake_enabled(self, on: bool) -> bool:
+            ok, reason = self.wake_engine.set_enabled(on)
+            if on and not ok and reason == "conflict":
+                self._other_ash_active = True
+                self._notify_other_ash_mic_lock()
+            self._sync_mic_ui()
+            return ok
+
+        def toggle_mic_wake(self) -> None:
+            self.set_mic_wake_enabled(not self.wake_engine.enabled)
+
+        def _on_tray_activated(self, reason: Any) -> None:
+            from PyQt6.QtWidgets import QSystemTrayIcon
+            if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+                self.open_from_tray()
+
+        def request_raise_from_thread(self) -> None:
+            try:
+                self._bridge.raise_requested.emit()
+            except RuntimeError:
+                pass
+
+        def open_from_tray(self) -> None:
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+
+        def quit_app(self) -> None:
+            self._quitting = True
+            self._stop_ev.set()
+            self.wake_engine.stop()
+            if self.tray_icon is not None:
+                self.tray_icon.hide()
+            self.close()
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+
+        def _notify_other_ash_mic_lock(self) -> None:
+            self.mic_lbl.setText("Busy (other ASH)")
             self.mic_lbl.setStyleSheet(f"color: {COL_MAPLE};")
-            self.speak_btn.setToolTip("Terminal ASH is already using the mic. Close terminal ASH to use Speak here.")
+            self.speak_btn.setToolTip("Another ASH instance already owns the mic. Close it to use voice here.")
             if not self._term_warn_shown:
                 self._term_warn_shown = True
                 self.append_ash_message(
-                    "Terminal ASH is already running and owns the microphone, Master. "
-                    "Speak is paused here so both don't fight over the mic — typing works normally, "
-                    "or close terminal ASH to use Speak."
+                    "Another ASH instance (terminal ASH or another window) is already running and owns the microphone, Master. "
+                    "Voice is paused here so only one ASH uses the mic — typing works normally."
                 )
+
+        def _on_wake_conflict(self) -> None:
+            self._other_ash_active = True
+            self._notify_other_ash_mic_lock()
+            self._sync_mic_ui()
+
+        def _on_wake_only(self) -> None:
+            self.set_ui_state("Listening")
+            self.mic_lbl.setText("Listening")
+            self.mic_lbl.setStyleSheet(f"color: {COL_TEAL};")
+
+        def _on_wake_command(self, cmd: str) -> None:
+            text = str(cmd or "").strip()
+            if not text or self.controller.is_busy:
+                return
+            if not self.isVisible():
+                self.open_from_tray()
+            self.input_box.setText(text)
+            self.on_send_clicked()
 
         def _populate_demo(self) -> None:
             self.set_ui_state("Standby")
@@ -672,18 +1206,18 @@ def create_chat_window(
             while not self._stop_ev.is_set():
                 ol = bool(_check_ollama())
                 mc = bool(_check_mic())
-                tm = bool(_check_term())
+                other = bool(_check_other_ash())
                 m = ember_mod.read_system_metrics(cpu_interval=0.1)
                 try:
-                    self._bridge.status_updated.emit(ol, mc, tm, m)
+                    self._bridge.status_updated.emit(ol, mc, other, m)
                 except RuntimeError:
                     break
                 self._stop_ev.wait(3.5)
 
-        def _on_status_updated(self, ollama_ok: bool, mic_ok: bool, term_running: bool, metrics: dict[str, Any]) -> None:
+        def _on_status_updated(self, ollama_ok: bool, mic_ok: bool, other_running: bool, metrics: dict[str, Any]) -> None:
             self._ollama_online = ollama_ok
             self._mic_ready = mic_ok
-            self._terminal_ash_active = term_running
+            self._other_ash_active = other_running
 
             if ollama_ok:
                 self.ollama_lbl.setText("Online")
@@ -696,20 +1230,14 @@ def create_chat_window(
                 if not self.controller.is_busy:
                     self.set_ui_state("Error")
 
-            if term_running:
-                self._notify_terminal_mic_lock()
+            if other_running:
+                if self.wake_engine.enabled:
+                    self.wake_engine.set_enabled(False)
+                self._notify_other_ash_mic_lock()
             else:
                 self._term_warn_shown = False
                 self.speak_btn.setToolTip("")
-                if self._listening:
-                    self.mic_lbl.setText("Listening")
-                    self.mic_lbl.setStyleSheet(f"color: {COL_TEAL};")
-                elif mic_ok:
-                    self.mic_lbl.setText("Ready")
-                    self.mic_lbl.setStyleSheet(f"color: {COL_TEXT};")
-                else:
-                    self.mic_lbl.setText("Unavailable")
-                    self.mic_lbl.setStyleSheet(f"color: {COL_MUTED};")
+            self._sync_mic_ui()
 
             ram_u = float(metrics.get("ram_used_gb", 0.0))
             ram_t = float(metrics.get("ram_total_gb", 0.0))
@@ -769,6 +1297,7 @@ def create_chat_window(
             return lbl
 
         def append_ash_message(self, text: str, confirm_token: str | None = None) -> QLabel:
+            display_text = format_reply_for_display(text)
             wrap = QWidget()
             outer = QVBoxLayout(wrap)
             outer.setContentsMargins(0, 0, 60, 0)
@@ -782,7 +1311,7 @@ def create_chat_window(
 
             f = QFont(text_font_name, 11)
             lbl = self._make_plain_label(
-                text,
+                display_text,
                 f,
                 f"color: {COL_TEXT}; padding: 2px 0px;",
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
@@ -835,6 +1364,7 @@ def create_chat_window(
                         tag.setText("expired")
 
         def _set_busy_controls(self, busy: bool) -> None:
+            self.wake_engine.set_busy(busy)
             self.send_btn.setEnabled(not busy)
             self.speak_btn.setEnabled(not busy)
             self.input_box.setEnabled(not busy)
@@ -882,27 +1412,24 @@ def create_chat_window(
                 return
             tok_str = str(confirm_token) if confirm_token else None
             self._disable_all_stale_confirm_rows(keep_token=tok_str)
+            # Mark speaking while the Speaking state / reply is active so wake listener never hears ASH
+            self.wake_engine.set_speaking(True)
             self.set_ui_state("Speaking")
             self.append_ash_message(reply or "Done, Master.", confirm_token=tok_str)
-            QTimer.singleShot(
-                1400,
-                lambda: self.set_ui_state("Standby" if self._ollama_online else "Error")
-                if not self.controller.is_busy and not self._listening
-                else None,
-            )
+
+            def _end_speaking() -> None:
+                self.wake_engine.set_speaking(False)
+                if not self.controller.is_busy and not self._listening:
+                    self.set_ui_state("Standby" if self._ollama_online else "Error")
+
+            QTimer.singleShot(1400, _end_speaking)
 
         def on_speak_clicked(self) -> None:
             if self.controller.is_busy or self._listening:
                 return
-            # Hard mic conflict guard: never open the mic while terminal ASH (ash_wake.py) is running
-            if bool(_check_term()):
-                self._terminal_ash_active = True
-                self.mic_lbl.setText("Busy (terminal ASH)")
-                self.mic_lbl.setStyleSheet(f"color: {COL_MAPLE};")
-                self.append_ash_message(
-                    "Microphone is already in use by terminal ASH, Master. "
-                    "Close the terminal ASH window first to use Speak here, or type your message below."
-                )
+            if bool(_check_other_ash()):
+                self._other_ash_active = True
+                self._notify_other_ash_mic_lock()
                 return
 
             self._listening = True
@@ -922,7 +1449,7 @@ def create_chat_window(
 
         def _on_voice_finished(self, heard: str, err: object) -> None:
             self._listening = False
-            self.mic_lbl.setText("Ready" if self._mic_ready else "Unavailable")
+            self._sync_mic_ui()
             if err is not None or not heard:
                 self._set_busy_controls(False)
                 self.set_ui_state("Standby" if self._ollama_online else "Error")
@@ -932,7 +1459,27 @@ def create_chat_window(
             self.on_send_clicked()
 
         def closeEvent(self, event: Any) -> None:
+            # Closing the window hides it to the system tray and notifies once (unless Quitting)
+            if not self._quitting and self.tray_icon is not None:
+                event.ignore()
+                self.hide()
+                if not self._tray_notice_shown:
+                    self._tray_notice_shown = True
+                    self.tray_notice_count += 1
+                    try:
+                        self.tray_icon.showMessage(
+                            "ASH",
+                            "ASH is still running in the system tray. Right-click the tray icon to open, mute mic, or quit.",
+                            self._app_icon or self.tray_icon.icon(),
+                            4000,
+                        )
+                    except Exception:
+                        pass
+                return
             self._stop_ev.set()
+            self.wake_engine.stop()
+            if self.tray_icon is not None:
+                self.tray_icon.hide()
             super().closeEvent(event)
 
     return AshChatWindow()
@@ -942,7 +1489,13 @@ def run_chat_app(screenshot_path: str | None = None, demo_mode: bool = False) ->
     os.environ.setdefault("QT_OPENGL", "software")
     os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-    # Set Windows AppUserModelID so the taskbar displays the ASH icon instead of Python's
+    instance_guard: SingleInstanceGuard | None = None
+    if not screenshot_path:
+        instance_guard = SingleInstanceGuard()
+        if not instance_guard.acquire():
+            instance_guard.signal_existing()
+            return
+
     if os.name == "nt":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ASH.AI.ChatWindow")
@@ -955,13 +1508,17 @@ def run_chat_app(screenshot_path: str | None = None, demo_mode: bool = False) ->
 
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseSoftwareOpenGL)
     app = QApplication(sys.argv[:1])
+    app.setQuitOnLastWindowClosed(False)
     icon_path = find_ash_icon_path()
     if icon_path is not None:
         ic = QIcon(str(icon_path))
         if not ic.isNull():
             app.setWindowIcon(ic)
 
-    win = create_chat_window(demo_mode=demo_mode)
+    win = create_chat_window(demo_mode=demo_mode, enable_tray=not bool(screenshot_path), auto_enable_wake=not demo_mode and not bool(screenshot_path))
+    if instance_guard is not None:
+        instance_guard.start_raise_listener(win.request_raise_from_thread)
+        app.aboutToQuit.connect(instance_guard.release)
     win.show()
     win.raise_()
 
@@ -990,12 +1547,11 @@ def run_chat_app(screenshot_path: str | None = None, demo_mode: bool = False) ->
                 sg = app.primaryScreen().availableGeometry()
                 fits = (fg.y() >= sg.y()) and (fg.y() + fg.height() <= sg.y() + sg.height())
                 print(
-                    f"CHAT_LIVE_SS: frame={fg.width()}x{fg.height()} avail={sg.width()}x{sg.height()} "
-                    f"fits_above_taskbar={fits} icon={icon_path} path={screenshot_path}"
+                    f"CHAT_P2_SS: frame={fg.width()}x{fg.height()} avail={sg.width()}x{sg.height()} "
+                    f"fits_above_taskbar={fits} path={screenshot_path}"
                 )
             finally:
-                win.close()
-                app.quit()
+                win.quit_app()
 
         QTimer.singleShot(1100, _capture_and_exit)
 

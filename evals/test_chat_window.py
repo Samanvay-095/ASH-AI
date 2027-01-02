@@ -134,6 +134,7 @@ def test_chat_window_renders_web_email_html_strictly_as_plain_text():
     win = cw.create_chat_window(
         ollama_check_fn=lambda: True,
         mic_check_fn=lambda: True,
+        enable_tray=False,
     )
     try:
         assert 680 <= win.width() <= 1100 and 460 <= win.height() <= 720
@@ -171,6 +172,7 @@ def test_speak_blocked_when_terminal_ash_is_running():
         ollama_check_fn=lambda: True,
         mic_check_fn=lambda: True,
         terminal_ash_running_fn=lambda: True,
+        enable_tray=False,
     )
     try:
         win.on_speak_clicked()
@@ -178,8 +180,196 @@ def test_speak_blocked_when_terminal_ash_is_running():
         assert mic_called == [], "Speak must NOT touch the mic while terminal ASH is running"
         all_txt = " ".join(lbl.text().lower() for lbl in win._message_labels)
         assert "terminal ash" in all_txt
-        assert "terminal ash" in win.mic_lbl.text().lower()
+        assert "other ash" in win.mic_lbl.text().lower() or "terminal ash" in win.mic_lbl.text().lower()
     finally:
         win.close()
         app.processEvents()
+
+def test_hide_no_action_taken_tag_in_window():
+    os.environ.setdefault("QT_OPENGL", "software")
+    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    from PyQt6.QtWidgets import QApplication
+
+    assert cw.format_reply_for_display("Ignored untrusted text, Master. [no action taken]") == "Ignored untrusted text, Master."
+    assert cw.format_reply_for_display("Cancelled, Master. [No Action Taken]") == "Cancelled, Master."
+
+    app = QApplication.instance() or QApplication([])
+    win = cw.create_chat_window(
+        ollama_check_fn=lambda: True,
+        mic_check_fn=lambda: True,
+        terminal_ash_running_fn=lambda: False,
+        enable_tray=False,
+    )
+    try:
+        lbl = win.append_ash_message("No changes were made, Master. [no action taken]")
+        assert "[no action taken]" not in lbl.text().lower()
+        assert "No changes were made, Master." in lbl.text()
+    finally:
+        win.quit_app()
+        app.processEvents()
+
+
+def test_wake_word_self_voice_guard_and_single_ash_mic_lock():
+    assert cw.extract_wake_command("Hey Ash what time is it") == (True, "what time is it")
+    assert cw.extract_wake_command("Hey Ash") == (True, "")
+    assert cw.extract_wake_command("just talking normally") == (False, "")
+
+    heard_cmds: list[str] = []
+    other_running = [False]
+    scripted = ["Hey Ash check battery"]
+
+    class _FakeMutex:
+        def __init__(self):
+            self.held = False
+        def acquire(self):
+            self.held = True
+            return True
+        def release(self):
+            self.held = False
+
+    mtx = _FakeMutex()
+    eng = cw.WakeWordEngine(
+        on_wake_command=lambda c: heard_cmds.append(c),
+        listen_fn=lambda _wm: scripted.pop(0) if scripted else "",
+        other_ash_running_fn=lambda: other_running[0],
+        mic_mutex=mtx,
+        cooldown_s=0.4,
+        auto_start_thread=False,
+    )
+    try:
+        # 1. Blocked if another ASH is already running
+        other_running[0] = True
+        ok_block, reason = eng.set_enabled(True)
+        assert ok_block is False and reason == "conflict" and mtx.held is False
+
+        # 2. Enables cleanly when no other ASH is running
+        other_running[0] = False
+        ok_on, reason = eng.set_enabled(True)
+        assert ok_on is True and reason == "listening" and mtx.held is True
+
+        # 3. Self-voice guard: must NOT listen while ASH is speaking
+        eng.set_speaking(True)
+        assert eng.poll_once() is None
+        assert heard_cmds == []
+        assert len(scripted) == 1  # listen_fn was not even called
+
+        # 4. Still guarded during cooldown right after speaking stops
+        eng.set_speaking(False)
+        assert eng.in_self_voice_guard() is True
+        assert eng.poll_once() is None
+
+        # 5. After cooldown expires, "Hey Ash check battery" fires cleanly
+        eng._last_spoke_end = time.monotonic() - 2.0
+        got = eng.poll_once()
+        assert got == "check battery"
+        assert heard_cmds == ["check battery"]
+    finally:
+        eng.stop()
+        assert mtx.held is False
+
+
+def test_tray_icon_close_hides_and_notifies_once_and_mute_syncs():
+    os.environ.setdefault("QT_OPENGL", "software")
+    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
+
+    app = QApplication.instance() or QApplication([])
+    win = cw.create_chat_window(
+        ollama_check_fn=lambda: True,
+        mic_check_fn=lambda: True,
+        terminal_ash_running_fn=lambda: False,
+        wake_listen_fn=lambda _wm: "",
+        enable_tray=True,
+    )
+    try:
+        # Toggle mic on/off syncs button and tray menu
+        win.set_mic_wake_enabled(True)
+        assert "On" in win.mic_toggle_btn.text()
+        if win.tray_mute_action is not None:
+            assert win.tray_mute_action.text() == "Mute Mic"
+        win.set_mic_wake_enabled(False)
+        assert "Off" in win.mic_toggle_btn.text()
+        if win.tray_mute_action is not None:
+            assert win.tray_mute_action.text() == "Unmute Mic"
+
+        if QSystemTrayIcon.isSystemTrayAvailable() and win.tray_icon is not None:
+            assert win.tray_open_action is not None and win.tray_quit_action is not None
+            win.show()
+            app.processEvents()
+            # First close hides to tray and notifies once
+            win.close()
+            app.processEvents()
+            assert win.isVisible() is False
+            assert win.tray_notice_count == 1
+            # Re-open from tray and close again: hides silently without a second notice
+            win.open_from_tray()
+            app.processEvents()
+            assert win.isVisible() is True
+            win.close()
+            app.processEvents()
+            assert win.isVisible() is False
+            assert win.tray_notice_count == 1
+    finally:
+        win.quit_app()
+        app.processEvents()
+
+def test_venv_launcher_parent_child_same_cmdline_not_busy():
+    """Venv pythonw.exe parent + real Python child sharing ash_chat_window.py cmdline must NOT self-flag."""
+    procs = [
+        {
+            "pid": 2684,
+            "ppid": 12856,
+            "name": "pythonw.exe",
+            "cmdline": [r"C:\venv\Scripts\pythonw.exe", r"C:\live\ash_chat_window.py"],
+        },
+        {
+            "pid": 29708,
+            "ppid": 2684,
+            "name": "pythonw.exe",
+            "cmdline": [r"C:\Python312\pythonw.exe", r"C:\live\ash_chat_window.py"],
+        },
+    ]
+    assert cw.has_other_ash_process(procs, my_pid=29708, script_names=("ash_wake.py", "ash_chat_window.py")) is False
+    assert cw.has_other_ash_process(procs, my_pid=2684, script_names=("ash_wake.py", "ash_chat_window.py")) is False
+
+    # A real second ASH chat window (different lineage) MUST still be detected
+    procs_with_second_chat = procs + [
+        {
+            "pid": 40100,
+            "ppid": 12856,
+            "name": "pythonw.exe",
+            "cmdline": [r"C:\Python312\pythonw.exe", r"C:\live\ash_chat_window.py"],
+        }
+    ]
+    assert cw.has_other_ash_process(procs_with_second_chat, my_pid=29708, script_names=("ash_wake.py", "ash_chat_window.py")) is True
+
+    # A running terminal ASH (ash_wake.py) MUST still be detected
+    procs_with_term = procs + [
+        {
+            "pid": 50200,
+            "ppid": 9999,
+            "name": "python.exe",
+            "cmdline": [r"C:\Python312\python.exe", r"C:\live\ash_wake.py"],
+        }
+    ]
+    assert cw.has_other_ash_process(procs_with_term, my_pid=29708, script_names=("ash_wake.py", "ash_chat_window.py")) is True
+
+
+def test_single_instance_guard_signals_first_window_to_front():
+    uniq = f"{os.getpid()}_{int(time.time() * 1000)}"
+    m_name = f"Local\\ASH_Test_Single_{uniq}"
+    e_name = f"Local\\ASH_Test_Raise_{uniq}"
+    raised = threading.Event()
+
+    g1 = cw.SingleInstanceGuard(mutex_name=m_name, event_name=e_name)
+    g2 = cw.SingleInstanceGuard(mutex_name=m_name, event_name=e_name)
+    try:
+        assert g1.acquire() is True
+        g1.start_raise_listener(lambda: raised.set())
+        assert g2.acquire() is False
+        assert g2.signal_existing() is True
+        assert raised.wait(2.0) is True
+    finally:
+        g2.release()
+        g1.release()
 
